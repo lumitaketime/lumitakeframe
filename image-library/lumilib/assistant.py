@@ -485,10 +485,12 @@ def plan(llm, question: str, history: list[dict], context: str, ctx: Ctx | None 
 
 
 def ask(conn: sqlite3.Connection, llm, question: str, history: list[dict] | None = None, context: str = "", lang: str = "zh-Hant",
-        level: int = 2, cloud_content: bool = False, chat_id: int | None = None):
-    """回答一個問題，逐步產生事件（給介面即時顯示）：
-    {"type": "step", "tool", "args"}、{"type": "action", "action"}（提案）、{"type": "token", "text"}、
-    {"type": "done", "sources": [...]}、{"type": "error", "message"}。"""
+        level: int = 2, cloud_content: bool = False, chat_id: int | None = None, think: bool = False):
+    """回答一個問題，逐步產生事件（給介面即時顯示「思考過程」）：
+    {"type": "status", "phase": "plan"｜"answer"}（現在在做什麼）、
+    {"type": "step", "tool", "args"}（開始查一項資料）、{"type": "step_done", "found"}（這一項查到幾個檔案或資料夾）、
+    {"type": "action", "action"}（提案）、{"type": "thinking", "text"}（模型的思考內容，think＝True 且模型支援時）、
+    {"type": "token", "text"}（回答）、{"type": "done", "sources": [...]}、{"type": "error", "message"}。"""
     history = history or []
     remote = bool(getattr(llm, "remote", False))
     ctx = Ctx(level, content=(not remote) or bool(cloud_content), question=question, chat_id=chat_id)
@@ -496,6 +498,7 @@ def ask(conn: sqlite3.Connection, llm, question: str, history: list[dict] | None
     done_calls: set[str] = set()
     rounds = 3 if ctx.level >= 3 else 2
     for _ in range(rounds):
+        yield {"type": "status", "phase": "plan"}
         calls = plan(llm, question, history, context, ctx, results)
         fresh = []
         for c in calls:
@@ -509,10 +512,12 @@ def ask(conn: sqlite3.Connection, llm, question: str, history: list[dict] | None
             args = call.get("args") if isinstance(call.get("args"), dict) else {}
             yield {"type": "step", "tool": call["tool"], "args": args}
             before = len(ctx.actions)
+            found = len(ctx.sources)
             try:
                 results.append(f"### {call['tool']}\n" + RUN[call["tool"]](conn, args, ctx))
             except Exception as exc:  # noqa: BLE001  單一工具失敗不影響回答
                 results.append(f"### {call['tool']}\n（查詢失敗：{exc}）")
+            yield {"type": "step_done", "found": len(ctx.sources) - found}
             for action in ctx.actions[before:]:
                 yield {"type": "action", "action": action}
             if call["tool"] == "plan_categories" and len(ctx.actions) == before:  # 同一張計畫卡更新了：再送一次給介面
@@ -540,9 +545,14 @@ def ask(conn: sqlite3.Connection, llm, question: str, history: list[dict] | None
         if m.get("role") in ("user", "assistant") and m.get("content"):
             messages.append({"role": m["role"], "content": str(m["content"])[:2000]})
     messages.append({"role": "user", "content": f"使用者目前在：{context or '（沒有特定位置）'}\n\n查到的資料：\n{data}\n\n問題：{question}"})
+    yield {"type": "status", "phase": "answer"}
     try:
-        for text in llm.stream(messages):
-            yield {"type": "token", "text": text}
+        pieces = llm.stream(messages, think=True) if think and getattr(llm, "supports_think", False) else llm.stream(messages)
+        for piece in pieces:
+            if isinstance(piece, tuple):
+                yield {"type": "thinking", "text": piece[1]}
+            else:
+                yield {"type": "token", "text": piece}
     except OllamaUnavailable as exc:
         yield {"type": "error", "message": str(exc)}
         return

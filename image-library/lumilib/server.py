@@ -70,7 +70,7 @@ SETTING_KEYS = {
     "face_enabled", "face_model", "face_similarity", "face_min_faces",
     "query_rewrite", "clip_enabled", "clip_model",
     "keep_awake", "stack_enabled", "burst_seconds",
-    "auto_analyze", "dup_threshold", "screen_png_rule", "large_files_limit", "album_sort", "folder_sort", "open_action", "ocr_scope", "ocr_languages", "start_page", "auto_extract", "assistant_model", "assistant_provider", "assistant_api_url", "assistant_api_model", "assistant_api_key", "assistant_claude_model", "assistant_claude_key", "assistant_gemini_model", "assistant_gemini_key", "assistant_openai_model", "assistant_openai_key", "assistant_permission", "assistant_cloud_content", "doc_semantic", "doc_embed_model", "spotlight", "spotlight_internal", "scan_parallel", "auto_continue", "lang_packs", "backup_auto", "backup_keep",
+    "auto_analyze", "dup_threshold", "screen_png_rule", "large_files_limit", "album_sort", "folder_sort", "open_action", "ocr_scope", "ocr_languages", "start_page", "auto_extract", "assistant_model", "assistant_provider", "assistant_api_url", "assistant_api_model", "assistant_api_key", "assistant_claude_model", "assistant_claude_key", "assistant_gemini_model", "assistant_gemini_key", "assistant_openai_model", "assistant_openai_key", "assistant_permission", "assistant_cloud_content", "assistant_think", "doc_semantic", "doc_embed_model", "spotlight", "spotlight_internal", "scan_parallel", "auto_continue", "lang_packs", "backup_auto", "backup_keep",
     "classify_rules_auto", "classify_ai_auto", "classify_read_text", "classify_cloud", "analysis_detail", "analyze_schedule", "night_start", "night_end", "schedule_days", "schedule_start", "schedule_end", "schedule_ac", "schedule_idle", "schedule_battery", "viewer_rating_bar", "nav_hidden", "pinned_tools", "grid_style", "onboarded",
     "text_model", "analysis_prompt", "clip_custom_repo", "face_custom_url", "face_custom_det", "face_custom_rec",
 }
@@ -1213,6 +1213,20 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
         finally:
             c.close()
 
+    @app.get("/api/files/{file_id:int}")
+    def file_detail(file_id: int):
+        """一個檔案的項目（助理的引用點下去時用：直接預覽這個檔案）。"""
+        from .catalog import file_item
+
+        c = conn()
+        try:
+            item = file_item(c, file_id)
+        finally:
+            c.close()
+        if item is None:
+            raise HTTPException(404, "目錄裡已經沒有這個檔案（可能被移走或重新掃描過）")
+        return item
+
     @app.get("/api/files/{file_id:int}/cover")
     def file_cover(file_id: int):
         """文件封面縮圖（掃描後在背景做好、存在 Re'memor 的資料目錄）。"""
@@ -2326,51 +2340,91 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
 
     @app.post("/api/assistant/ask")
     def assistant_ask(body: dict = Body(...)):
-        """回答一個問題：一行一個 JSON 事件（查詢步驟、提案、逐字的回答、來源）。"""
+        """回答一個問題：一行一個 JSON 事件（現在在做什麼、查詢步驟、思考過程、逐字的回答、來源）。
+        回答在引擎的背景進行（answering.py）：畫面離開、連線斷掉都會繼續，回來時用 /api/assistant/live/{對話} 接上。"""
         from fastapi.responses import StreamingResponse
 
+        from . import answering, chats
         from .assistant import ask, make_llm
-
-        from . import chats
 
         question = str(body.get("question") or "").strip()[:2000]
         if not question:
             raise HTTPException(400, "請輸入問題")
         history = [m for m in (body.get("history") or []) if isinstance(m, dict)][-8:]
+        c = conn()
+        try:
+            # 對話紀錄：沒有指定對話（或已經刪掉）就開一段新的；問題先存，回答在結束時一起存
+            chat_id = body.get("chat_id")
+            if not (isinstance(chat_id, int) and chats.exists(c, chat_id)):
+                chat_id = chats.create(c, question)
+            running = answering.get(chat_id)
+            if running and not running.done:
+                raise HTTPException(409, "這段對話還在回答上一個問題，請等它答完或按「停止」。")
+            chats.add_message(c, chat_id, "user", question)
+        finally:
+            c.close()
+        context, lang = str(body.get("context") or "")[:300], str(body.get("lang") or "zh-Hant")
+
+        def produce(run):
+            rc = conn()
+            try:
+                yield from ask(rc, make_llm(cfg, client_factory()), question, history, context, lang,
+                               level=cfg.assistant_permission, cloud_content=bool(cfg.assistant_cloud_content), chat_id=chat_id,
+                               think=bool(cfg.assistant_think))
+            finally:
+                rc.close()
+
+        def save(res):
+            sc = conn()
+            try:
+                chats.add_message(sc, chat_id, "assistant", res["text"], res["steps"], res["sources"], res["actions"], res["error"])
+            finally:
+                sc.close()
+
+        run = answering.start(chat_id, question, produce, save)
 
         def events():
-            c = conn()
-            try:
-                # 對話紀錄：沒有指定對話（或已經刪掉）就開一段新的；問題先存，回答在結束時一起存
-                chat_id = body.get("chat_id")
-                if not (isinstance(chat_id, int) and chats.exists(c, chat_id)):
-                    chat_id = chats.create(c, question)
-                chats.add_message(c, chat_id, "user", question)
-                yield json.dumps({"type": "chat", "id": chat_id}, ensure_ascii=False) + "\n"
-                text, steps, sources, acts, error = [], [], [], [], ""
-                try:
-                    for ev in ask(c, make_llm(cfg, client_factory()), question, history,
-                                  str(body.get("context") or "")[:300], str(body.get("lang") or "zh-Hant"),
-                                  level=cfg.assistant_permission, cloud_content=bool(cfg.assistant_cloud_content), chat_id=chat_id):
-                        kind = ev.get("type")
-                        if kind == "token":
-                            text.append(ev["text"])
-                        elif kind == "step":
-                            steps.append(ev)
-                        elif kind == "action":
-                            acts.append(ev["action"]["id"])
-                        elif kind == "done":
-                            sources = ev.get("sources") or []
-                        elif kind == "error":
-                            error = ev.get("message") or ""
-                        yield json.dumps(ev, ensure_ascii=False) + "\n"
-                finally:
-                    # 使用者中途按停止也存下已經回答的部分
-                    chats.add_message(c, chat_id, "assistant", "".join(text), steps, sources, acts, error)
-            finally:
-                c.close()
+            yield json.dumps({"type": "chat", "id": chat_id}, ensure_ascii=False) + "\n"
+            for ev in run.follow(0):
+                yield json.dumps(ev, ensure_ascii=False) + "\n"
 
         return StreamingResponse(events(), media_type="application/x-ndjson")
+
+    @app.get("/api/assistant/live")
+    def assistant_live():
+        """正在背景回答的對話（畫面回來時找得到要接上哪一段）。"""
+        from . import answering
+
+        return {"runs": answering.active()}
+
+    @app.get("/api/assistant/live/{chat_id:int}")
+    def assistant_follow(chat_id: int, start: int = 0):
+        """接上正在進行（或剛結束）的回答：從第 start 個事件開始送。"""
+        from fastapi.responses import StreamingResponse
+
+        from . import answering
+
+        run = answering.get(chat_id)
+        if run is None:
+            raise HTTPException(404, "這段對話現在沒有在回答")
+
+        def events():
+            yield json.dumps({"type": "chat", "id": chat_id, "question": run.question}, ensure_ascii=False) + "\n"
+            for ev in run.follow(start):
+                yield json.dumps(ev, ensure_ascii=False) + "\n"
+
+        return StreamingResponse(events(), media_type="application/x-ndjson")
+
+    @app.post("/api/assistant/stop")
+    def assistant_stop(body: dict = Body(...)):
+        """本人按「停止」：停下這段對話正在進行的回答（已經回答的部分會存下來）。"""
+        from . import answering
+
+        try:
+            chat_id = int(body.get("chat_id"))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "缺少對話") from None
+        return {"ok": answering.stop(chat_id)}
 
     # ---- 助理的對話紀錄（只存在這台電腦）----
     @app.get("/api/assistant/chats")

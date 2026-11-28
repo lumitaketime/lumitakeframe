@@ -65,7 +65,11 @@ class AssistantTests(CatalogTestCase):
         before = {p: p.stat().st_mtime for p in self.drive.rglob("*")}
         client = FakeClient([{"tool": "search_files", "args": {"query": "寄居蟹"}}])
         events, sent = self.run_ask(client, "我寫寄居蟹的報告在哪？")
-        self.assertEqual(events[0], {"type": "step", "tool": "search_files", "args": {"query": "寄居蟹"}})
+        self.assertEqual(events[0], {"type": "status", "phase": "plan"})  # 介面顯示「正在想要查什麼」
+        steps = [e for e in events if e["type"] in ("step", "step_done")]
+        self.assertEqual(steps[0], {"type": "step", "tool": "search_files", "args": {"query": "寄居蟹"}})
+        self.assertEqual(steps[1], {"type": "step_done", "found": 1})  # 這一步查到幾個
+        self.assertIn({"type": "status", "phase": "answer"}, events)
         self.assertEqual("".join(e["text"] for e in events if e["type"] == "token"), "找到了，在 [1]。")
         done = events[-1]
         self.assertEqual(done["type"], "done")

@@ -17,6 +17,7 @@
   import { findHref, deleteSmartFolder } from "../data/find.svelte.js";
   import { categoryName, CATEGORY_ICONS } from "../data/category.svelte.js";
   import { toast, refresh } from "../lib/state.svelte.js";
+  import { liveCount } from "../data/assistantLive.svelte.js";
 
   let { width = 240 } = $props();
 
@@ -81,7 +82,7 @@
     { value: "inbox", label: t("nav.inbox"), icon: "checkmark", href: "/inbox", badge: catalog.inbox ? formatNumber(catalog.inbox) : undefined, draggable: true },
     { value: "overview", label: t("nav.overview"), icon: "house", href: "/overview", draggable: true },
     { value: "files", label: t("nav.allFiles"), icon: "files", href: "/folders", draggable: true },
-    { value: "assistant", label: t("nav.assistant"), icon: "sparkles", href: "/assistant", draggable: true },
+    { value: "assistant", label: t("nav.assistant"), icon: "sparkles", href: "/assistant", draggable: true, progress: liveCount() ? true : null },
     { value: "photos", label: t("nav.photos"), icon: "photo", href: "/", draggable: true },
     { value: "insights", label: t("nav.insights"), icon: "chart", href: "/insights", draggable: true },
     { value: "duplicates", label: t("nav.duplicates"), icon: "duplicate", href: "/duplicates", draggable: true },

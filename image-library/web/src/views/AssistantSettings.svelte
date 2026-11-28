@@ -213,6 +213,10 @@
       {:else if models}
         <ListRow title={t("set.ai.ready")} icon="checkmark" iconTint="green" />
       {/if}
+      <ListRow title={t("set.ai.think")} subtitle={t("set.ai.thinkHint")}>
+        {#snippet trailing()}<Toggle checked={settings.assistant_think !== 0 && settings.assistant_think !== "0"} onchange={(v) => set("assistant_think", v ? 1 : 0)}
+          aria-label={t("set.ai.think")} />{/snippet}
+      </ListRow>
     </List>
   {:else}
     <List header={t("set.ai.apiSettings")} footer={t("set.ai.keyHint")}>

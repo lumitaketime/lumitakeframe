@@ -267,6 +267,18 @@ def _file_item(r: sqlite3.Row) -> dict:
             "image_id": r["image_id"], "label": r["label"], "cover": bool(r["cover"]) if "cover" in r.keys() else False}
 
 
+def file_item(conn: sqlite3.Connection, file_id: int) -> dict | None:
+    """一個檔案的完整項目（和清單裡的一樣，加上硬碟名稱）：助理的引用點一下就能預覽、打開。"""
+    r = conn.execute(
+        "SELECT f.id, f.name, f.kind, f.size, f.mtime, f.root_id, f.image_id, f.label, d.path AS folder_path, "
+        "(SELECT ok FROM file_covers c WHERE c.file_id = f.id) AS cover, "
+        "COALESCE((SELECT v.name FROM drives v WHERE v.id = r.drive_id), r.name) AS drive "
+        "FROM files f JOIN folders d ON d.id = f.folder_id JOIN roots r ON r.id = f.root_id WHERE f.id = ?", (int(file_id),)).fetchone()
+    if r is None:
+        return None
+    return {**_file_item(r), "drive": r["drive"]}
+
+
 def _folder_item(r: sqlite3.Row) -> dict:
     return {"type": "folder", "id": r["id"], "name": r["name"], "kind": "folder", "size": r["total_bytes"], "mtime": r["mtime"],
             "root_id": r["root_id"], "folder": r["path"].rpartition("/")[0], "path": r["path"],

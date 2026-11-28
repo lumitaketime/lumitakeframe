@@ -5,14 +5,23 @@
    * 檔案管理助理：上方是「我可以幫忙什麼」的建議卡片（直接從目錄算出來），下方是對話。
    * 助理預設在這台電腦上執行（Ollama＋Gemma 4），先查目錄再回答，並附上來源。
    * 權限允許時，助理會提出整理動作（動作卡片）；本人勾選、按「執行」才會做，都可以復原。助理自己不會刪除、搬移或修改任何檔案。
-   * 問題與回答只存在這個畫面（關掉就沒了）；用雲端服務時才會送到那個服務。
+   * 問題與回答存在這台電腦的對話紀錄；用雲端服務時才會送到那個服務。
+   * 回答在背景進行（data/assistantLive.svelte.js、引擎的 answering.py）：換到別頁再回來，照樣接著顯示；只有按「停止」才會停。
+   * 每則回答上面是「思考過程」：現在在做什麼、查了哪些資料、AI 的思考內容。
+   * 點引用的編號或來源：檔案直接打開預覽（可以用預設 App 打開、在 Finder 中顯示、或在目錄中顯示）；資料夾就到那個資料夾。
    */
-  import { tick } from "svelte";
+  import { tick, onMount } from "svelte";
   import { Alert, Button, Icon, ProgressIndicator } from "../ui/index.js";
   import KindIcon from "../views/KindIcon.svelte";
   import ActionCard from "../views/ActionCard.svelte";
   import OllamaSetup from "../views/OllamaSetup.svelte";
-  import { loadAssistantStatus, loadSuggestions, downloadModel, ask, loadChats, loadChat, deleteChats } from "../data/assistant.js";
+  import { loadAssistantStatus, loadSuggestions, downloadModel, loadChats, loadChat, deleteChats } from "../data/assistant.js";
+  import { live, startAsk, resumeLive, liveReply, forget, stopLive } from "../data/assistantLive.svelte.js";
+  import AssistantThinking from "../views/AssistantThinking.svelte";
+  import QuickLook from "../views/QuickLook.svelte";
+  import { catalog } from "../data/catalog.svelte.js";
+  import { openItem } from "../data/browse.js";
+  import { api } from "../lib/api.js";
   import { Checkbox } from "../ui/index.js";
   import { setFrame } from "../shell/frame.svelte.js";
   import { t, i18n, formatBytes, formatNumber } from "../i18n/index.svelte.js";
@@ -32,12 +41,21 @@
   $effect(() => {
     reloadChats();
   });
+  // 存在對話紀錄裡的回答：步驟最後一項是「思考過程」的資料（花了幾秒、思考內容）
+  function fromSaved(m) {
+    if (m.role !== "assistant") return { ...m, busy: false };
+    const meta = (m.steps || []).find((x) => x.tool === "_meta") || {};
+    return { ...m, steps: (m.steps || []).filter((x) => x.tool !== "_meta"), thinking: meta.thinking || "", seconds: meta.seconds ?? null,
+      stopped: !!meta.stopped, busy: false, phase: "write" };
+  }
   async function openChat(id) {
-    if (asking) return;
     try {
       const d = await loadChat(id);
       chatId = d.id;
-      messages = d.messages.map((m) => ({ ...m, busy: false }));
+      messages = d.messages.map(fromSaved);
+      // 這段對話還在背景回答：接上那一則（會繼續更新）
+      const r = liveReply(d.id);
+      if (r?.busy) messages.push(r);
       await scroll();
     } catch (e) {
       toast(e.message, "error");
@@ -68,7 +86,6 @@
     return () => clearInterval(timer);
   });
   function newChat() {
-    if (asking) return;
     chatId = null;
     messages = [];
     input?.focus();
@@ -98,8 +115,33 @@
   let cards = $state([]);
   let messages = $state([]); // {role, content, steps, sources, error, busy}
   let question = $state("");
-  let stopAsk = null;
-  let asking = $state(false);
+  // 這段對話的最後一則回答還在進行
+  const asking = $derived(!!(messages.length && messages[messages.length - 1].busy));
+  // 回答結束：更新對話清單；AI 去看資料夾的，等結果回到這段對話
+  let lastBusy = false;
+  $effect(() => {
+    const m = messages[messages.length - 1];
+    const busy = !!m?.busy;
+    if (lastBusy && !busy && m?.role === "assistant") {
+      reloadChats();
+      if (m.review) waitingReview = chatId;
+      forget(chatId);
+    }
+    lastBusy = busy;
+  });
+  // 回到助理頁：還有回答在背景進行（這次打開 App 問的，或重開視窗前問的）就直接打開那段對話
+  onMount(() => {
+    const busy = Object.entries(live.runs).find(([, r]) => r.busy);
+    if (busy) { openChat(Number(busy[0])); return; }
+    resumeLive().then((runs) => { if (runs.length && !chatId && !messages.length) openChat(runs[0].chat_id); });
+  });
+  // 回答在更新時捲到最下面（本人往上捲在看前面的內容時不跳）
+  $effect(() => {
+    const m = messages[messages.length - 1];
+    if (!m?.busy) return;
+    m.content; m.thinking; m.steps.length;
+    if (log && log.scrollHeight - log.scrollTop - log.clientHeight < 160) scroll();
+  });
   let confirmDownload = $state(false);
   let log = $state();
   let input = $state();
@@ -133,34 +175,14 @@
     question = "";
     const history = messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content }));
     messages.push({ role: "user", content: q });
-    const reply = { role: "assistant", content: "", steps: [], sources: [], actions: [], error: "", busy: true };
-    messages.push(reply);
-    const at = messages.length - 1;
-    asking = true;
     await scroll();
-    stopAsk = ask({ question: q, history, context, lang: i18n.locale, chatId }, (ev) => {
-      const m = messages[at];
-      if (ev.type === "chat") { if (chatId !== ev.id) { chatId = ev.id; reloadChats(); } }
-      if (ev.type === "step" && ev.tool === "classify_folders") waitingReview = chatId;
-      else if (ev.type === "step") m.steps.push(ev);
-      else if (ev.type === "action") {
-        // 同一張分類計畫卡又更新了：從之前的訊息拿掉，放在這一則（最新的內容）
-        for (const other of messages) if (other !== m && other.actions) other.actions = other.actions.filter((a) => a.id !== ev.action.id);
-        const at = m.actions.findIndex((a) => a.id === ev.action.id);
-        if (at >= 0) m.actions[at] = ev.action;
-        else m.actions.push(ev.action);
-      }
-      else if (ev.type === "token") m.content += ev.text;
-      else if (ev.type === "done") { m.sources = ev.sources || []; m.busy = false; asking = false; reloadChats(); }
-      else if (ev.type === "error") { m.error = ev.message; m.busy = false; asking = false; }
-      scroll();
+    const reply = startAsk({ question: q, history, context, lang: i18n.locale, chatId }, (id) => {
+      if (chatId !== id) { chatId = id; reloadChats(); }
     });
+    messages.push(reply);
   }
   function stop() {
-    stopAsk?.();
-    const m = messages[messages.length - 1];
-    if (m?.busy) { m.busy = false; m.content += m.content ? "…" : ""; }
-    asking = false;
+    if (chatId) stopLive(chatId).catch((e) => toast(e.message, "error"));
   }
   async function scroll() {
     await tick();
@@ -210,11 +232,33 @@
   }
   // 回答裡真的有引用的來源（沒有引用任何一個時全部列出）
   const cited = (m) => new Set([...m.content.matchAll(/\[(\d{1,2})\]/g)].map((x) => Number(x[1])).filter((n) => !!m.sources[n - 1]));
-  function openSource(s) {
+  // 引用：檔案直接打開預覽；資料夾就到那個資料夾
+  let quick = $state(null);
+  const rootOnline = (rootId) => !!catalog.drives.some((d) => d.roots.some((r) => r.id === rootId && r.online));
+  async function openSource(s) {
     if (!s) return;
     if (s.type === "folder") return navigate(`/folders/${s.root_id}${s.path ? `?path=${encodeURIComponent(s.path)}` : ""}`);
-    navigate(`/folders/${s.root_id}${s.folder ? `?path=${encodeURIComponent(s.folder)}` : ""}`);
+    try {
+      quick = await api(`/api/files/${s.id}`);
+    } catch (e) {
+      toast(e.message, "error");
+    }
   }
+  function locate(item) {
+    quick = null;
+    const q = new URLSearchParams({ ...(item.folder ? { path: item.folder } : {}), select: item.name });
+    navigate(`/folders/${item.root_id}?${q}`);
+  }
+  async function runItem(item, action) {
+    if (!rootOnline(item.root_id)) return toast(t("find.connect", { drive: item.drive }));
+    try {
+      await openItem(item, action);
+      if (action === "open") quick = null;
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+  const stepLabel = (s) => t(STEP[s.tool] || "ai.step.other", { q: s.args?.query || "", word: s.args?.word || "" });
   const hostOf = (u) => { try { return new URL(u).host; } catch { return u || ""; } };
   const STEP = { propose_label: "ai.step.propose", propose_smart_folder: "ai.step.propose", propose_mark_delete: "ai.step.propose",
     propose_move: "ai.step.propose", propose_rename: "ai.step.propose", propose_to_pending: "ai.step.propose", propose_consolidate: "ai.step.propose", search_files: "ai.step.search", largest_folders: "ai.step.folders", drives_overview: "ai.step.drives", duplicates: "ai.step.dupes", read_document: "ai.step.read",
@@ -321,9 +365,7 @@
         <div class="msg user mac-body">{m.content}</div>
       {:else}
         <div class="msg bot mac-body">
-          {#each m.steps as s, j (j)}
-            <p class="step mac-callout"><Icon name={s.tool.startsWith("propose_") ? "sparkles" : "magnifyingglass"} size={11} />{t(STEP[s.tool] || "ai.step.other", { q: s.args?.query || "", word: s.args?.word || "" })}</p>
-          {/each}
+          <AssistantThinking {m} label={stepLabel} />
           {#if m.content}
             <!-- 回答的排版：標題、清單、粗體；引用編號只有真的對到來源時才顯示 -->
             {#snippet line(parts)}{#each parts as p, k (k)}{#if p.ref}<button type="button" class="ref mac-caption-1" onclick={() => openSource(m.sources[p.ref - 1])}>{p.ref}</button>{:else if p.bold}<b>{p.text}</b>{:else}{p.text}{/if}{/each}{/snippet}
@@ -332,11 +374,15 @@
                 {#if blk.type === "h"}<h4 class="mac-headline">{@render line(blk.inline)}</h4>
                 {:else if blk.type === "ul"}<ul>{#each blk.items as it, k (k)}<li>{@render line(it)}</li>{/each}</ul>
                 {:else if blk.type === "ol"}<ol start={blk.start}>{#each blk.items as it, k (k)}<li>{@render line(it)}</li>{/each}</ol>
+                {:else if blk.type === "table"}
+                  <div class="table-wrap"><table class="mac-callout">
+                    <thead><tr>{#each blk.head as c, k (k)}<th>{@render line(c)}</th>{/each}</tr></thead>
+                    <tbody>{#each blk.rows as row, k (k)}<tr>{#each row as c, x (x)}<td>{@render line(c)}</td>{/each}</tr>{/each}</tbody>
+                  </table></div>
+                {:else if blk.type === "hr"}<hr />
                 {:else}<p>{@render line(blk.inline)}</p>{/if}
               {/each}
             </div>
-          {:else if m.busy}
-            <p class="thinking mac-callout"><ProgressIndicator kind="spinner" size="small" label={t("ai.thinking")} />{t("ai.thinking")}</p>
           {/if}
           {#if m.error}<p class="err mac-callout">{m.error}</p>{/if}
           {#each m.actions as _, j (m.actions[j].id)}
@@ -369,6 +415,10 @@
       <Button variant="borderedProminent" icon="arrow-up" iconOnly aria-label={t("ai.send")} disabled={!ready || !question.trim()} onclick={() => send()} />
     {/if}
   </footer>
+  {#if quick}
+    <QuickLook item={quick} online={rootOnline(quick.root_id)} driveName={quick.drive} canOpen={!!app.server?.local}
+      onclose={() => (quick = null)} onopen={() => runItem(quick, "open")} onreveal={() => runItem(quick, "reveal")} onlocate={() => locate(quick)} />
+  {/if}
   <p class="privacy mac-caption-1">{st?.remote ? t("ai.privacyRemote", { service: st.service || hostOf(st.url) }) : t("ai.privacy")}</p>
 </div>
 
@@ -437,8 +487,12 @@
   .answer p { margin: 0; white-space: pre-wrap; }
   .answer h4 { margin: var(--space-1) 0 0; }
   .answer ul, .answer ol { margin: 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); }
-  .step { display: flex; align-items: center; gap: var(--space-1); color: var(--label-secondary); }
-  .thinking { display: flex; align-items: center; gap: var(--space-2); color: var(--label-secondary); }
+  .table-wrap { overflow-x: auto; margin: var(--space-2) 0; }
+  .answer table { border-collapse: collapse; min-width: 100%; }
+  .answer th, .answer td { text-align: left; vertical-align: top; padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--separator); }
+  .answer th { color: var(--label-secondary); font-weight: 600; white-space: nowrap; }
+  .answer tbody tr:last-child td { border-bottom: 0; }
+  .answer hr { border: 0; border-top: 1px solid var(--separator); margin: var(--space-3) 0; }
   .err { color: var(--system-red); }
   .ref { display: inline-flex; align-items: center; justify-content: center; min-width: 1.5em; height: 1.4em; margin: 0 1px; padding: 0 4px; border: 0;
     border-radius: var(--radius-capsule); background: var(--accent); color: var(--on-accent); font: inherit; cursor: pointer; vertical-align: 0.1em; }

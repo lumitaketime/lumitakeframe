@@ -11,7 +11,7 @@
   import { loadText, loadArchive, loadMusic, rawUrl, photoUrl } from "../data/browse.js";
   import { popIn, popOut, scrim } from "../lib/motion.js";
 
-  let { item, online = true, driveName = "", canOpen = false, onclose, onmove, onopen, onreveal } = $props();
+  let { item, online = true, driveName = "", canOpen = false, onclose, onmove, onopen, onreveal, onlocate = undefined } = $props();
 
   // 照片：還沒進照片圖庫（沒有 image_id）、或從佔比圖打開時，直接從硬碟讀原檔做預覽（硬碟要接著）
   const PHOTO = new Set(["jpg", "jpeg", "jpe", "png", "webp", "gif", "bmp", "tif", "tiff", "heic", "heif", "avif",
@@ -81,6 +81,7 @@
     <header>
       <Button variant="borderless" icon="xmark" iconOnly aria-label={t("common.close")} onclick={onclose} />
       <div class="name mac-headline" title={item.name}>{item.name}</div>
+      {#if onlocate}<Button variant="bordered" size="small" onclick={onlocate}>{t("ql.locate")}</Button>{/if}
       {#if canOpen && item.type !== "folder"}
         <Button variant="bordered" size="small" disabled={!online} onclick={onreveal}>{t("menu.reveal")}</Button>
       {/if}

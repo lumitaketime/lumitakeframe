@@ -93,15 +93,31 @@ class OllamaLLM:
     def plan_json(self, prompt: str, schema: dict) -> dict:
         return self.client.chat_json(self.model, prompt, schema, timeout=180, num_predict=500)
 
-    def stream(self, messages: list[dict]):
-        payload = {"model": self.model, "messages": messages, "stream": True, "keep_alive": "15m", "think": False,
-                   "options": {"temperature": 0.3, "num_ctx": 8192, "num_predict": 1200}}
+    supports_think = True
+
+    def stream(self, messages: list[dict], think: bool = False):
+        """逐段產生回答。think＝先讓模型思考：思考的內容以 ("think", 文字) 產生，回答本身是一般字串。
+        模型不支援思考時自動改成直接回答。"""
+        payload = {"model": self.model, "messages": messages, "stream": True, "keep_alive": "15m", "think": bool(think),
+                   "options": {"temperature": 0.3, "num_ctx": 8192, "num_predict": 4096 if think else 1200}}
+        try:
+            yield from self._stream(payload)
+        except RuntimeError as exc:
+            if not think or "think" not in str(exc).lower():
+                raise
+            payload["think"] = False
+            payload["options"]["num_predict"] = 1200
+            yield from self._stream(payload)
+
+    def _stream(self, payload: dict):
         for event in _post_ollama(self.base_url, payload):
             if event.get("error"):
                 raise RuntimeError(str(event["error"]))
-            text = (event.get("message") or {}).get("content") or ""
-            if text:
-                yield text
+            msg = event.get("message") or {}
+            if msg.get("thinking"):
+                yield ("think", msg["thinking"])
+            if msg.get("content"):
+                yield msg["content"]
 
     def complete(self, prompt: str, max_tokens: int = 50) -> str:
         return "".join(self.stream([{"role": "user", "content": prompt}]))[:500]
