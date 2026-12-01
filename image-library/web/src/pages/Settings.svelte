@@ -164,7 +164,7 @@
     const timer = setInterval(load, 5000); // 第一次放進 Spotlight 時看得到進度
     return () => clearInterval(timer);
   });
-  const FORMATS = ["pdf", "office", "text", "ebook", "mac", "archive", "music"];
+  const FORMATS = ["pdf", "office", "iwork", "text", "ebook", "mac", "archive", "music"];
 </script>
 
 <div class="settings" bind:clientWidth={width} class:narrow class:single={!inlineCats}>

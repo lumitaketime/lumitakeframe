@@ -18,7 +18,7 @@ import sqlite3
 import time
 from dataclasses import dataclass, field
 
-from . import archives, db, textindex
+from . import archives, db, fold, textindex
 from .catalog import KIND_GROUPS, _file_item
 
 MAX_HITS = 1000  # 每一種來源最多取這麼多筆，合併後依關聯排序
@@ -56,6 +56,13 @@ def parse(q: str) -> Query:
         elif tok.strip():
             out.terms.append(tok.strip())
     return out
+
+
+_FOLD_CHARS = re.compile(r"[\u3400-\u9fff\uf900-\ufaff%]")
+
+
+def _needs_fold(term: str) -> bool:
+    return bool(_FOLD_CHARS.search(term or ""))
 
 
 def _like(value: str) -> str:
@@ -153,12 +160,24 @@ def _hits(conn: sqlite3.Connection, query: Query, root, path, kind, year, size, 
 
     if terms:
         # 1. 檔名與資料夾路徑：掃一次，檔名全都符合的排前面（檔名短的優先），其次是資料夾路徑符合的
-        name_all = " AND ".join("f.name LIKE ? ESCAPE '\\'" for _ in terms)
-        any_cond = " AND ".join("(f.name LIKE ? ESCAPE '\\' OR d.path LIKE ? ESCAPE '\\')" for _ in terms)
+        # 有中日韓文字或 % 的詞：也比對目錄裡存的搜尋用寫法（繁簡一致、解開網址編碼）——「術科」也找到「术科」與「%E8%A1%93…」
+        def cond(col: str, alt: str, t: str) -> tuple[str, list]:
+            if not _needs_fold(t):
+                return f"{col} LIKE ? ESCAPE '\\'", [_like(t)]
+            return (f"({col} LIKE ? ESCAPE '\\' OR {col} LIKE ? ESCAPE '\\' OR {alt} LIKE ? ESCAPE '\\')",
+                    [_like(t), _like(fold.chars(t.lower())), _like(fold.chars(t.lower()))])
+
+        name_sql, name_args, any_sql, any_args = [], [], [], []
+        for t in terms:
+            n_sql, n_args = cond("f.name", "f.alt", t)
+            p_sql, p_args = cond("d.path", "d.alt", t)
+            name_sql.append(n_sql)
+            name_args += n_args
+            any_sql.append(f"({n_sql} OR {p_sql})")
+            any_args += n_args + p_args
         rows = conn.execute(
-            f"SELECT f.id, ({name_all}) AS in_name {_SCAN} WHERE {where} AND {any_cond} "
-            f"ORDER BY in_name DESC, length(f.name) LIMIT {MAX_HITS}",
-            [_like(t) for t in terms] + args + [x for t in terms for x in (_like(t), _like(t))]).fetchall()
+            f"SELECT f.id, ({' AND '.join(name_sql)}) AS in_name {_SCAN} WHERE {where} AND {' AND '.join(any_sql)} "
+            f"ORDER BY in_name DESC, length(f.name) LIMIT {MAX_HITS}", name_args + args + any_args).fetchall()
         for r in rows:
             add([r[0]], "name" if r[1] else "path")
         # 2. 文件內容與文字辨識（依全文索引的關聯度）

@@ -37,7 +37,11 @@ HTML_EXT = {".html", ".htm", ".xhtml"}
 OOXML_EXT = {".docx", ".docm", ".dotx", ".pptx", ".pptm", ".ppsx", ".xlsx", ".xlsm"}
 ODF_EXT = {".odt", ".odp", ".ods"}
 MAC_TEXTUTIL_EXT = {".doc", ".rtf", ".rtfd", ".wordml", ".webarchive"}
-SUPPORTED = TEXT_EXT | HTML_EXT | OOXML_EXT | ODF_EXT | MAC_TEXTUTIL_EXT | {".pdf", ".epub"}
+LEGACY_EXT = {".ppt", ".pps", ".pot", ".xls", ".xlt"}  # 舊版 PowerPoint、Excel（97–2003）
+IWORK_EXT = {".pages", ".key", ".numbers"}  # Apple 的 Pages、Keynote、Numbers
+SUPPORTED = TEXT_EXT | HTML_EXT | OOXML_EXT | ODF_EXT | MAC_TEXTUTIL_EXT | LEGACY_EXT | IWORK_EXT | {".pdf", ".epub"}
+PAGE_TEXT_MIN = 20  # PDF 一頁的文字層少於這麼多字：當成掃描的頁，交給文字辨識
+EXTRACT_VERSION = 2  # 讀法改進時加一：之前讀過的 PDF、Office、iWork 會再讀一次（只讀取）
 
 
 class Unsupported(Exception):
@@ -126,9 +130,149 @@ def _pdf(path: Path, stop=None) -> tuple[str, bool]:
             total += len(text)
             if total > MAX_CHARS:
                 break
-        return "\n".join(parts), pages > 0 and empty / pages > 0.6
+        # 只要有一頁沒有文字層（掃描進來的頁），就交給文字辨識補上那幾頁
+        return "\n".join(parts), pages > 0 and empty > 0
     finally:
         pdf.close()
+
+
+def _office_has_images(path: Path) -> bool:
+    """Word、PowerPoint、Excel 裡有沒有夠大的圖片（截圖、拍下來的講義）：有的話之後交給文字辨識。"""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return any("/media/" in i.filename and i.filename.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".heic", ".webp"))
+                       and i.file_size >= 12_000 for i in zf.infolist())
+    except (zipfile.BadZipFile, OSError):
+        return False
+
+
+def _ppt(path: Path) -> str:
+    """舊版 PowerPoint（.ppt）：在「PowerPoint Document」裡找文字的紀錄（TextChars／TextBytes／CString）。"""
+    import struct
+
+    import olefile
+
+    with olefile.OleFileIO(str(path)) as ole:
+        if not ole.exists("PowerPoint Document"):
+            raise ValueError("不是 PowerPoint 檔")
+        data = ole.openstream("PowerPoint Document").read()
+    out, pos, n = [], 0, len(data)
+    while pos + 8 <= n:
+        ver_inst, rtype, length = struct.unpack_from("<HHI", data, pos)
+        pos += 8
+        if (ver_inst & 0x0F) == 0x0F:  # 容器：裡面還有紀錄，繼續往裡面讀
+            continue
+        body = data[pos:pos + length]
+        if rtype in (0x0FA0, 0x0FBA):  # TextCharsAtom、CString：UTF-16
+            out.append(body.decode("utf-16-le", errors="ignore"))
+        elif rtype == 0x0FA8:  # TextBytesAtom：每個字一個位元組
+            out.append(body.decode("latin-1", errors="ignore"))
+        pos += length
+        if sum(len(x) for x in out) > MAX_CHARS:
+            break
+    return "\n".join(x.replace("\r", "\n") for x in out if x.strip())
+
+
+def _xls(path: Path) -> str:
+    """舊版 Excel（.xls）：每個工作表的儲存格文字。"""
+    import xlrd
+
+    book = xlrd.open_workbook(str(path), on_demand=True)
+    try:
+        out = []
+        for sheet in book.sheets():
+            out.append(sheet.name)
+            for r in range(sheet.nrows):
+                cells = [str(v).strip() for v in sheet.row_values(r) if str(v).strip()]
+                if cells:
+                    out.append(" ".join(cells))
+                if sum(len(x) for x in out) > MAX_CHARS:
+                    return "\n".join(out)
+        return "\n".join(out)
+    finally:
+        book.release_resources()
+
+
+def _snappy(data: bytes) -> bytes:
+    """解開 Snappy 壓縮（iWork 的 .iwa 用的格式，沒有外框）。"""
+    out = bytearray()
+    pos, shift, size = 0, 0, 0
+    while True:  # 開頭是解開後的長度（varint）
+        b = data[pos]
+        pos += 1
+        size |= (b & 0x7F) << shift
+        shift += 7
+        if not b & 0x80:
+            break
+    n = len(data)
+    while pos < n:
+        tag = data[pos]
+        pos += 1
+        kind = tag & 3
+        if kind == 0:  # 原文
+            ln = tag >> 2
+            if ln >= 60:
+                extra = ln - 59
+                ln = int.from_bytes(data[pos:pos + extra], "little")
+                pos += extra
+            ln += 1
+            out += data[pos:pos + ln]
+            pos += ln
+            continue
+        if kind == 1:
+            ln = ((tag >> 2) & 7) + 4
+            off = ((tag >> 5) << 8) | data[pos]
+            pos += 1
+        elif kind == 2:
+            ln = (tag >> 2) + 1
+            off = int.from_bytes(data[pos:pos + 2], "little")
+            pos += 2
+        else:
+            ln = (tag >> 2) + 1
+            off = int.from_bytes(data[pos:pos + 4], "little")
+            pos += 4
+        if off <= 0 or off > len(out):
+            raise ValueError("壓縮資料有問題")
+        for _ in range(ln):  # 可能和自己重疊，逐字複製
+            out.append(out[-off])
+        if len(out) > size + 16:
+            break
+    return bytes(out)
+
+
+_IWA_TEXT = re.compile(r"[^\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]{2,}")
+_IWA_WORDS = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]{2,}|[A-Za-z]{3,}")
+
+
+def _iwork(path: Path) -> str:
+    """Pages、Keynote、Numbers：檔案裡 Index/*.iwa 是 Snappy 壓縮的資料，解開後把看得懂的文字挑出來。
+    （只為了搜尋：文字順序可能和畫面上略有不同。）資料夾形式的舊版文件不讀。"""
+    if path.is_dir():
+        raise Unsupported("這種舊版的 iWork 文件還不能讀")
+    out: list[str] = []
+    seen: set[str] = set()
+    with zipfile.ZipFile(path) as zf:
+        for info in zf.infolist():
+            if not info.filename.endswith(".iwa") or info.file_size > MAX_ZIP_ENTRY:
+                continue
+            raw = zf.read(info)
+            pos = 0
+            while pos + 4 <= len(raw):  # 每一段：1 個位元組類型、3 個位元組長度，接著是壓縮的內容
+                ln = int.from_bytes(raw[pos + 1:pos + 4], "little")
+                chunk = raw[pos + 4:pos + 4 + ln]
+                pos += 4 + ln
+                try:
+                    text = _snappy(chunk).decode("utf-8", errors="replace")
+                except (ValueError, IndexError):
+                    continue
+                for piece in _IWA_TEXT.findall(text):
+                    piece = piece.strip()
+                    if len(piece) >= 2 and _IWA_WORDS.search(piece) and piece not in seen:
+                        seen.add(piece)
+                        out.append(piece)
+            if sum(len(x) for x in out) > MAX_CHARS:
+                break
+    return "\n".join(out)
 
 
 def _textutil(path: Path) -> str:
@@ -151,7 +295,13 @@ def extract(path: Path, stop=None) -> tuple[str, bool]:
         text = _decode(raw)
         return (_xml_text(text) if ext in HTML_EXT else text), False
     if ext in OOXML_EXT:
-        return _zip_parts(path, _ooxml_parts), False
+        return _zip_parts(path, _ooxml_parts), _office_has_images(path)
+    if ext in {".ppt", ".pps", ".pot"}:
+        return _ppt(path), False
+    if ext in {".xls", ".xlt"}:
+        return _xls(path), False
+    if ext in IWORK_EXT:
+        return _iwork(path), False
     if ext in ODF_EXT:
         return _zip_parts(path, lambda names: [n for n in names if n == "content.xml"]), False
     if ext == ".epub":
@@ -248,6 +398,25 @@ def rebuild_index(conn: sqlite3.Connection, progress=None, stop=None) -> dict:
     return {"files": done, "stopped": False}
 
 
+def upgrade(conn: sqlite3.Connection) -> int:
+    """讀法或辨識方式改進後（EXTRACT_VERSION 加一）：之前讀過的 PDF、Office、iWork，以及辨識過的圖片標成「再讀一次」。
+    原本的文字留著照樣搜得到，重新讀好再換掉；只讀取檔案。回傳標了幾個。"""
+    r = conn.execute("SELECT value FROM settings_kv WHERE key = 'extract_version'").fetchone()
+    try:
+        have = int(r["value"]) if r else 0
+    except (TypeError, ValueError):
+        have = 0
+    if have >= EXTRACT_VERSION:
+        return 0
+    exts = _exts_sql(OOXML_EXT | LEGACY_EXT | IWORK_EXT | {".pdf"})
+    n = conn.execute(
+        f"UPDATE file_text SET status = 'redo' WHERE status IN ('ok', 'empty', 'unsupported', 'error') AND ("
+        f"source = 'ocr' OR file_id IN (SELECT id FROM files WHERE lower(ext) IN ({exts})))").rowcount
+    conn.execute("INSERT OR REPLACE INTO settings_kv (key, value) VALUES ('extract_version', ?)", (str(EXTRACT_VERSION),))
+    conn.commit()
+    return n
+
+
 def reset(conn: sqlite3.Connection, ocr_only: bool = False) -> int:
     """清除讀過的文字與索引，之後重新讀取（只動 Re'memor 自己的資料庫，不碰硬碟上的檔案）。
     ocr_only＝只清文字辨識的結果。回傳清掉幾個檔案。"""
@@ -279,7 +448,7 @@ def _exts_sql(exts=None) -> str:
 def _candidates_sql(extra: str = "", retry: bool = False, cloud: bool = False) -> str:
     """要讀文字的檔案：支援的類型、大小在上限內、還沒讀過或讀過之後被改過；
     在雲端還沒下載的每次都再看一次；retry＝連之前讀不了的也再試一次。"""
-    retry_sql = ("OR t.status = 'error' " if retry else "") + ("OR t.status = 'cloud'" if cloud else "")
+    retry_sql = ("OR t.status = 'error' " if retry else "") + ("OR t.status = 'cloud' " if cloud else "") + "OR t.status = 'redo'"
     return (f"FROM files f JOIN folders d ON d.id = f.folder_id LEFT JOIN file_text t ON t.file_id = f.id "
             f"WHERE f.status = 'ok' AND lower(f.ext) IN ({_exts_sql()}) "
             f"AND (f.size <= {MAX_FILE} OR lower(f.ext) IN ({_exts_sql(NO_SIZE_LIMIT)})) "  # 壓縮檔、音樂只讀清單或標籤
@@ -399,7 +568,8 @@ def run_extract(conn: sqlite3.Connection, progress=None, stop=None, retry: bool 
                     text = clean(text)
                 if text is None:
                     pass  # 壓縮檔：上面已經存好清單
-                elif scanned and len(text) < 200:
+                elif scanned:
+                    # 有掃描的頁（或 Office 裡有圖片）：先存好讀到的文字，再交給文字辨識補上
                     _store(conn, r["id"], r["size"], r["mtime"], "text", text, "needs_ocr")
                     result.needs_ocr += 1
                 else:

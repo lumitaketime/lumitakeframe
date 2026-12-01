@@ -42,10 +42,11 @@ class FtsTests(unittest.TestCase):
         return {r["id"] for r in S.search(self.conn, q, limit=100)["results"]}
 
     def test_tokens_and_query(self):
-        self.assertEqual(db.fts_tokens("海邊 Cat"), "海 邊 海邊 cat")
-        self.assertEqual(db.fts_query("海邊"), '("海邊")')
-        self.assertEqual(db.fts_query("貓"), '("貓")')
-        self.assertEqual(db.fts_query("沙灘上"), '("沙灘" AND "灘上")')
+        # 索引裡繁簡存成同一種寫法（簡體）；查詢時兩種寫法都試，索引還沒重建前也找得到
+        self.assertEqual(db.fts_tokens("海邊 Cat"), "海 边 海边 cat")
+        self.assertEqual(db.fts_query("海邊"), '((("海边") OR ("海邊")))')
+        self.assertEqual(db.fts_query("海边"), '("海边")')
+        self.assertEqual(db.fts_query("沙灘上"), '((("沙滩" AND "滩上") OR ("沙灘" AND "灘上")))')
         self.assertEqual(db.fts_query("kit"), '("kit"*)')
         self.assertIsNone(db.fts_query("0012"))  # 含數字：逐筆比對，才找得到檔名中間的數字
 

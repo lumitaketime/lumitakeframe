@@ -25,6 +25,8 @@ dependencies = [
     "anthropic>=2.10",  # Claude（使用者選了 Claude 時才會用到）
     "mutagen>=1.47",  # 讀音樂的曲名、演出者、專輯（只讀標籤）
     "snowballstemmer>=2.2",  # 搜尋的詞形變化（report 也找得到 reports；德文、法文語言包）
+    "olefile>=0.46",  # 讀舊版 PowerPoint（.ppt）的文字
+    "xlrd>=2.0",  # 讀舊版 Excel（.xls）的文字
     "pyobjc-framework-Vision>=10.0; sys_platform == 'darwin'",  # 文字辨識（macOS 內建的 Apple Vision）
 ]
 

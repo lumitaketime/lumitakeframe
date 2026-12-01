@@ -34,7 +34,10 @@ class OcrFlowTests(CatalogTestCase):
         ocr.recognize = self.real
         super().tearDown()
 
-    def fake(self, data, languages):
+    def fake(self, data, languages, quick=False):
+        if quick:  # 一般照片先快速看一次：這些測試照片裡沒有字
+            self.quick = getattr(self, "quick", 0) + 1
+            return ""
         self.seen.append(len(data))
         return f"辨識出來的文字 第{len(self.seen)}次 receipt"
 
@@ -44,11 +47,12 @@ class OcrFlowTests(CatalogTestCase):
 
     def test_default_scope_is_scans_and_screenshots(self):
         plan = ocr.ocr_plan(self.conn, "scans")
-        self.assertEqual(plan["todo"], 3)  # 掃描的 PDF、兩張截圖；一般照片與有文字層的 PDF 不辨識
+        self.assertEqual(plan["todo"], 4)  # 掃描的 PDF、兩張截圖、一般照片（先快速看一次）；有文字層的 PDF 不辨識
         before = {p: p.stat().st_mtime_ns for p in self.drive.rglob("*")}
         res = ocr.run_ocr(self.conn, "scans", force=True)
         self.assertEqual({p: p.stat().st_mtime_ns for p in self.drive.rglob("*")}, before)  # 只讀取
-        self.assertEqual((res.read, res.failed), (3, 0))
+        self.assertEqual((res.read, res.empty, res.failed), (3, 1, 0))
+        self.assertEqual(self.quick, 1)  # 只有一般照片是快速看的，截圖與掃描檔直接仔細辨識
         self.assertEqual(self.names("辨識出來的文字"), ["Screenshot 2024-05-01.png", "介面.png", "掃描合約.pdf"])
         self.assertEqual(ocr.ocr_plan(self.conn, "scans")["todo"], 0)
         self.assertEqual(ocr.ocr_plan(self.conn, "all")["todo"], 1)  # 「所有照片」再加上海邊.jpg

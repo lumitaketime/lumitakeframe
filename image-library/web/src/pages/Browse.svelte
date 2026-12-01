@@ -18,6 +18,7 @@
   import { createTreeSource } from "../data/tree.svelte.js";
   import ContextMenu from "../views/ContextMenu.svelte";
   import QuickLook from "../views/QuickLook.svelte";
+  import { nativeQuickLook, closeNativeQuickLook } from "../lib/quicklook.js";
   import { createSelection } from "../views/selection.svelte.js";
   import { prefs, viewFor, toggleColumn, COLUMNS, setTreeStyle } from "../views/prefs.svelte.js";
   import { createItemSource, createStaticSource, loadGroups } from "../data/items.svelte.js";
@@ -249,12 +250,17 @@
   let quick = $state(false);
   const quickItem = $derived(quick && sel.focus >= 0 ? active.get(sel.focus) : null);
   const rootOnline = (rootId) => !!catalog.drives.some((d) => d.roots.some((r) => r.id === rootId && r.online));
-  function preview(i) {
-    if (active.get(i)) quick = true;
+  async function preview(i) {
+    if (!active.get(i)) return;
+    if (quick) { quick = false; return; }
+    // Mac 上用系統的「快速查看」；硬碟沒接上等情況才用 App 裡的預覽
+    if (await nativeQuickLook((k) => active.get(k), sel, i, rootOnline)) return;
+    quick = true;
   }
   $effect(() => {
     place; // 換位置就關掉
     quick = false;
+    return closeNativeQuickLook;
   });
 
   // ---- 右鍵選單 ----

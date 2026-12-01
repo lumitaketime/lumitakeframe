@@ -780,6 +780,13 @@ class JobRunner:
                 parts.append(describe_extract(res))
                 if not res.stopped:
                     self._semantic_follow_up()
+                    # 讀文字時找到要辨識的（掃描的頁、Office 裡的圖片）：開著自動讀取時接著做文字辨識
+                    if self.cfg.auto_extract and self.cfg.ocr_scope != "off":
+                        from .ocr import available as ocr_available
+                        from .ocr import ocr_plan
+
+                        if ocr_available() and ocr_plan(conn, self.cfg.ocr_scope)["todo"]:
+                            self.submit("ocr")
             if kind == "ocr":
                 from .ocr import describe as describe_ocr
                 from .ocr import run_ocr

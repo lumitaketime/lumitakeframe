@@ -9,6 +9,7 @@
   import ResultList from "../views/ResultList.svelte";
   import ContextMenu from "../views/ContextMenu.svelte";
   import QuickLook from "../views/QuickLook.svelte";
+  import { nativeQuickLook, closeNativeQuickLook } from "../lib/quicklook.js";
   import { createSelection } from "../views/selection.svelte.js";
   import { createFindSource, engineParams, findParams, findHref, loadTextStatus, startExtract, startOcr, stopJob, saveSmartFolder } from "../data/find.svelte.js";
   import { catalog, driveOfRoot, loadCatalog } from "../data/catalog.svelte.js";
@@ -181,9 +182,14 @@
   }
   let quick = $state(false);
   const quickItem = $derived(quick && sel.focus >= 0 ? source.get(sel.focus) : null);
-  function preview(i) {
-    if (source.get(i)) quick = true;
+  async function preview(i) {
+    if (!source.get(i)) return;
+    if (quick) { quick = false; return; }
+    // Mac 上用系統的「快速查看」；硬碟沒接上等情況才用 App 裡的預覽
+    if (await nativeQuickLook((k) => source.get(k), sel, i, rootOnline)) return;
+    quick = true;
   }
+  $effect(() => closeNativeQuickLook);
   let menu = $state(null);
   async function copyPath(item) {
     const path = absPath(item);

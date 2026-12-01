@@ -62,7 +62,7 @@ def build_id() -> str:
         _BUILD = h.hexdigest()[:12]
     return _BUILD
 PUBLIC_API = {"/api/auth/status", "/api/auth/login", "/api/auth/logout"}
-LOCAL_ONLY_API = {"/api/pick-folder", "/api/restart", "/api/shutdown", "/api/catalog/move", "/api/catalog/location/check", "/api/lan", "/api/open-url", "/api/ollama/start", "/api/ollama/install", "/api/storage/reveal", "/api/reveal-path", "/api/items/open", "/api/pending/trash", "/api/pending/export", "/api/retire/export",
+LOCAL_ONLY_API = {"/api/pick-folder", "/api/restart", "/api/shutdown", "/api/catalog/move", "/api/catalog/location/check", "/api/lan", "/api/open-url", "/api/ollama/start", "/api/ollama/install", "/api/storage/reveal", "/api/reveal-path", "/api/items/open", "/api/items/quicklook", "/api/pending/trash", "/api/pending/export", "/api/retire/export",
                   "/api/assistant/actions/run", "/api/assistant/actions/undo", "/api/catalog/backup", "/api/catalog/backup/dir", "/api/catalog/restore",
                   "/api/catalog/reset", "/api/catalog/old/trash", "/api/health/decide", "/api/health/check", "/api/spotlight/report", "/api/spotlight/ack", "/api/spotlight/rebuild"}
 SETTING_KEYS = {
@@ -173,16 +173,20 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
             from .autopilot import DriveWatcher
 
             state["watcher"] = DriveWatcher(cfg, state["jobs"]).start()  # 硬碟接上時接著做沒做完的工作
-            from .textindex import index_current
+            from .textindex import index_current, upgrade
 
             c = db.connect(cfg.db_path)
             try:
                 if not index_current(c):  # 斷詞規則更新了（例如這一版開始處理英文詞形變化）：背景重建搜尋索引
                     state["jobs"].submit("reindex_text")
+                # 讀文字、文字辨識的方法改進了：之前讀過的文件再讀一次（只讀取；開著自動讀取文字時在背景開始）
+                if upgrade(c) and cfg.auto_extract:
+                    state["jobs"].submit("extract")
             finally:
                 c.close()
         app.state.schedule_warm(4.0)  # 開機後在背景先把探索、整理工具等統計算好
         yield
+        fileops.quicklook_close()
         app.state.stop_warm()
         if state.get("watcher"):
             state["watcher"].close()
@@ -1589,6 +1593,39 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
         except OSError as e:  # 這台電腦沒有可以開啟檔案的程式（例如在沒有桌面的系統上執行）
             raise HTTPException(500, "無法在這台電腦上開啟檔案。") from e
         return {"ok": True}
+
+    @app.post("/api/items/quicklook")
+    def quicklook_items(body: dict = Body(...)):
+        """空白鍵：用 Mac 內建的「快速查看」看選到的檔案（和 Finder 一樣）；已經開著就關掉。
+        items＝[{root_id, path}]，第一個是目前選到的，後面是接下來的幾個（在快速查看裡可以用方向鍵切換）。
+        只限本機、只在 Mac 上、硬碟要接著；做不到時回 409，畫面改用 App 裡的預覽。"""
+        if sys.platform != "darwin":
+            raise HTTPException(409, "只有在 Mac 上能用快速查看")
+        c = conn()
+        try:
+            roots = {r["id"]: r for r in c.execute("SELECT id, path, name FROM roots")}
+        finally:
+            c.close()
+        paths = []
+        for it in (body.get("items") or [])[:fileops.QUICKLOOK_MAX]:
+            try:
+                r = roots.get(int(it.get("root_id")))
+                if r is None:
+                    continue
+                target = fileops.safe_folder(Path(r["path"]), str(it.get("path", "")))
+            except (TypeError, ValueError):
+                continue
+            if target.exists():
+                paths.append(target)
+        if body.get("close"):
+            fileops.quicklook_close()
+            return {"state": "closed"}
+        if not paths and not fileops._QUICKLOOK["proc"]:
+            raise HTTPException(409, "硬碟沒接上，改用目錄裡的預覽")
+        try:
+            return {"state": fileops.quicklook(paths)}
+        except OSError as e:
+            raise HTTPException(409, str(e)) from e
 
     # 快速預覽（空白鍵）：只讀取，硬碟要接著。可以直接播放或顯示的類型才送出原檔，文字檔只讀開頭一段
     PREVIEW_MEDIA = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".pdf", ".mp4", ".mov", ".m4v", ".webm",

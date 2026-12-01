@@ -20,7 +20,7 @@ PACKS = {
     "fr": {"ocr": ["fr-FR"], "stem": "french"},
 }
 BASE_OCR = ["zh-Hant", "zh-Hans", "en-US"]
-VERSION = 1  # 斷詞規則改了就加一（目錄會在背景重建索引）
+VERSION = 2  # 斷詞規則改了就加一（目錄會在背景重建索引）；2＝繁簡一致
 
 # 用來猜語言的常見字（每種語言二十來個）
 _STOP = {

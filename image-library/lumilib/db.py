@@ -17,7 +17,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 36  # v36：文件的 AI 摘要（資訊欄）；v35：硬碟淘汰檢查（每個檔案在別顆硬碟有沒有副本）、檔案的快速指紋、文件封面縮圖；v34：分類的說明與合併、我的關鍵字規則（可有年份範圍）、等本人選的資料夾、關鍵字統計；v33：自動分類（分類清單、本人設定、AI 建議、學到的規則、每個資料夾目前的分類）；v32：側邊欄「喜好項目」裡釘選的檔案與捷徑；v31：已經交給 Spotlight 的項目；v30：助理的對話紀錄；v29：硬碟健康（自我檢測、讀取錯誤、本人的處理方式）；v28：文件的語意向量（用意思找文件）；v27：助理提出的動作（提案、執行、復原的紀錄）；v26：佔比圖依資料夾找大檔案、加總小檔案的索引；v25：依副檔名找檔案的索引（要讀文字、要辨識的檔案）；v24：智慧資料夾（儲存的搜尋）；v23：文件文字與全文索引；v22：工作紀錄（關掉 App 再開仍然看得到）；v21：待刪除的標記；v20：完整內容指紋與資料夾簽章（重複項目）；v19：每個資料夾「主要是什麼類型」（佔比圖上色用）；v18：照片原有的顏色標籤帶到檔案目錄；v17：硬碟總覽的類型統計索引；v16：瀏覽用的索引、檔案與資料夾的顏色標籤（v15：硬碟目錄 drives、folders、files）
+SCHEMA_VERSION = 37  # v37：檔名與路徑的搜尋用寫法（繁簡一致、解開網址編碼）；v36：文件的 AI 摘要（資訊欄）；v35：硬碟淘汰檢查（每個檔案在別顆硬碟有沒有副本）、檔案的快速指紋、文件封面縮圖；v34：分類的說明與合併、我的關鍵字規則（可有年份範圍）、等本人選的資料夾、關鍵字統計；v33：自動分類（分類清單、本人設定、AI 建議、學到的規則、每個資料夾目前的分類）；v32：側邊欄「喜好項目」裡釘選的檔案與捷徑；v31：已經交給 Spotlight 的項目；v30：助理的對話紀錄；v29：硬碟健康（自我檢測、讀取錯誤、本人的處理方式）；v28：文件的語意向量（用意思找文件）；v27：助理提出的動作（提案、執行、復原的紀錄）；v26：佔比圖依資料夾找大檔案、加總小檔案的索引；v25：依副檔名找檔案的索引（要讀文字、要辨識的檔案）；v24：智慧資料夾（儲存的搜尋）；v23：文件文字與全文索引；v22：工作紀錄（關掉 App 再開仍然看得到）；v21：待刪除的標記；v20：完整內容指紋與資料夾簽章（重複項目）；v19：每個資料夾「主要是什麼類型」（佔比圖上色用）；v18：照片原有的顏色標籤帶到檔案目錄；v17：硬碟總覽的類型統計索引；v16：瀏覽用的索引、檔案與資料夾的顏色標籤（v15：硬碟目錄 drives、folders、files）
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS roots (
@@ -474,9 +474,9 @@ _WORD = re.compile(r"[^\W_]+")
 def fts_tokens(text: str | None) -> str:
     """全文索引用的詞：中日韓文字拆成單字與兩字一組（「海邊」→ 海 邊 海邊）；
     拉丁字母的詞換成詞根（reports → report，依語言包；見 lang.py），其他交給 unicode61 斷詞。"""
-    from . import lang
+    from . import fold, lang
 
-    text = (text or "").lower()
+    text = fold.chars((text or "").lower())  # 繁體、簡體存成同一種寫法，互相搜得到
     which = lang.guess(text)
     out: list[str] = []
     pos = 0
@@ -492,7 +492,7 @@ def fts_tokens(text: str | None) -> str:
 
 def fts_query(term: str) -> str | None:
     """搜尋詞 → FTS5 查詢式；做不到和原本「子字串比對」一樣的結果時回傳 None（改用 LIKE）。"""
-    from . import lang
+    from . import fold, lang
 
     t = (term or "").lower().strip()
     if not t:
@@ -507,8 +507,13 @@ def fts_query(term: str) -> str | None:
     pieces.append((False, t[pos:]))
     for cjk, piece in pieces:
         if cjk:
-            toks = [piece] if len(piece) == 1 else [piece[i:i + 2] for i in range(len(piece) - 1)]
-            exprs += [f'"{x}"' for x in toks]
+            def grams(p: str) -> str:
+                toks = [p] if len(p) == 1 else [p[i:i + 2] for i in range(len(p) - 1)]
+                return " AND ".join(f'"{x}"' for x in toks)
+
+            # 索引裡存的是繁簡一致的寫法；索引還沒依新規則重建前，原本的寫法也找得到
+            same = fold.chars(piece)
+            exprs.append(grams(same) if same == piece else f"(({grams(same)}) OR ({grams(piece)}))")
         else:
             words = _WORD.findall(piece)
             if not words:
@@ -646,6 +651,33 @@ CREATE TABLE IF NOT EXISTS file_covers (
 """
 
 
+FOLD_TRIGGERS = """
+CREATE TRIGGER IF NOT EXISTS files_alt_ins AFTER INSERT ON files WHEN fold_alt(new.name) IS NOT NULL BEGIN
+    UPDATE files SET alt = fold_alt(new.name) WHERE id = new.id;
+END;
+CREATE TRIGGER IF NOT EXISTS files_alt_upd AFTER UPDATE OF name ON files BEGIN
+    UPDATE files SET alt = fold_alt(new.name) WHERE id = new.id;
+END;
+CREATE TRIGGER IF NOT EXISTS folders_alt_ins AFTER INSERT ON folders WHEN fold_alt(new.path) IS NOT NULL BEGIN
+    UPDATE folders SET alt = fold_alt(new.path) WHERE id = new.id;
+END;
+CREATE TRIGGER IF NOT EXISTS folders_alt_upd AFTER UPDATE OF path ON folders BEGIN
+    UPDATE folders SET alt = fold_alt(new.path) WHERE id = new.id;
+END;
+"""
+
+
+def _migrate_v37(conn: sqlite3.Connection) -> None:
+    """v37：檔名、資料夾路徑另存一份搜尋用的寫法（只有和原本不同時才存：有繁體字或網址編碼），
+    搜尋時直接比對，十萬個檔案也不慢。"""
+    for table in ("files", "folders"):
+        if "alt" not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN alt TEXT")
+    conn.execute("UPDATE files SET alt = fold_alt(name) WHERE alt IS NULL AND fold_alt(name) IS NOT NULL")
+    conn.execute("UPDATE folders SET alt = fold_alt(path) WHERE alt IS NULL AND fold_alt(path) IS NOT NULL")
+    conn.executescript(FOLD_TRIGGERS)
+
+
 def _migrate_v35(conn: sqlite3.Connection) -> None:
     from .insight import SUMMARY_SCHEMA
 
@@ -677,6 +709,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.executescript(PENDING_SCHEMA)
     _migrate_v34(conn)
     _migrate_v35(conn)
+    _migrate_v37(conn)
     # v20：完整內容指紋（要整個檔案讀過才有）與資料夾簽章
     file_cols = {r[1] for r in conn.execute("PRAGMA table_info(files)")}
     for name in ("content_hash", "hashed_at"):
@@ -752,6 +785,9 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db_path), check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.create_function("fts_tokens", 1, fts_tokens, deterministic=True)
+    from .fold import alt as _fold_alt
+
+    conn.create_function("fold_alt", 1, _fold_alt, deterministic=True)  # 檔名搜尋用的寫法：繁簡一致、解開網址編碼
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA synchronous = NORMAL")
