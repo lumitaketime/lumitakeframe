@@ -12,6 +12,7 @@
   import { downloadModel, loadActions, loadProviderModels } from "../data/assistant.js";
   import ActionCard from "./ActionCard.svelte";
   import OllamaSetup from "./OllamaSetup.svelte";
+  import UnderstandSettings from "./UnderstandSettings.svelte";
   import { t, i18n } from "../i18n/index.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
 
@@ -218,6 +219,7 @@
           aria-label={t("set.ai.think")} />{/snippet}
       </ListRow>
     </List>
+    <UnderstandSettings {settings} {set} />
   {:else}
     <List header={t("set.ai.apiSettings")} footer={t("set.ai.keyHint")}>
       <div class="pad fields">

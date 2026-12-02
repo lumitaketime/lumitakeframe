@@ -70,7 +70,7 @@ SETTING_KEYS = {
     "face_enabled", "face_model", "face_similarity", "face_min_faces",
     "query_rewrite", "clip_enabled", "clip_model",
     "keep_awake", "stack_enabled", "burst_seconds",
-    "auto_analyze", "dup_threshold", "screen_png_rule", "large_files_limit", "album_sort", "folder_sort", "open_action", "ocr_scope", "ocr_languages", "start_page", "auto_extract", "assistant_model", "assistant_provider", "assistant_api_url", "assistant_api_model", "assistant_api_key", "assistant_claude_model", "assistant_claude_key", "assistant_gemini_model", "assistant_gemini_key", "assistant_openai_model", "assistant_openai_key", "assistant_permission", "assistant_cloud_content", "assistant_think", "doc_semantic", "doc_embed_model", "spotlight", "spotlight_internal", "scan_parallel", "auto_continue", "lang_packs", "backup_auto", "backup_keep",
+    "auto_analyze", "dup_threshold", "screen_png_rule", "large_files_limit", "album_sort", "folder_sort", "open_action", "ocr_scope", "ocr_languages", "start_page", "auto_extract", "assistant_model", "assistant_provider", "assistant_api_url", "assistant_api_model", "assistant_api_key", "assistant_claude_model", "assistant_claude_key", "assistant_gemini_model", "assistant_gemini_key", "assistant_openai_model", "assistant_openai_key", "assistant_permission", "assistant_cloud_content", "assistant_think", "auto_understand", "doc_semantic", "doc_embed_model", "spotlight", "spotlight_internal", "scan_parallel", "auto_continue", "lang_packs", "backup_auto", "backup_keep",
     "classify_rules_auto", "classify_ai_auto", "classify_read_text", "classify_cloud", "analysis_detail", "analyze_schedule", "night_start", "night_end", "schedule_days", "schedule_start", "schedule_end", "schedule_ac", "schedule_idle", "schedule_battery", "viewer_rating_bar", "nav_hidden", "pinned_tools", "grid_style", "onboarded",
     "text_model", "analysis_prompt", "clip_custom_repo", "face_custom_url", "face_custom_det", "face_custom_rec",
 }
@@ -1216,6 +1216,47 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
         finally:
             c.close()
 
+    @app.get("/api/understand/status")
+    def understand_status():
+        """AI 讀懂文件：用哪些模型、還要讀幾份、讀懂幾份、預估時間、現在是不是 AI 時段。"""
+        from . import understand
+        from .schedule import analysis_allowed
+
+        try:
+            installed = client_factory().list_models()
+            ollama = True
+        except OllamaUnavailable:
+            installed, ollama = [], False
+        models = understand.pick_models(installed)
+        c = conn()
+        try:
+            p = understand.plan(c, models)
+            total = c.execute(f"SELECT COUNT(*) {understand._base_sql()}").fetchone()[0]
+        finally:
+            c.close()
+        ok, reason = analysis_allowed(cfg)
+        job = next((j for j in [*jobs().snapshot()["active"], *jobs().snapshot()["queued"]] if j["kind"] == "understand"), None)
+        return {**p, "total": total, "ollama": ollama, "models": models, "auto": bool(cfg.auto_understand),
+                "allowed_now": ok, "reason": reason, "running": job is not None, "suggest": {"fast": understand.FAST_MODELS[0], "fine": understand.FINE_MODELS[0]}}
+
+    @app.post("/api/understand/start")
+    def understand_start():
+        """本人按「現在開始」：不等 AI 時段，馬上開始讀（可以隨時停）。"""
+        return jobs().submit("understand")
+
+    @app.post("/api/files/{file_id:int}/understanding")
+    def file_understanding(file_id: int, body: dict = Body(...)):
+        """本人修正 AI 讀到的摘要或文件種類（空白＝回到 AI 的）。另外存，之後重讀也不會蓋掉。"""
+        from . import understand
+
+        c = conn()
+        try:
+            return understand.set_user(c, file_id, body.get("summary"), body.get("doc_type")) or {}
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        finally:
+            c.close()
+
     @app.get("/api/files/{file_id:int}")
     def file_detail(file_id: int):
         """一個檔案的項目（助理的引用點下去時用：直接預覽這個檔案）。"""
@@ -2196,7 +2237,8 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
     @app.get("/api/find")
     def find_api(q: str = "", root: int | None = None, path: str = "", kind: str | None = None, year: int | None = None,
                  size: str | None = None, drive: int | None = None, offset: int = 0, limit: int = 50,
-                 when: str | None = None, ext: str | None = None, sort: str = "relevance", facets: bool = False):
+                 when: str | None = None, ext: str | None = None, sort: str = "relevance", facets: bool = False,
+                 dtype: str | None = None):
         from .find import find
 
         c = conn()
@@ -2209,7 +2251,7 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
                 meaning = lambda text: semantic.nearest(c, client, model, text)  # noqa: E731
             return find(c, q, root=root, path=path, kind=kind or None, year=year, size=size or None, drive=drive,
                         offset=max(0, offset), limit=max(1, min(200, limit)), meaning=meaning,
-                        when=when or None, ext=ext or None, sort=sort or "relevance", facets=facets)
+                        when=when or None, ext=ext or None, sort=sort or "relevance", facets=facets, dtype=dtype or None)
         finally:
             c.close()
 

@@ -212,8 +212,11 @@ def insight(conn: sqlite3.Connection, file_id: int) -> dict:
         for r in conn.execute("SELECT g.root_id, g.name, d.path FROM files g JOIN folders d ON d.id = g.folder_id JOIN roots r ON r.id = g.root_id "
                               "WHERE g.content_hash = ? AND g.status = 'ok' AND g.id != ? LIMIT 6", (f["content_hash"], f["id"])):
             copies.append({"root_id": r["root_id"], "drive": names.get(r["root_id"], ""), "path": "/".join(p for p in (r["path"], r["name"]) if p)})
+    from . import understand
+
     return {"file_id": f["id"], "has_text": bool(text), "chars": len(text), "keywords": keywords(text) if text else [],
-            "summary": summary, "copies": copies, "hashed": bool(f["content_hash"])}
+            "summary": summary, "copies": copies, "hashed": bool(f["content_hash"]),
+            "understanding": understand.get(conn, f["id"]), "doc_types": understand.DOC_TYPES}
 
 
 def summarize(conn: sqlite3.Connection, llm, file_id: int, lang: str = "zh-Hant") -> str:

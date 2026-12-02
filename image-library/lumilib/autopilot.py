@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from pathlib import Path
 
 from . import db
@@ -147,9 +148,19 @@ class DriveWatcher:
         return out
 
     def _loop(self) -> None:
+        last_ai = 0.0
         while not self.stop.is_set():
             try:
                 self.tick()
             except Exception:  # noqa: BLE001  看不到就下次再看
                 pass
+            # 每 5 分鐘看一次：在 AI 時段裡、有還沒讀懂的文件，就讓 AI 接著讀（understand.py）
+            if time.monotonic() - last_ai >= 300:
+                last_ai = time.monotonic()
+                try:
+                    from .understand import maybe_start
+
+                    maybe_start(self.cfg, self.runner)
+                except Exception:  # noqa: BLE001
+                    pass
             self.stop.wait(self.interval)

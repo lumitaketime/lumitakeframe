@@ -26,14 +26,14 @@ from .ollama_setup import InstallError
 from .scanner import scan_all
 
 LABELS = {
-    "scan": "掃描", "compare": "比對內容", "retire_verify": "確認副本", "consolidate": "複製到另一顆硬碟", "covers": "做文件封面", "reindex_text": "重建搜尋索引", "extract": "讀取文件文字", "ocr": "文字辨識", "analyze": "AI 分析", "index": "掃描並分析", "embed": "建立語意向量", "pull": "下載模型", "ollama_install": "安裝 Ollama", "model_compare": "比較 AI 模型",
+    "scan": "掃描", "compare": "比對內容", "retire_verify": "確認副本", "consolidate": "複製到另一顆硬碟", "covers": "做文件封面", "reindex_text": "重建搜尋索引", "extract": "讀取文件文字", "ocr": "文字辨識", "analyze": "AI 分析", "index": "掃描並分析", "embed": "建立語意向量", "pull": "下載模型", "ollama_install": "安裝 Ollama", "model_compare": "比較 AI 模型", "understand": "AI 讀懂文件",
     "faces": "人臉辨識", "cluster": "人物分群", "face_model": "下載人臉模型",
     "clip": "建立圖像搜尋索引", "clip_model": "下載圖像搜尋模型",
     "dups": "尋找重複與相似照片", "stacks": "重新計算疊放", "export": "匯出照片",
     "move_catalog": "搬移目錄", "embed_docs": "建立「用意思找」的索引",
     "photos": "整理照片（拍攝資訊與縮圖）", "backup": "備份目錄", "classify": "自動分類", "classify_ai": "AI 分類", "keywords": "找出常見的詞", "classify_review": "AI 看資料夾並分類",
 }
-LANES = {"analyze": "ai", "embed": "ai", "embed_docs": "ai", "classify_ai": "ai", "classify_review": "ai", "pull": "download", "ollama_install": "download", "model_compare": "ai", "face_model": "download", "clip_model": "download",
+LANES = {"understand": "ai", "analyze": "ai", "embed": "ai", "embed_docs": "ai", "classify_ai": "ai", "classify_review": "ai", "pull": "download", "ollama_install": "download", "model_compare": "ai", "face_model": "download", "clip_model": "download",
          "scan": "scan", "backup": "catalog"}
 QUEUED_LANES = ("main", "ai", "scan")
 SCAN_WORKERS = 4  # 「同時掃描幾顆硬碟」最多 4 顆；實際同時跑幾個看設定
@@ -113,8 +113,8 @@ class JobRunner:
             t.start()
 
     # ---- 工作紀錄：寫進資料庫，關掉 App 再開仍然看得到；紀錄失敗不影響工作本身 ----
-    LOGGED = ("scan", "index", "compare", "retire_verify", "consolidate", "covers", "extract", "ocr", "analyze", "embed_docs", "photos", "classify_ai", "classify_review")
-    RESUMABLE = ("scan", "index", "compare", "retire_verify", "consolidate", "covers", "extract", "ocr", "embed_docs", "photos", "classify_ai", "classify_review")
+    LOGGED = ("scan", "index", "compare", "retire_verify", "consolidate", "covers", "extract", "ocr", "analyze", "embed_docs", "photos", "classify_ai", "classify_review", "understand")
+    RESUMABLE = ("scan", "index", "compare", "retire_verify", "consolidate", "covers", "extract", "ocr", "embed_docs", "photos", "classify_ai", "classify_review", "understand")
 
     def _log_sql(self, sql: str, args: tuple = ()) -> int | None:
         try:
@@ -920,6 +920,19 @@ class JobRunner:
                 res = ollama_setup.install(self.cfg.home, self.cfg.ollama_url, step, stop)
                 job["result"] = res
                 parts.append(ollama_setup.describe(res))
+            if kind == "understand":
+                from . import understand
+                from .schedule import analysis_allowed
+
+                models = understand.pick_models(self.client_factory().list_models())
+                if not models["fast"]:
+                    raise RuntimeError("還沒有可以讀文件的模型：請到「設定 → AI 助理」下載 Gemma 4 或 Qwen 3.8")
+                # 自動開始的只在 AI 時段裡讀；本人按「現在開始」的不受時段限制
+                allowed = (lambda: analysis_allowed(self.cfg)[0]) if opts.get("auto") else None
+                res = understand.run(conn, self.client_factory(), models, stop=stop, allowed=allowed,
+                                     progress=lambda done, total, name: upd(done=done, total=total, message=name))
+                job["result"] = {"read": res.read, "fine": res.fine, "stopped": res.stopped}
+                parts.append(understand.describe(res))
             if kind == "model_compare":
                 from . import compare_models
 

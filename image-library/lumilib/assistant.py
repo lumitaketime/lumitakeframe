@@ -141,9 +141,15 @@ def tool_search_files(conn: sqlite3.Connection, args: dict, ctx) -> str:
     if not res["items"]:
         return f"搜尋「{q}」沒有找到檔案。"
     lines = [f"搜尋「{q}」找到 {res['total']} 個檔案{'（只列前 10 個）' if res['total'] > 10 else ''}："]
+    from .understand import get as understood
+
     for it in res["items"]:
         n = _source(ctx.sources, it)
         snippet = "".join(p["text"] for p in it.get("snippet") or [])[:160] if ctx.content else ""
+        u = understood(conn, it["id"]) if ctx.content else None
+        if u and u.get("summary"):
+            # AI 晚上讀懂過這份文件：直接用摘要與種類，不必再讀全文
+            snippet = f"（{u.get('doc_type') or '文件'}）{u['summary']}" + (f"｜{snippet}" if snippet else "")
         when = time.strftime("%Y-%m-%d", time.localtime(it["mtime"])) if it.get("mtime") else ""
         lines.append(f"[{n}] {it['name']}（編號 {it['id']}，{_fmt_bytes(it['size'])}，{when}，硬碟「{it['drive']}」，"
                      f"資料夾 {it['folder'] or '最上層'}）" + (f"\n    內容：{snippet}" if snippet else ""))

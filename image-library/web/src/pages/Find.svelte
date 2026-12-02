@@ -87,6 +87,17 @@
       ...list.map(([e, n]) => ({ label: `.${e}`, shortcut: count(n), checked: params.ext === e, onSelect: () => setParam("ext", e) })),
     ];
   });
+  // 文件種類（AI 晚上讀懂文件後才有）：只列出這次搜尋有的
+  const dtypeItems = $derived.by(() => {
+    const list = facets ? facets.dtypes.map((d) => [d.dtype, d.n]) : [];
+    if (params.dtype && !list.some(([d]) => d === params.dtype)) list.unshift([params.dtype, 0]);
+    return [
+      { label: t("find.any"), checked: !params.dtype, onSelect: () => setParam("dtype", "") },
+      ...(list.length ? [{ separator: true }] : []),
+      ...list.map(([d, n]) => ({ label: d, shortcut: count(n), checked: params.dtype === d, onSelect: () => setParam("dtype", d) })),
+    ];
+  });
+  const showDtype = $derived(!!params.dtype || !!facets?.dtypes?.length);
   const SORTS = ["relevance", "newest", "oldest", "name", "largest", "smallest"];
   const sortItems = $derived(SORTS.map((k) => ({ label: t(`find.sort.${k}`), checked: (params.sort || "relevance") === k,
     onSelect: () => setParam("sort", k === "relevance" ? "" : k) })));
@@ -111,9 +122,9 @@
   ]);
   const chipLabel = (name, value) => (value ? t("find.chipValue", { name, value }) : name);
   const driveLabel = $derived(driveList.find((d) => String(d.drive_id) === params.drive)?.name || "");
-  const filtered = $derived(!!(params.kind || params.year || params.size || params.drive || params.when || params.ext));
+  const filtered = $derived(!!(params.kind || params.year || params.size || params.drive || params.when || params.ext || params.dtype));
   function clearFilters() {
-    const next = { ...params, kind: "", year: "", size: "", drive: "", when: "", ext: "" };
+    const next = { ...params, kind: "", year: "", size: "", drive: "", when: "", ext: "", dtype: "" };
     navigate(findHref(next, route.query.smart || null), { replace: true });
   }
 
@@ -178,7 +189,7 @@
         [t("info.modified"), picked.mtime ? formatDate(picked.mtime) : ""],
         [t("info.drive"), picked.drive],
         [t("find.matchIn"), t(`find.match.${picked.match}`)],
-      ] } : null,
+      ], doc: picked.type === "file" && typeof picked.id === "number" ? picked.id : null } : null, // AI 讀懂的摘要，可以修正
     });
   });
 
@@ -305,6 +316,9 @@
     <PullDownButton size="small" label={chipLabel(t("find.time"), timeLabel)} items={timeItems} menuWidth={200} class={timeLabel ? "fchip on" : "fchip"} />
     <PullDownButton size="small" label={chipLabel(t("find.ext"), params.ext ? `.${params.ext}` : "")} items={extItems} menuWidth={180}
       class={params.ext ? "fchip on" : "fchip"} />
+    {#if showDtype}
+      <PullDownButton size="small" label={chipLabel(t("find.dtype"), params.dtype || "")} items={dtypeItems} menuWidth={180} class={params.dtype ? "fchip on" : "fchip"} />
+    {/if}
     <PullDownButton size="small" label={chipLabel(t("find.size"), params.size ? t(`find.size.${params.size}`) : "")} items={sizeItems} menuWidth={200}
       class={params.size ? "fchip on" : "fchip"} />
     {#if driveList.length > 1}

@@ -686,12 +686,22 @@ def _prompt(conn: sqlite3.Connection, folder: sqlite3.Row, keys: list[tuple[str,
     if names:
         lines.append("裡面的檔案（部分）：" + "、".join(names))
     if read_text:
-        docs = conn.execute("SELECT t.file_id, f.name FROM file_text t JOIN files f ON f.id = t.file_id "
-                            "WHERE f.folder_id = ? AND t.status = 'ok' AND f.status = 'ok' ORDER BY t.chars DESC LIMIT 2", (folder["id"],)).fetchall()
-        for d in docs:
-            text = re.sub(r"\s+", " ", body(conn, d["file_id"]))[:500]
-            if text:
-                lines.append(f"文件「{d['name']}」開頭：{text}")
+        # AI 晚上讀懂過的文件：用摘要與種類（比開頭一段更準、也更省時間）；還沒讀懂的才給開頭
+        from .understand import get as understood
+
+        known = conn.execute("SELECT f.id, f.name FROM files f JOIN doc_understanding u ON u.file_id = f.id "
+                             "WHERE f.folder_id = ? AND f.status = 'ok' ORDER BY f.size DESC LIMIT 6", (folder["id"],)).fetchall()
+        for d in known:
+            u = understood(conn, d["id"])
+            if u and u.get("summary"):
+                lines.append(f"文件「{pretty_name(d['name'])}」（{u.get('doc_type') or '文件'}）：{u['summary']}")
+        if not known:
+            docs = conn.execute("SELECT t.file_id, f.name FROM file_text t JOIN files f ON f.id = t.file_id "
+                                "WHERE f.folder_id = ? AND t.status = 'ok' AND f.status = 'ok' ORDER BY t.chars DESC LIMIT 2", (folder["id"],)).fetchall()
+            for d in docs:
+                text = re.sub(r"\s+", " ", body(conn, d["file_id"]))[:500]
+                if text:
+                    lines.append(f"文件「{d['name']}」開頭：{text}")
     examples = conn.execute("SELECT d.name, u.category FROM category_user u JOIN folders d ON u.target = 'folder:' || d.id "
                             "WHERE u.category IS NOT NULL ORDER BY u.created_at DESC LIMIT 10").fetchall()
     if examples:

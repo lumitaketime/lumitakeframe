@@ -7,7 +7,7 @@ import { api } from "../lib/api.js";
 const PAGE = 50; // 每一段 50 筆：內容命中要附段落，一次不拿太多
 
 /** 搜尋條件裡會送到引擎的欄位（網址上也用同樣的名字）；all＝「所有硬碟」，暫時不看 root／path 但記住從哪裡開始搜尋 */
-export const FIND_KEYS = ["q", "root", "path", "kind", "year", "size", "drive", "when", "ext", "sort"];
+export const FIND_KEYS = ["q", "root", "path", "kind", "year", "size", "drive", "when", "ext", "sort", "dtype"];
 const URL_KEYS = [...FIND_KEYS, "all"];
 
 /** 從網址的 query 取出搜尋條件（空的不算） */

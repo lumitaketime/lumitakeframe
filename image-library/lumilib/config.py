@@ -85,7 +85,8 @@ DEFAULTS = {
     # ／4＝可以搬移、改名檔案。每一個動作都要本人在畫面上確認才會執行，而且都可以復原；助理永遠不會刪除檔案。
     "assistant_permission": 2,
     "assistant_cloud_content": 0,  # 用雲端服務時，可不可以把文件內容送過去（關閉時只送檔名與統計）
-    "assistant_think": 1,  # 回答前先思考，並把思考過程顯示出來（這台電腦的模型支援時；比較慢，但答案比較周到）
+    "assistant_think": 1,
+    "auto_understand": 1,  # AI 時段裡自動讓 AI 讀懂文件（摘要、種類、主題；只在這台電腦上）  # 回答前先思考，並把思考過程顯示出來（這台電腦的模型支援時；比較慢，但答案比較周到）
     "auto_extract": 1,
     # 用意思找文件（跨語言、同義詞）：在這台電腦上用向量模型（預設 bge-m3，要先下載）替文件建立索引
     "doc_semantic": 0,
@@ -200,6 +201,7 @@ class Config:
     assistant_permission: int = DEFAULTS["assistant_permission"]
     assistant_cloud_content: int = DEFAULTS["assistant_cloud_content"]
     assistant_think: int = DEFAULTS["assistant_think"]
+    auto_understand: int = DEFAULTS["auto_understand"]
     auto_extract: int = DEFAULTS["auto_extract"]
     start_page: str = DEFAULTS["start_page"]
     stack_enabled: int = DEFAULTS["stack_enabled"]

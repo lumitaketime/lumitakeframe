@@ -76,8 +76,13 @@ def _year_range(year: int) -> tuple[float, float]:
 
 
 def _filters(q: Query, root: int | None, path: str, kind: str | None, year: int | None, size: str | None,
-             drive: int | None, when: str | None = None, ext: str | None = None) -> tuple[str, list]:
+             drive: int | None, when: str | None = None, ext: str | None = None, dtype: str | None = None) -> tuple[str, list]:
     where, args = ["f.status = 'ok'"], []
+    if dtype:
+        from .understand import doc_type_ids_sql
+
+        where.append(f"f.id IN ({doc_type_ids_sql()})")
+        args += [dtype, dtype]
     if when in WHEN_DAYS:
         where.append("f.mtime >= ?")
         args.append(time.time() - WHEN_DAYS[when] * 86400)
@@ -136,16 +141,27 @@ _BY_ID = ("CROSS JOIN files f NOT INDEXED ON f.id = m.rowid JOIN folders d ON d.
 _COLS = "f.id, f.name, f.kind, f.size, f.mtime, f.root_id, f.image_id, f.label, d.path AS folder_path"
 
 
+_CJK_CLASS = "\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af"
+_CJK_RUN = re.compile(f"[{_CJK_CLASS}]+")
+_MIXED = re.compile(f"[{_CJK_CLASS}]+|[^\\W{_CJK_CLASS}]+")
+
+
 def _text_query(terms: list[str]) -> str | None:
     """全文索引的查詢式：每個詞都要出現。中日韓文字用兩字一組比對；其他文字比對詞的開頭。"""
     parts = []
     for t in terms:
         q = db.fts_query(t)
         if q is None:
-            words = re.findall(r"\w+", t.lower())
-            if not words:
+            # 數字和中文混在一起的詞（「108學年」「2024年」）：拆成數字與中文兩段分別比對，兩段都要出現
+            subs = []
+            for m in _MIXED.finditer(t.lower()):
+                piece = m.group()
+                sub = db.fts_query(piece) if _CJK_RUN.fullmatch(piece) else f'"{piece}"*'
+                if sub:
+                    subs.append(sub)
+            if not subs:
                 continue
-            q = '"' + " ".join(words) + '"*'
+            q = subs[0] if len(subs) == 1 else "(" + " AND ".join(subs) + ")"
         parts.append(q)
     return " AND ".join(parts) if parts else None
 
@@ -155,9 +171,9 @@ _recent: dict[tuple, tuple[float, list]] = {}
 
 
 def _hits(conn: sqlite3.Connection, query: Query, root, path, kind, year, size, drive, meaning=None,
-          when=None, ext=None) -> list[tuple[int, str]]:
+          when=None, ext=None, dtype=None) -> list[tuple[int, str]]:
     """所有命中的檔案與命中的地方，依關聯排序（最多每種來源 MAX_HITS 筆）。"""
-    where, args = _filters(query, root, path, kind, year, size, drive, when, ext)
+    where, args = _filters(query, root, path, kind, year, size, drive, when, ext, dtype)
     terms = query.terms
     order: list[tuple[int, str]] = []  # (檔案, 命中的地方)
     seen: set[int] = set()
@@ -199,6 +215,16 @@ def _hits(conn: sqlite3.Connection, query: Query, root, path, kind, year, size, 
                 f"WHERE {where} AND t.size = f.size AND t.mtime = f.mtime ORDER BY m.rank LIMIT {MAX_HITS}", [match] + args).fetchall()
             for r in rows:
                 add([r[0]], {"ocr": "ocr", "archive": "archive", "music": "music"}.get(r[1], "text"))
+            # 2.2 AI 讀懂的內容（摘要、主題、人名、單位、學年度）：用描述也找得到
+            from .understand import match_ids
+
+            ids = match_ids(conn, match, MAX_HITS * 3)
+            for chunk in range(0, len(ids), 500):
+                part = ids[chunk:chunk + 500]
+                ok = {r[0] for r in conn.execute(
+                    f"SELECT f.id FROM files f JOIN folders d ON d.id = f.folder_id JOIN roots r ON r.id = f.root_id "
+                    f"LEFT JOIN drives v ON v.id = r.drive_id WHERE f.id IN ({','.join('?' * len(part))}) AND {where}", part + args)}
+                add([i for i in part if i in ok], "ai")
         # 2.5 意思相近的文件（跨語言、同義詞）：排在字面相符的後面
         if meaning is not None:
             near = meaning(" ".join(terms))
@@ -228,7 +254,8 @@ def _hits(conn: sqlite3.Connection, query: Query, root, path, kind, year, size, 
 
 def find(conn: sqlite3.Connection, q: str, *, root: int | None = None, path: str = "", kind: str | None = None,
          year: int | None = None, size: str | None = None, drive: int | None = None, offset: int = 0, limit: int = 50,
-         meaning=None, when: str | None = None, ext: str | None = None, sort: str = "relevance", facets: bool = False) -> dict:
+         meaning=None, when: str | None = None, ext: str | None = None, sort: str = "relevance", facets: bool = False,
+         dtype: str | None = None) -> dict:
     """meaning(文字) -> [(檔案, 相似度)]：用意思找文件（沒有就只找字面相符的）。
     when：最近幾天（7d、30d、90d、1y）；ext：副檔名（逗號分開）；sort：排序（SORTS）；
     facets：第一段順便算出「這次搜尋」在各年份、類型、副檔名、時間範圍各有幾個（篩選選單只列出有結果的）。"""
@@ -236,12 +263,12 @@ def find(conn: sqlite3.Connection, q: str, *, root: int | None = None, path: str
     terms = query.terms
     sort = sort if sort in SORTS else "relevance"
     # 第一段一定重新查詢；往下捲動拿後面的段落時，沿用剛剛那一次的結果（30 秒內），不用每段都重查一次
-    key = (conn.execute("PRAGMA database_list").fetchone()[2], q, root, path, kind, year, size, drive, meaning is not None, when, ext, sort)
+    key = (conn.execute("PRAGMA database_list").fetchone()[2], q, root, path, kind, year, size, drive, meaning is not None, when, ext, sort, dtype)
     hit = _recent.get(key)
     if offset > 0 and hit and time.monotonic() - hit[0] < CACHE_SECONDS:
         order = hit[1]
     else:
-        order = _hits(conn, query, root, path, kind, year, size, drive, meaning, when, ext)
+        order = _hits(conn, query, root, path, kind, year, size, drive, meaning, when, ext, dtype)
         if sort != "relevance":
             order = _sorted(conn, order, sort)
         _recent[key] = (time.monotonic(), order)
@@ -250,7 +277,7 @@ def find(conn: sqlite3.Connection, q: str, *, root: int | None = None, path: str
     summary = None
     if facets and offset == 0:
         # 各個篩選項目有幾個結果：不套用年份、類型、副檔名、時間範圍（這些是要選的），其他條件照舊
-        base = order if not (kind or year or when or ext) else _hits(conn, query, root, path, None, None, size, drive, meaning)
+        base = order if not (kind or year or when or ext or dtype) else _hits(conn, query, root, path, None, None, size, drive, meaning)
         summary = _facets(conn, [i for i, _ in base])
 
     page = order[offset:offset + limit]
@@ -280,6 +307,12 @@ def find(conn: sqlite3.Connection, q: str, *, root: int | None = None, path: str
             item["snippet"] = textindex.snippet("　".join(hit + [ln for ln in lines if ln not in hit])[:200], terms, width=10_000)
         elif why in ("text", "ocr"):
             item["snippet"] = textindex.snippet(textindex.body(conn, fid), terms)
+        elif why == "ai":
+            from .understand import get as understood
+
+            u = understood(conn, fid)
+            if u and u.get("summary"):
+                item["snippet"] = textindex.snippet(f"{u.get('doc_type') or ''}｜{u['summary']}", terms, width=10_000)
         elif why == "meaning":
             # 意思相近：文件裡不一定有這些字，顯示開頭一段讓本人判斷
             start = (textindex.body(conn, fid) or "")[:160].replace("\n", " ").strip()
@@ -339,7 +372,16 @@ def _facets(conn: sqlite3.Connection, ids: list[int]) -> dict:
             kinds[g] = kinds.get(g, 0) + 1
             if ext:
                 exts[ext] = exts.get(ext, 0) + 1
+    dtypes: dict[str, int] = {}
+    # 文件種類以本人改過的優先
+    for part in _chunks(ids):
+        marks = ",".join("?" * len(part))
+        for r in conn.execute(f"SELECT COALESCE(x.doc_type, u.doc_type) AS t, COUNT(*) FROM files f "
+                              f"LEFT JOIN doc_understanding u ON u.file_id = f.id LEFT JOIN doc_user x ON x.file_id = f.id "
+                              f"WHERE f.id IN ({marks}) AND COALESCE(x.doc_type, u.doc_type) IS NOT NULL GROUP BY t", part):
+            dtypes[r[0]] = dtypes.get(r[0], 0) + r[1]
     return {"years": [{"year": y, "n": n} for y, n in sorted(years.items(), reverse=True)],
+            "dtypes": [{"dtype": k, "n": n} for k, n in sorted(dtypes.items(), key=lambda x: -x[1])],
             "kinds": [{"kind": k, "n": n} for k, n in sorted(kinds.items(), key=lambda x: -x[1])],
             "exts": [{"ext": e, "n": n} for e, n in sorted(exts.items(), key=lambda x: -x[1])[:15]],
             "when": recent, "total": len(ids)}
@@ -360,7 +402,7 @@ def save_smart_folder(conn: sqlite3.Connection, name: str, query: dict) -> int:
     name = (name or "").strip()
     if not name:
         raise ValueError("請替智慧資料夾取個名字")
-    keep = {k: query[k] for k in ("q", "root", "path", "kind", "year", "size", "drive", "when", "ext", "sort") if query.get(k) not in (None, "")}
+    keep = {k: query[k] for k in ("q", "root", "path", "kind", "year", "size", "drive", "when", "ext", "sort", "dtype") if query.get(k) not in (None, "")}
     if not keep:
         raise ValueError("沒有可以儲存的搜尋條件")
     cur = conn.execute("INSERT INTO smart_folders (name, query, created_at) VALUES (?, ?, ?)",
