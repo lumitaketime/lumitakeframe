@@ -7,7 +7,7 @@ import { api } from "../lib/api.js";
 const PAGE = 50; // 每一段 50 筆：內容命中要附段落，一次不拿太多
 
 /** 搜尋條件裡會送到引擎的欄位（網址上也用同樣的名字）；all＝「所有硬碟」，暫時不看 root／path 但記住從哪裡開始搜尋 */
-export const FIND_KEYS = ["q", "root", "path", "kind", "year", "size", "drive"];
+export const FIND_KEYS = ["q", "root", "path", "kind", "year", "size", "drive", "when", "ext", "sort"];
 const URL_KEYS = [...FIND_KEYS, "all"];
 
 /** 從網址的 query 取出搜尋條件（空的不算） */
@@ -35,7 +35,7 @@ export function findHref(params, smart = null) {
 
 /** 搜尋結果的來源，介面和資料夾的項目來源相同（state.total、get(i)、peek(i)） */
 export function createFindSource(params) {
-  const state = $state({ total: null, more: false, terms: [], tick: 0, error: "" });
+  const state = $state({ total: null, more: false, terms: [], tick: 0, error: "", facets: null });
   const pages = new Map();
   const pending = new Set();
   let gen = 0;
@@ -45,8 +45,10 @@ export function createFindSource(params) {
     pending.add(p);
     const mine = gen;
     try {
-      const data = await api("/api/find", { params: { ...params, offset: p * PAGE, limit: PAGE }, quiet: true });
+      // 第一段順便拿「各篩選項目有幾個結果」：選單只列出有結果的年份、類型、副檔名
+      const data = await api("/api/find", { params: { ...params, offset: p * PAGE, limit: PAGE, facets: p === 0 ? "true" : undefined }, quiet: true });
       if (mine !== gen) return;
+      if (data.facets) state.facets = data.facets;
       pages.set(p, data.items);
       state.total = data.total;
       state.more = data.more;

@@ -9,7 +9,7 @@
   import ResultList from "../views/ResultList.svelte";
   import ContextMenu from "../views/ContextMenu.svelte";
   import QuickLook from "../views/QuickLook.svelte";
-  import { nativeQuickLook, closeNativeQuickLook } from "../lib/quicklook.js";
+  import { nativeQuickLook, followQuickLook, closeNativeQuickLook } from "../lib/quicklook.svelte.js";
   import { createSelection } from "../views/selection.svelte.js";
   import { createFindSource, engineParams, findParams, findHref, loadTextStatus, startExtract, startOcr, stopJob, saveSmartFolder } from "../data/find.svelte.js";
   import { catalog, driveOfRoot, loadCatalog } from "../data/catalog.svelte.js";
@@ -54,17 +54,50 @@
   });
   const scopeSegments = $derived([{ value: "here", label: scopeName }, { value: "all", label: t("find.scopeAll") }]);
 
-  // ---- 篩選標籤 ----
+  // ---- 篩選標籤：選單只列出這次搜尋有結果的項目，旁邊是數量 ----
+  const facets = $derived(hasQuery ? source.state.facets : null);
+  const count = (n) => (n == null ? undefined : formatNumber(n));
   const kindItems = $derived([
     { label: t("find.any"), checked: !params.kind, onSelect: () => setParam("kind", "") },
     { separator: true },
-    ...KINDS.map((k) => ({ label: t(`kind.${k}`), checked: params.kind === k, onSelect: () => setParam("kind", k) })),
+    ...KINDS.filter((k) => !facets || params.kind === k || facets.kinds.some((x) => x.kind === k)).map((k) => ({
+      label: t(`kind.${k}`), shortcut: count(facets?.kinds.find((x) => x.kind === k)?.n), checked: params.kind === k, onSelect: () => setParam("kind", k) })),
   ]);
-  const yearItems = $derived([
-    { label: t("find.any"), checked: !params.year, onSelect: () => setParam("year", "") },
-    { separator: true },
-    ...YEARS.map((y) => ({ label: String(y), checked: params.year === String(y), onSelect: () => setParam("year", String(y)) })),
-  ]);
+  const WHENS = ["7d", "30d", "90d", "1y"];
+  const timeItems = $derived.by(() => {
+    const years = facets ? facets.years.map((y) => [String(y.year), y.n]) : YEARS.map((y) => [String(y), null]);
+    if (params.year && !years.some(([y]) => y === params.year)) years.unshift([params.year, 0]);
+    const recent = WHENS.filter((w) => !facets || params.when === w || facets.when[w] > 0);
+    return [
+      { label: t("find.any"), checked: !params.year && !params.when, onSelect: () => setParams({ year: "", when: "" }) },
+      ...(recent.length ? [{ separator: true }] : []),
+      ...recent.map((w) => ({ label: t(`find.when.${w}`), shortcut: count(facets?.when[w]), checked: params.when === w,
+        onSelect: () => setParams({ when: w, year: "" }) })),
+      ...(years.length ? [{ separator: true }] : []),
+      ...years.map(([y, n]) => ({ label: y, shortcut: count(n), checked: params.year === y, onSelect: () => setParams({ year: y, when: "" }) })),
+    ];
+  });
+  const timeLabel = $derived(params.when ? t(`find.when.${params.when}`) : params.year || "");
+  const extItems = $derived.by(() => {
+    const list = facets ? facets.exts.map((e) => [e.ext, e.n]) : [];
+    if (params.ext && !list.some(([e]) => e === params.ext)) list.unshift([params.ext, 0]);
+    return [
+      { label: t("find.any"), checked: !params.ext, onSelect: () => setParam("ext", "") },
+      ...(list.length ? [{ separator: true }] : []),
+      ...list.map(([e, n]) => ({ label: `.${e}`, shortcut: count(n), checked: params.ext === e, onSelect: () => setParam("ext", e) })),
+    ];
+  });
+  const SORTS = ["relevance", "newest", "oldest", "name", "largest", "smallest"];
+  const sortItems = $derived(SORTS.map((k) => ({ label: t(`find.sort.${k}`), checked: (params.sort || "relevance") === k,
+    onSelect: () => setParam("sort", k === "relevance" ? "" : k) })));
+  /** 一次改好幾個條件 */
+  function setParams(change) {
+    navigate(findHref({ ...params, ...change }, route.query.smart || null), { replace: true });
+  }
+  function refreshResults() {
+    source.reload();
+    sel.clear();
+  }
   const sizeItems = $derived([
     { label: t("find.any"), checked: !params.size, onSelect: () => setParam("size", "") },
     { separator: true },
@@ -78,9 +111,9 @@
   ]);
   const chipLabel = (name, value) => (value ? t("find.chipValue", { name, value }) : name);
   const driveLabel = $derived(driveList.find((d) => String(d.drive_id) === params.drive)?.name || "");
-  const filtered = $derived(!!(params.kind || params.year || params.size || params.drive));
+  const filtered = $derived(!!(params.kind || params.year || params.size || params.drive || params.when || params.ext));
   function clearFilters() {
-    const next = { ...params, kind: "", year: "", size: "", drive: "" };
+    const next = { ...params, kind: "", year: "", size: "", drive: "", when: "", ext: "" };
     navigate(findHref(next, route.query.smart || null), { replace: true });
   }
 
@@ -189,6 +222,12 @@
     if (await nativeQuickLook((k) => source.get(k), sel, i, rootOnline)) return;
     quick = true;
   }
+  // 快速查看開著時，換選別的項目（方向鍵、點一下），預覽跟著換
+  $effect(() => {
+    const i = sel.focus;
+    sel.size;
+    untrack(() => followQuickLook((k) => source.get(k), sel, i, rootOnline));
+  });
   $effect(() => closeNativeQuickLook);
   let menu = $state(null);
   async function copyPath(item) {
@@ -263,7 +302,9 @@
     <span class="sep" aria-hidden="true"></span>
     <PullDownButton size="small" label={chipLabel(t("find.kind"), params.kind ? t(`kind.${params.kind}`) : "")} items={kindItems} menuWidth={180}
       class={params.kind ? "fchip on" : "fchip"} />
-    <PullDownButton size="small" label={chipLabel(t("find.year"), params.year || "")} items={yearItems} menuWidth={140} class={params.year ? "fchip on" : "fchip"} />
+    <PullDownButton size="small" label={chipLabel(t("find.time"), timeLabel)} items={timeItems} menuWidth={200} class={timeLabel ? "fchip on" : "fchip"} />
+    <PullDownButton size="small" label={chipLabel(t("find.ext"), params.ext ? `.${params.ext}` : "")} items={extItems} menuWidth={180}
+      class={params.ext ? "fchip on" : "fchip"} />
     <PullDownButton size="small" label={chipLabel(t("find.size"), params.size ? t(`find.size.${params.size}`) : "")} items={sizeItems} menuWidth={200}
       class={params.size ? "fchip on" : "fchip"} />
     {#if driveList.length > 1}
@@ -271,6 +312,8 @@
     {/if}
     {#if filtered}<Button size="small" variant="borderless" onclick={clearFilters}>{t("find.clearFilters")}</Button>{/if}
     <span class="grow"></span>
+    <PullDownButton size="small" icon="sort" label={t(`find.sort.${params.sort || "relevance"}`)} items={sortItems} menuWidth={180} class="fchip" />
+    <Button size="small" variant="bordered" icon="refresh" iconOnly aria-label={t("find.refresh")} disabled={!hasQuery} onclick={refreshResults} />
     {#if !smart}<Button size="small" variant="bordered" icon="plus" disabled={!hasQuery} onclick={askSave}>{t("find.save")}</Button>{/if}
   </div>
 

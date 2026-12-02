@@ -18,7 +18,7 @@
   import { createTreeSource } from "../data/tree.svelte.js";
   import ContextMenu from "../views/ContextMenu.svelte";
   import QuickLook from "../views/QuickLook.svelte";
-  import { nativeQuickLook, closeNativeQuickLook } from "../lib/quicklook.js";
+  import { nativeQuickLook, followQuickLook, closeNativeQuickLook } from "../lib/quicklook.svelte.js";
   import { createSelection } from "../views/selection.svelte.js";
   import { prefs, viewFor, toggleColumn, COLUMNS, setTreeStyle } from "../views/prefs.svelte.js";
   import { createItemSource, createStaticSource, loadGroups } from "../data/items.svelte.js";
@@ -257,6 +257,12 @@
     if (await nativeQuickLook((k) => active.get(k), sel, i, rootOnline)) return;
     quick = true;
   }
+  // 快速查看開著時，換選別的項目（方向鍵、點一下），預覽跟著換
+  $effect(() => {
+    const i = sel.focus;
+    sel.size;
+    untrack(() => followQuickLook((k) => active.get(k), sel, i, rootOnline));
+  });
   $effect(() => {
     place; // 換位置就關掉
     quick = false;

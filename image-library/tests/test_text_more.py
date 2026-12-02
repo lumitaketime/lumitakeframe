@@ -214,3 +214,40 @@ class FoldSearchTests(CatalogTestCase):
     def test_percent_encoded_names(self):
         self.assertIn("%E8%A1%93%E7%A7%91%E8%A1%A8.pdf", self.found("術科表"))
         self.assertIn("%E8%A1%93%E7%A7%91%E8%A1%A8.pdf", self.found("%E8%A1%93"))  # 原本的寫法也找得到
+
+
+class SearchFilterTests(CatalogTestCase):
+    """搜尋的篩選：只列出有結果的年份、類型、副檔名；最近幾天、副檔名、排序。"""
+
+    def setUp(self):
+        super().setUp()
+        import time as _t
+
+        d = self.tmp / "資料"
+        d.mkdir()
+        now = _t.time()
+        for name, age_days, body in (("術科 新.txt", 2, "x" * 10), ("術科 去年.pdf", 400, b"%PDF x" * 50), ("術科 很久.docx", 3000, b"PK"),
+                                     ("無關.txt", 1, "y")):
+            p = d / name
+            p.write_bytes(body if isinstance(body, bytes) else body.encode())
+            os.utime(p, (now - age_days * 86400, now - age_days * 86400))
+        db.add_root(self.conn, d, "資料")
+        scan_all(self.conn, self.cfg)
+
+    def test_facets_and_filters(self):
+        from lumilib.find import find
+
+        res = find(self.conn, "術科", facets=True)
+        f = res["facets"]
+        self.assertEqual(f["total"], 3)
+        self.assertEqual(len(f["years"]), len({y["year"] for y in f["years"]}))
+        self.assertEqual(sum(y["n"] for y in f["years"]), 3)  # 只有有結果的年份
+        self.assertEqual({e["ext"] for e in f["exts"]}, {"txt", "pdf", "docx"})
+        self.assertEqual(f["when"]["7d"], 1)
+        self.assertEqual(f["when"]["1y"], 1)
+        self.assertEqual([i["name"] for i in find(self.conn, "術科", when="30d")["items"]], ["術科 新.txt"])
+        self.assertEqual([i["name"] for i in find(self.conn, "術科", ext="pdf,docx", sort="newest")["items"]], ["術科 去年.pdf", "術科 很久.docx"])
+        self.assertEqual([i["name"] for i in find(self.conn, "術科", sort="oldest")["items"]], ["術科 很久.docx", "術科 去年.pdf", "術科 新.txt"])
+        self.assertEqual([i["name"] for i in find(self.conn, "術科", sort="largest")["items"]][0], "術科 去年.pdf")
+        # 選了一個副檔名之後，選單照樣列出這次搜尋所有的副檔名（才能換選別的）
+        self.assertEqual({e["ext"] for e in find(self.conn, "術科", ext="pdf", facets=True)["facets"]["exts"]}, {"txt", "pdf", "docx"})

@@ -7,6 +7,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(target_os = "macos")]
+mod quicklook;
+#[cfg(target_os = "macos")]
 mod spotlight;
 
 use std::fs;
@@ -424,6 +426,8 @@ fn main() {
         .setup(|app| {
             let handle = app.handle().clone();
             let fs_handle = handle.clone();
+            #[cfg(target_os = "macos")]
+            let ql_handle = handle.clone();
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Re'memor")
                 .inner_size(1400.0, 900.0)
@@ -435,6 +439,12 @@ fn main() {
                 // 看圖的「全螢幕」按鈕：網頁要求前往 lumitake://fullscreen 時，改成切換視窗的系統全螢幕
                 .on_navigation(move |url| {
                     if url.scheme() == "lumitake" {
+                        // 空白鍵：系統的「快速查看」（src/quicklook.rs）
+                        #[cfg(target_os = "macos")]
+                        if url.host_str() == Some("quicklook") {
+                            quicklook::request(&ql_handle, url);
+                            return false;
+                        }
                         if url.host_str() == Some("fullscreen") {
                             let h = fs_handle.clone();
                             thread::spawn(move || {

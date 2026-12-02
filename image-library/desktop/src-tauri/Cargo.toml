@@ -21,6 +21,6 @@ strip = true
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSDictionary", "NSUserActivity", "NSError", "block2"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSDictionary", "NSUserActivity", "NSError", "NSURL", "block2"] }
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSResponder"] }
 objc2-core-spotlight = "0.3"

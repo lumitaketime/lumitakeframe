@@ -36,6 +36,7 @@ const EXTRA = {
   "lock": '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
   "shield": '<path d="M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6z"/><path d="M9 12.2l2.1 2.1L15.2 10"/>',
   "play": '<path d="M8 5.5v13l10-6.5z"/>',
+  "refresh": '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>',
 };
 
 export const ICONS = { ...BASE, ...EXTRA };

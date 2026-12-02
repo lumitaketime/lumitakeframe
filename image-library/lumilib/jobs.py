@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import itertools
+import sqlite3
 import json
 import threading
 import time
@@ -384,12 +385,26 @@ class JobRunner:
             self._log_state(job, "running")
             self._execute(job)
 
+    LOCK_RETRIES = 3  # 目錄剛好被別的工作佔著（database is locked）：等一下自動再試幾次，不當成失敗
+
     def _execute(self, job: dict) -> None:
         error = None
         try:
             message = self._run(job)
         except (OllamaUnavailable, MediaError, InstallError) as exc:
             message, error = str(exc), str(exc)
+        except sqlite3.OperationalError as exc:
+            tries = int(job["options"].get("_lock_tries") or 0)
+            if "locked" in str(exc) and tries < self.LOCK_RETRIES and job["kind"] in self.RESUMABLE:
+                # 做好的部分都已經存起來了；30 秒後從還沒做的地方接著做
+                message = "目錄正忙，30 秒後自動接著做"
+                opts = {k: v for k, v in job["options"].items() if k != "_lock_tries"}
+                timer = threading.Timer(30.0, lambda: self.closed or self.submit(job["kind"], _lock_tries=tries + 1, **opts))
+                timer.daemon = True
+                timer.start()
+            else:
+                traceback.print_exc()
+                message, error = f"發生錯誤：{exc}", str(exc)
         except Exception as exc:  # 背景工作不能讓服務停掉
             traceback.print_exc()
             from .net import describe_error

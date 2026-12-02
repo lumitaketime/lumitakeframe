@@ -284,10 +284,9 @@ def run_ocr(conn, scope: str = "scans", languages: str = DEFAULT_LANGUAGES, prog
             except Exception as exc:  # noqa: BLE001
                 textindex._store(conn, r["id"], r["size"], r["mtime"], "ocr", "", "error", f"無法辨識：{type(exc).__name__}")
                 result.failed += 1
-            pending += 1
-            if pending >= COMMIT_ROWS or time.monotonic() - last_commit >= COMMIT_SECONDS:
-                conn.commit()
-                pending, last_commit = 0, time.monotonic()
+            # 辨識一個檔案要好一陣子：每個檔案做完就存好，不要在辨識下一個時一直佔著目錄（別的工作才寫得進去）
+            conn.commit()
+            pending, last_commit = 0, time.monotonic()
     except textindex.Stopped:
         result.stopped = True
     conn.commit()

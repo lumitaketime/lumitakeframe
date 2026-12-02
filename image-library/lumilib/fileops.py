@@ -108,34 +108,6 @@ def reveal(path: Path, select: bool = True) -> None:
         subprocess.Popen(["xdg-open", str(path.parent if select else path)])
 
 
-_QUICKLOOK: dict = {"proc": None}
-QUICKLOOK_MAX = 60  # 一次交給「快速查看」的檔案數（目前的與接下來的，可以用方向鍵切換）
-
-
-def quicklook(paths: list[Path]) -> str:
-    """用 Mac 內建的「快速查看」（和 Finder 按空白鍵一樣的視窗）看檔案；已經開著就關掉。
-    回傳 "opened"／"closed"。只讀取檔案。"""
-    if sys.platform != "darwin":
-        raise OSError("只有在 Mac 上能用")
-    proc = _QUICKLOOK["proc"]
-    if proc is not None and proc.poll() is None:
-        proc.terminate()
-        _QUICKLOOK["proc"] = None
-        return "closed"
-    if not paths:
-        raise FileNotFoundError("沒有可以預覽的檔案")
-    _QUICKLOOK["proc"] = subprocess.Popen(["/usr/bin/qlmanage", "-p", *[str(p) for p in paths[:QUICKLOOK_MAX]]],
-                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    return "opened"
-
-
-def quicklook_close() -> None:
-    proc = _QUICKLOOK["proc"]
-    if proc is not None and proc.poll() is None:
-        proc.terminate()
-    _QUICKLOOK["proc"] = None
-
-
 PICK_PROMPTS = {"add": "選擇要加入的資料夾", "catalog": "選擇要放目錄的位置（建議選常接的磁碟）",
                 "backup": "選擇存放目錄備份的位置（建議選另一顆磁碟）",
                 "export": "選擇清單要存在哪裡（不能選正在檢查的那顆硬碟）"}

@@ -542,6 +542,10 @@ def run_extract(conn: sqlite3.Connection, progress=None, stop=None, retry: bool 
             root = roots[r["root_id"]]
             path = Path(root["path"]).joinpath(*[p for p in r["folder"].split("/") if p], r["name"])
             report(f"{root['name']}：{r['name']}")
+            # 要讀比較久的檔案（大檔、PDF、簡報）之前，先把已經讀好的存起來：讀檔時不佔著目錄，別的工作才寫得進去
+            if pending and (r["size"] > 1_000_000 or time.monotonic() - last_commit >= 1.0):
+                conn.commit()
+                pending, last_commit = 0, time.monotonic()
             try:
                 st = path.stat()
                 if st.st_size != r["size"] or st.st_mtime != r["mtime"]:

@@ -23,6 +23,8 @@ from .catalog import KIND_GROUPS, _file_item
 
 MAX_HITS = 1000  # 每一種來源最多取這麼多筆，合併後依關聯排序
 KIND_NAMES = {"影片": "video", "照片": "photo", "相片": "photo", "文件": "document", "音樂": "audio", "壓縮檔": "archive", "其他": "other"}
+WHEN_DAYS = {"7d": 7, "30d": 30, "90d": 90, "1y": 365}  # 「最近」的時間範圍（依修改日期）
+SORTS = ("relevance", "newest", "oldest", "name", "largest", "smallest")
 SIZE_BUCKETS = {"huge": (1_000_000_000, None), "large": (100_000_000, 1_000_000_000), "medium": (1_000_000, 100_000_000),
                 "small": (100_000, 1_000_000), "tiny": (0, 100_000)}
 
@@ -74,8 +76,15 @@ def _year_range(year: int) -> tuple[float, float]:
 
 
 def _filters(q: Query, root: int | None, path: str, kind: str | None, year: int | None, size: str | None,
-             drive: int | None) -> tuple[str, list]:
+             drive: int | None, when: str | None = None, ext: str | None = None) -> tuple[str, list]:
     where, args = ["f.status = 'ok'"], []
+    if when in WHEN_DAYS:
+        where.append("f.mtime >= ?")
+        args.append(time.time() - WHEN_DAYS[when] * 86400)
+    exts = [e.strip().lower().lstrip(".") for e in (ext or "").split(",") if e.strip()]
+    if exts:
+        where.append(f"lower(f.ext) IN ({','.join('?' * len(exts))})")
+        args += exts
     kind = kind or q.kind
     if kind:
         kinds = KIND_GROUPS.get(kind, (kind,))
@@ -145,9 +154,10 @@ CACHE_SECONDS = 30
 _recent: dict[tuple, tuple[float, list]] = {}
 
 
-def _hits(conn: sqlite3.Connection, query: Query, root, path, kind, year, size, drive, meaning=None) -> list[tuple[int, str]]:
+def _hits(conn: sqlite3.Connection, query: Query, root, path, kind, year, size, drive, meaning=None,
+          when=None, ext=None) -> list[tuple[int, str]]:
     """所有命中的檔案與命中的地方，依關聯排序（最多每種來源 MAX_HITS 筆）。"""
-    where, args = _filters(query, root, path, kind, year, size, drive)
+    where, args = _filters(query, root, path, kind, year, size, drive, when, ext)
     terms = query.terms
     order: list[tuple[int, str]] = []  # (檔案, 命中的地方)
     seen: set[int] = set()
@@ -218,20 +228,30 @@ def _hits(conn: sqlite3.Connection, query: Query, root, path, kind, year, size, 
 
 def find(conn: sqlite3.Connection, q: str, *, root: int | None = None, path: str = "", kind: str | None = None,
          year: int | None = None, size: str | None = None, drive: int | None = None, offset: int = 0, limit: int = 50,
-         meaning=None) -> dict:
-    """meaning(文字) -> [(檔案, 相似度)]：用意思找文件（沒有就只找字面相符的）。"""
+         meaning=None, when: str | None = None, ext: str | None = None, sort: str = "relevance", facets: bool = False) -> dict:
+    """meaning(文字) -> [(檔案, 相似度)]：用意思找文件（沒有就只找字面相符的）。
+    when：最近幾天（7d、30d、90d、1y）；ext：副檔名（逗號分開）；sort：排序（SORTS）；
+    facets：第一段順便算出「這次搜尋」在各年份、類型、副檔名、時間範圍各有幾個（篩選選單只列出有結果的）。"""
     query = parse(q)
     terms = query.terms
+    sort = sort if sort in SORTS else "relevance"
     # 第一段一定重新查詢；往下捲動拿後面的段落時，沿用剛剛那一次的結果（30 秒內），不用每段都重查一次
-    key = (conn.execute("PRAGMA database_list").fetchone()[2], q, root, path, kind, year, size, drive, meaning is not None)
+    key = (conn.execute("PRAGMA database_list").fetchone()[2], q, root, path, kind, year, size, drive, meaning is not None, when, ext, sort)
     hit = _recent.get(key)
     if offset > 0 and hit and time.monotonic() - hit[0] < CACHE_SECONDS:
         order = hit[1]
     else:
-        order = _hits(conn, query, root, path, kind, year, size, drive, meaning)
+        order = _hits(conn, query, root, path, kind, year, size, drive, meaning, when, ext)
+        if sort != "relevance":
+            order = _sorted(conn, order, sort)
         _recent[key] = (time.monotonic(), order)
         while len(_recent) > 8:
             _recent.pop(next(iter(_recent)))
+    summary = None
+    if facets and offset == 0:
+        # 各個篩選項目有幾個結果：不套用年份、類型、副檔名、時間範圍（這些是要選的），其他條件照舊
+        base = order if not (kind or year or when or ext) else _hits(conn, query, root, path, None, None, size, drive, meaning)
+        summary = _facets(conn, [i for i, _ in base])
 
     page = order[offset:offset + limit]
     rows = {r["id"]: r for r in conn.execute(
@@ -275,7 +295,54 @@ def find(conn: sqlite3.Connection, q: str, *, root: int | None = None, path: str
             text = " ".join(x for x in (img["description"], img["ocr_text"]) if x) or img["search_text"] if img else ""
             item["snippet"] = textindex.snippet(text or "", terms)
         items.append(item)
-    return {"total": len(order), "more": len(order) >= MAX_HITS, "offset": offset, "terms": terms, "items": items}
+    out = {"total": len(order), "more": len(order) >= MAX_HITS, "offset": offset, "terms": terms, "items": items}
+    if summary is not None:
+        out["facets"] = summary
+    return out
+
+
+def _chunks(ids: list[int], n: int = 900):
+    for i in range(0, len(ids), n):
+        yield ids[i:i + n]
+
+
+def _sorted(conn: sqlite3.Connection, order: list[tuple[int, str]], sort: str) -> list[tuple[int, str]]:
+    """依修改日期、名稱或大小重新排序（結果最多幾千筆，在這裡排就好）。"""
+    info: dict[int, tuple] = {}
+    for part in _chunks([i for i, _ in order]):
+        for r in conn.execute(f"SELECT id, mtime, size, name FROM files WHERE id IN ({','.join('?' * len(part))})", part):
+            info[r[0]] = (r[1] or 0, r[2] or 0, (r[3] or "").lower())
+    key = {"newest": lambda x: -info.get(x[0], (0, 0, ""))[0], "oldest": lambda x: info.get(x[0], (0, 0, ""))[0],
+           "name": lambda x: info.get(x[0], (0, 0, ""))[2], "largest": lambda x: -info.get(x[0], (0, 0, ""))[1],
+           "smallest": lambda x: info.get(x[0], (0, 0, ""))[1]}[sort]
+    return sorted(order, key=key)
+
+
+def _facets(conn: sqlite3.Connection, ids: list[int]) -> dict:
+    """這些檔案在各年份、類型、副檔名、最近幾天各有幾個（只列出有的）。"""
+    kind_group = {k: g for g, ks in KIND_GROUPS.items() for k in ks}
+    years: dict[int, int] = {}
+    kinds: dict[str, int] = {}
+    exts: dict[str, int] = {}
+    recent = {k: 0 for k in WHEN_DAYS}
+    now = time.time()
+    for part in _chunks(ids):
+        for r in conn.execute(f"SELECT mtime, kind, lower(ext) FROM files WHERE id IN ({','.join('?' * len(part))})", part):
+            mtime, kind, ext = r[0], r[1], r[2]
+            if mtime:
+                y = time.localtime(mtime).tm_year
+                years[y] = years.get(y, 0) + 1
+                for k, days in WHEN_DAYS.items():
+                    if now - mtime <= days * 86400:
+                        recent[k] += 1
+            g = kind_group.get(kind, "other")
+            kinds[g] = kinds.get(g, 0) + 1
+            if ext:
+                exts[ext] = exts.get(ext, 0) + 1
+    return {"years": [{"year": y, "n": n} for y, n in sorted(years.items(), reverse=True)],
+            "kinds": [{"kind": k, "n": n} for k, n in sorted(kinds.items(), key=lambda x: -x[1])],
+            "exts": [{"ext": e, "n": n} for e, n in sorted(exts.items(), key=lambda x: -x[1])[:15]],
+            "when": recent, "total": len(ids)}
 
 
 # ---- 智慧資料夾：儲存起來的搜尋 ----
@@ -293,7 +360,7 @@ def save_smart_folder(conn: sqlite3.Connection, name: str, query: dict) -> int:
     name = (name or "").strip()
     if not name:
         raise ValueError("請替智慧資料夾取個名字")
-    keep = {k: query[k] for k in ("q", "root", "path", "kind", "year", "size", "drive") if query.get(k) not in (None, "")}
+    keep = {k: query[k] for k in ("q", "root", "path", "kind", "year", "size", "drive", "when", "ext", "sort") if query.get(k) not in (None, "")}
     if not keep:
         raise ValueError("沒有可以儲存的搜尋條件")
     cur = conn.execute("INSERT INTO smart_folders (name, query, created_at) VALUES (?, ?, ?)",

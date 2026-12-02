@@ -156,7 +156,7 @@
 
   {#if proposed}
     <div class="acts">
-      <Button size="small" variant="borderedProminent" loading={busy} disabled={!chosen.length} onclick={pressRun}>{isPlan ? t("plan.apply") : t("act.run")}</Button>
+      <Button size="small" variant="borderedProminent" loading={busy} disabled={action.items.length > 0 && !chosen.length} onclick={pressRun}>{isPlan ? t("plan.apply") : t("act.run")}</Button>
       <Button size="small" variant="bordered" disabled={busy} onclick={dismiss}>{t("act.dismiss")}</Button>
     </div>
   {:else if canUndo}
