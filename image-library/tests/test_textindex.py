@@ -187,8 +187,10 @@ class TextIndexTests(CatalogTestCase):
                 if not c.get("/api/jobs").json()["running"]:
                     break
                 threading.Event().wait(0.05)
-            top = c.get("/api/activity").json()["history"][0]
-            self.assertEqual((top["kind"], top["state"]), ("extract", "done"))
+            # Mac 上抽完文字會接著做 OCR，最新一筆可能是 OCR：找抽文字那一筆
+            hist = c.get("/api/activity").json()["history"]
+            top = next(h for h in hist if h["kind"] == "extract")
+            self.assertEqual(top["state"], "done")
         self.assertIn("report.docx", self.found("自然科"))
 
     def test_scan_reads_document_text_automatically(self):
