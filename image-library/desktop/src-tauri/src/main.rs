@@ -9,6 +9,8 @@
 #[cfg(target_os = "macos")]
 mod quicklook;
 #[cfg(target_os = "macos")]
+mod share;
+#[cfg(target_os = "macos")]
 mod spotlight;
 
 use std::fs;
@@ -445,6 +447,12 @@ fn main() {
                             quicklook::request(&ql_handle, url);
                             return false;
                         }
+                        // 分享選單（AirDrop、訊息…）與拷貝檔案（src/share.rs）
+                        #[cfg(target_os = "macos")]
+                        if matches!(url.host_str(), Some("share") | Some("copy")) {
+                            share::request(&ql_handle, url);
+                            return false;
+                        }
                         if url.host_str() == Some("fullscreen") {
                             let h = fs_handle.clone();
                             thread::spawn(move || {
@@ -470,6 +478,8 @@ fn main() {
             window.build()?;
             #[cfg(target_os = "macos")]
             spotlight::install(&handle); // 點 Spotlight 的結果：打開 Re'memor 跳到那一頁
+            #[cfg(target_os = "macos")]
+            quicklook::prewarm(&handle); // 先準備好快速查看，第一次按空白鍵就不用等
 
             let starter = handle.clone();
             thread::spawn(move || {

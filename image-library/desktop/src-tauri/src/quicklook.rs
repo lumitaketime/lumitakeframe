@@ -5,12 +5,15 @@
 //!   mode=toggle：沒開就打開、開著就關掉；mode=follow：已經開著時換成新選到的檔案（選取改變時用），沒開就不動
 //! - 系統規定：控制快速查看視窗的物件要在視窗的「回應鏈」上。這裡替 Re'memor 的主視窗加上那幾個方法
 //!   （acceptsPreviewPanelControl: 等），並由主視窗提供要看的檔案（資料來源）。
-//! - 快速查看視窗在前面時，方向鍵交回網頁移動選取（previewPanel:handleEvent:），預覽跟著換；空白鍵關掉視窗。
+//! - 和 Finder 一樣，鍵盤留在 Re'memor 的主視窗（快速查看只負責顯示）：方向鍵直接在網頁移動選取，預覽跟著換；
+//!   空白鍵、Esc 由網頁關掉。本人點進快速查看視窗時，方向鍵由 previewPanel:handleEvent: 交回網頁。
+//! - 網頁直接給完整路徑（不再先問背景程式），App 啟動後先在背景準備好快速查看（prewarm），按下去就出現。
 //! - 只讀檔案，不會修改任何東西。
 
 use std::ffi::CStr;
 use std::sync::{Mutex, OnceLock};
 use std::thread;
+use std::time::Duration;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
@@ -52,7 +55,24 @@ unsafe extern "C-unwind" fn end(_this: *mut AnyObject, _cmd: Sel, panel: *mut An
     let none: *mut AnyObject = std::ptr::null_mut();
     let _: () = msg_send![panel, setDataSource: none];
     let _: () = msg_send![panel, setDelegate: none];
-    notify("closed");
+    // 換控制者（例如本人點了快速查看視窗、又點回主視窗）也會呼叫這裡：等一下再看視窗是不是真的關了
+    let Some(app) = APP.get() else { return };
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(150));
+        let _ = app.run_on_main_thread(|| unsafe {
+            let exists: Bool = msg_send![class!(QLPreviewPanel), sharedPreviewPanelExists];
+            if !exists.as_bool() {
+                notify("closed");
+                return;
+            }
+            let panel: *mut AnyObject = msg_send![class!(QLPreviewPanel), sharedPreviewPanel];
+            let visible: Bool = msg_send![panel, isVisible];
+            if !visible.as_bool() {
+                notify("closed");
+            }
+        });
+    });
 }
 
 unsafe extern "C-unwind" fn count(_this: *mut AnyObject, _cmd: Sel, _panel: *mut AnyObject) -> isize {
@@ -143,6 +163,20 @@ fn install(app: &AppHandle) -> bool {
     true
 }
 
+/// App 啟動後先在背景準備好快速查看（載入系統的預覽元件），第一次按空白鍵就不用等
+pub fn prewarm(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(3));
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || unsafe {
+            install(&handle);
+            let _: *mut AnyObject = msg_send![class!(QLPreviewPanel), sharedPreviewPanel];
+        });
+    });
+}
+
 /// 網頁的要求（lumitake://quicklook…）：在主執行緒打開、更新或關掉快速查看
 pub fn request(app: &AppHandle, url: &tauri::Url) {
     let _ = APP.set(app.clone());
@@ -182,6 +216,7 @@ unsafe fn show(app: &AppHandle, mode: &str, paths: Vec<String>) {
                 *ITEMS.lock().unwrap() = paths;
                 let _: () = msg_send![panel, reloadData];
                 let _: () = msg_send![panel, setCurrentPreviewItemIndex: 0isize];
+                notify("followed");
             }
         }
         _ => {
@@ -189,9 +224,17 @@ unsafe fn show(app: &AppHandle, mode: &str, paths: Vec<String>) {
                 let _: () = msg_send![panel, orderOut: none];
             } else if !paths.is_empty() {
                 *ITEMS.lock().unwrap() = paths;
-                let _: () = msg_send![panel, makeKeyAndOrderFront: none];
+                // 和 Finder 一樣只顯示、不搶鍵盤：主視窗仍是前景，方向鍵直接在網頁移動選取
+                let _: () = msg_send![panel, orderFront: none];
+                let _: () = msg_send![panel, updateController];
+                let controller: *mut AnyObject = msg_send![panel, currentController];
+                if controller.is_null() {
+                    // 少數情況找不到控制者：改用一般做法（快速查看成為前景，方向鍵經 handleEvent 交回網頁）
+                    let _: () = msg_send![panel, makeKeyAndOrderFront: none];
+                }
                 let _: () = msg_send![panel, reloadData];
                 let _: () = msg_send![panel, setCurrentPreviewItemIndex: 0isize];
+                notify("shown");
             }
         }
     }

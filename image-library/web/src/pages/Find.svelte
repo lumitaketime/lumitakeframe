@@ -10,6 +10,7 @@
   import ContextMenu from "../views/ContextMenu.svelte";
   import QuickLook from "../views/QuickLook.svelte";
   import { nativeQuickLook, followQuickLook, closeNativeQuickLook } from "../lib/quicklook.svelte.js";
+  import { shareItems, shareMenuItems, copyKey } from "../lib/share.js";
   import { createSelection } from "../views/selection.svelte.js";
   import { createFindSource, engineParams, findParams, findHref, loadTextStatus, startExtract, startOcr, stopJob, saveSmartFolder } from "../data/find.svelte.js";
   import { catalog, driveOfRoot, loadCatalog } from "../data/catalog.svelte.js";
@@ -190,6 +191,7 @@
         [t("info.drive"), picked.drive],
         [t("find.matchIn"), t(`find.match.${picked.match}`)],
       ], doc: picked.type === "file" && typeof picked.id === "number" ? picked.id : null } : null, // AI 讀懂的摘要，可以修正
+      share: { count: () => sel.size, run: (at) => shareItems(chosen(), at) }, // 工具列的「分享」鈕
     });
   });
 
@@ -250,6 +252,12 @@
       toast(path);
     }
   }
+  // 分享、拷貝：右鍵點的項目在選取範圍裡就用全部選到的，否則只用這一個
+  const chosen = () => sel.indexes().map((k) => source.peek(k)).filter(Boolean);
+  const onCopyKey = copyKey(chosen);
+  function shareMenu(i, item, at) {
+    return shareMenuItems(() => (sel.has(i) ? chosen() : [item]), at, rootOnline(item.root_id));
+  }
   function itemMenu(e, i) {
     const item = source.get(i);
     if (!item) return;
@@ -260,6 +268,7 @@
       { label: t("menu.quickLook"), shortcut: t("key.space"), onSelect: () => preview(i) },
       { label: t("find.showInFolder"), onSelect: () => navigate(folderHref(item)) },
       { label: t("menu.reveal"), disabled: !local || !online, onSelect: () => run(item, "reveal") },
+      ...shareMenu(i, item, { x: e.clientX, y: e.clientY }),
       { separator: true },
       { label: t("menu.copyPath"), onSelect: () => copyPath(item) },
       { label: t("menu.info"), shortcut: "⌘I", onSelect: () => { if (!frame.info) toggleInfo(); } },
@@ -299,6 +308,8 @@
   });
   const EXAMPLES = ["find.ex.words", "find.ex.phrase", "find.ex.type", "find.ex.year", "find.ex.root"];
 </script>
+
+<svelte:window onkeydown={onCopyKey} />
 
 <div class="findpage">
   <div class="bar mac-callout">

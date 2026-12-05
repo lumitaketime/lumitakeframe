@@ -66,7 +66,7 @@ LOCAL_ONLY_API = {"/api/pick-folder", "/api/restart", "/api/shutdown", "/api/cat
                   "/api/assistant/actions/run", "/api/assistant/actions/undo", "/api/catalog/backup", "/api/catalog/backup/dir", "/api/catalog/restore",
                   "/api/catalog/reset", "/api/catalog/old/trash", "/api/health/decide", "/api/health/check", "/api/spotlight/report", "/api/spotlight/ack", "/api/spotlight/rebuild",
                   "/api/sync/password", "/api/sync/folder", "/api/sync/pick-folder", "/api/sync/enable", "/api/sync/now", "/api/sync/export",
-                  "/api/sync/open", "/api/sync/import", "/api/sync/cancel", "/api/sync/resolve"}
+                  "/api/sync/open", "/api/sync/import", "/api/sync/cancel", "/api/sync/resolve", "/api/share/links", "/api/share/revoke"}
 SETTING_KEYS = {
     "vision_model", "embed_model", "language", "analyze_max_side", "scan_on_start", "ollama_url",
     "face_enabled", "face_model", "face_similarity", "face_min_faces",
@@ -190,6 +190,8 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
         app.state.schedule_warm(4.0)  # 開機後在背景先把探索、整理工具等統計算好
         yield
         app.state.stop_warm()
+        if state.get("share"):
+            state["share"].close()  # 用 Wi-Fi 分享的連結全部失效
         if state.get("watcher"):
             state["watcher"].close()
         state["jobs"].close()
@@ -3295,6 +3297,60 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
                 raise HTTPException(400, "開啟手機連線前請先設定密碼")
             cfg.save_setting("lan", 1 if body["enabled"] else 0)
         return {"enabled": bool(cfg.lan), "has_password": auth.has_password}
+
+    # ---- 用 Wi-Fi 連結分享 ----
+    def share_links():
+        if "share" not in state:
+            from .sharelink import ShareLinks
+
+            state["share"] = ShareLinks()
+        return state["share"]
+
+    @app.get("/api/share/links")
+    def share_list():
+        """目前有效的分享連結（還沒建立過就是空的，不會開服務）"""
+        return {"links": share_links().list() if "share" in state else []}
+
+    @app.post("/api/share/links")
+    def share_create(body: dict = Body(...)):
+        """用 Wi-Fi 連結分享選到的檔案：items＝[{root_id, path}]，hours＝1 或 24。
+        只分享目錄裡找得到、硬碟接著的檔案（資料夾略過）；只讀，不修改硬碟。只限本機。"""
+        from .sharelink import HOURS, MAX_FILES, qr_for
+
+        c = conn()
+        try:
+            roots = {r["id"]: r for r in c.execute("SELECT id, path FROM roots")}
+        finally:
+            c.close()
+        files, skipped, folders = [], 0, 0
+        for it in (body.get("items") or [])[:MAX_FILES]:
+            try:
+                r = roots.get(int(it.get("root_id")))
+                target = fileops.safe_folder(Path(r["path"]), str(it.get("path", ""))) if r else None
+            except (TypeError, ValueError, AttributeError):
+                target = None
+            if target is not None and target.is_dir():
+                folders += 1
+            elif target is not None and target.is_file():
+                files.append({"name": target.name, "path": str(target), "size": target.stat().st_size})
+            else:
+                skipped += 1
+        if not files:
+            raise HTTPException(400, "資料夾不能用連結分享，請選資料夾裡的檔案。" if folders and not skipped
+                                else "選到的檔案目前拿不到，請先接上硬碟。")
+        hours = int(body.get("hours") or 1)
+        link = share_links().create(files, hours if hours in HOURS else 1)
+        link["qr"] = qr_for(link["url"]) if link["url"] else None
+        link["skipped"] = skipped
+        link["folders"] = folders
+        return link
+
+    @app.post("/api/share/revoke")
+    def share_revoke(body: dict = Body(...)):
+        """停止分享：token＝某一個連結；all＝全部"""
+        if "share" not in state:
+            return {"stopped": 0}
+        return {"stopped": share_links().revoke(None if body.get("all") else str(body.get("token") or ""))}
 
     @app.post("/api/open-url")
     def open_url(body: dict = Body(...)):

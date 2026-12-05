@@ -6,6 +6,7 @@
   import SelectionBar from "./components/SelectionBar.svelte";
   import Toasts from "./components/Toasts.svelte";
   import Dialogs from "./components/Dialogs.svelte";
+  import WifiShare from "./views/WifiShare.svelte";
   import Onboarding from "./components/Onboarding.svelte";
   import ClassifyConsent from "./components/ClassifyConsent.svelte";
   import CategoryPrompt from "./components/CategoryPrompt.svelte";
@@ -342,7 +343,7 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <!-- Mac App：工具列的空白處可以拖曳視窗、按兩下放大（按鈕與輸入框不受影響） -->
       <div class="bar" data-tauri-drag-region={macOverlayTitleBar ? "deep" : undefined}>
-      <AppToolbar {title} {compact} place={pf?.browse || ""} {infoOpen} photoSearch={photoPage || page === "search"} ontoggleinfo={onToggleInfo} />
+      <AppToolbar {title} {compact} place={pf?.browse || ""} {infoOpen} photoSearch={photoPage || page === "search"} share={pf?.share} ontoggleinfo={onToggleInfo} />
       </div>
       {#if photoPage}<PhotoTabs />{:else if crumbs.length}<PathBar {crumbs} />{/if}
       <div class="body">
@@ -446,6 +447,7 @@
   {#if selection.size}<SelectionBar />{/if}
   {#if viewer.open}<Viewer />{/if}
   <Dialogs />
+  <WifiShare />
 {/if}
 {#if app.server?.jobs?.confirm && !app.needLogin}
   <div class="ask" role="alertdialog" aria-label="開始 AI 分析？">

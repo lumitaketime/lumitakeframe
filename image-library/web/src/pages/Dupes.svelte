@@ -12,6 +12,7 @@
   import { t, formatNumber, formatBytes, formatDuration, formatDate } from "../i18n/index.svelte.js";
   import { openItem } from "../data/browse.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
+  import { quickLookRow } from "../lib/quicklook.svelte.js";
   import { route, navigate, link } from "../lib/router.svelte.js";
 
   const PAGE = 100;
@@ -240,7 +241,8 @@
                 <ol class="copies mac-body">
                   {#each g.items as it, n (it.id)}
                     {@const parts = crumbs(it)}
-                    <li class:off={!it.online} class:marked={!!it.mark}>
+                    <li class:off={!it.online} class:marked={!!it.mark}
+                      use:quickLookRow={{ item: it, online: () => it.online, fallback: () => toast(t("ql.offline", { name: it.drive }), "error") }}>
                       {#if g.confirmed}
                         <Checkbox checked={kept(g, it)} disabled={!!it.mark || (kept(g, it) && keptCount(g) <= 1)} label={t("dupes.keep")}
                           onchange={(on) => setKeep(g, it, on)} />
@@ -321,6 +323,7 @@
     color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .head:hover { background: var(--fill-quaternary); }
   .head:focus-visible { box-shadow: inset var(--focus-ring); }
+  li:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
   .disc { display: inline-flex; color: var(--label-secondary); transition: transform var(--dur-quick) var(--ease); }
   .disc.open { transform: rotate(90deg); }
   .title { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: var(--space-2) 0; }

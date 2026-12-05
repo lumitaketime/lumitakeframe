@@ -19,6 +19,7 @@
   import ContextMenu from "../views/ContextMenu.svelte";
   import QuickLook from "../views/QuickLook.svelte";
   import { nativeQuickLook, followQuickLook, closeNativeQuickLook } from "../lib/quicklook.svelte.js";
+  import { shareItems, shareMenuItems, copyKey } from "../lib/share.js";
   import { createSelection } from "../views/selection.svelte.js";
   import { prefs, viewFor, toggleColumn, COLUMNS, setTreeStyle } from "../views/prefs.svelte.js";
   import { createItemSource, createStaticSource, loadGroups } from "../data/items.svelte.js";
@@ -202,6 +203,8 @@
       status,
       location: scope.type === "folder" && (loc || drive) ? { name: driveLabel || drive?.name || loc?.root.name, online } : null,
       info,
+      // 工具列的「分享」鈕：分享選到的檔案（沒有選就不能按）
+      share: { count: () => sel.size, run: (at) => shareItems(chosen(), at) },
     });
   });
 
@@ -337,7 +340,14 @@
     }
   }
 
+  // 分享、拷貝：右鍵點的項目在選取範圍裡就用全部選到的，否則只用這一個
+  function shareMenu(i, item) {
+    return shareMenuItems(() => (sel.has(i) ? chosen() : [item]), menuAt, rootOnline(item.root_id));
+  }
+  let menuAt = null;
+  const onCopyKey = copyKey(chosen);
   function itemMenu(e, i) {
+    menuAt = { x: e.clientX, y: e.clientY };
     const item = active.get(i);
     if (!item) return;
     if (item.type === "group") {
@@ -352,6 +362,7 @@
       { label: t("menu.open"), onSelect: () => open(i) },
       { label: t("menu.quickLook"), shortcut: t("key.space"), onSelect: () => preview(i) },
       { label: t("menu.reveal"), disabled: !local, onSelect: () => run(item, "reveal") },
+      ...shareMenu(i, item),
       { separator: true },
       { label: t("menu.copyPath"), onSelect: () => copyPath(item) },
       { label: t("menu.info"), shortcut: "⌘I", onSelect: () => { if (!frame.info) toggleInfo(); } },
@@ -378,6 +389,8 @@
     ] };
   }
 </script>
+
+<svelte:window onkeydown={onCopyKey} />
 
 <div class="browse">
   {#if source.state.error || locError || usageError}

@@ -12,6 +12,8 @@
   import AssistantSettings from "../views/AssistantSettings.svelte";
   import ClassifySettings from "../views/ClassifySettings.svelte";
   import PhoneSettings from "../views/PhoneSettings.svelte";
+  import ShareLinksSettings from "../views/ShareLinksSettings.svelte";
+  import QuickLookTimes from "../views/QuickLookTimes.svelte";
   import OllamaSetup from "../views/OllamaSetup.svelte";
   import ModelCompare from "../views/ModelCompare.svelte";
   import { api } from "../lib/api.js";
@@ -22,7 +24,7 @@
   import { CATS, OLD } from "../lib/settings.js";
   import { tick } from "svelte";
   import { t, i18n, LOCALES, setLocale, formatNumber, formatBytes, formatDuration } from "../i18n/index.svelte.js";
-  import { app, toast, refresh } from "../lib/state.svelte.js";
+  import { app, toast, refresh, isMacApp } from "../lib/state.svelte.js";
   import { route, navigate } from "../lib/router.svelte.js";
 
   let { section = "" } = $props();
@@ -393,10 +395,12 @@
 
     {:else if shown === "system"}
       <PhoneSettings />
+      {#if app.server?.local}<ShareLinksSettings />{/if}
       <div class="legacy"><PhotoSettings embedded section="system" hidePhone /></div>
 
     {:else if shown === "about"}
       <div class="legacy"><PhotoSettings embedded section="about" /></div>
+      {#if isMacApp}<QuickLookTimes />{/if}
     {/if}
   </div>
   {/if}

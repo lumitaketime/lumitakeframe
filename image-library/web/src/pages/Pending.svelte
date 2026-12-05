@@ -12,6 +12,7 @@
   import { t, formatNumber, formatBytes } from "../i18n/index.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
   import { link } from "../lib/router.svelte.js";
+  import { quickLookRow } from "../lib/quicklook.svelte.js";
 
   let data = $state(null);
   let error = $state("");
@@ -120,7 +121,7 @@
         <ul class="items mac-body">
           {#each d.items as it (it.id)}
             {@const why = skipped[d.drive]?.find((x) => x.id === it.id)?.reason}
-            <li>
+            <li use:quickLookRow={{ item: it, online: () => d.online, fallback: () => toast(t("ql.offline", { name: d.drive }), "error") }}>
               <KindIcon kind={it.kind === "folder" ? "folder" : "other"} />
               <div class="where">
                 <a href={hrefOf(it)} use:link class="path" title={it.path}>{it.root && it.root !== d.drive ? `${it.root} › ` : ""}{it.path.split("/").join(" › ")}</a>
@@ -149,6 +150,7 @@
 {/if}
 
 <style>
+  li:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
   .pending { padding: var(--space-4) var(--space-6) var(--space-8); max-width: 1100px; color: var(--label-primary); }
   h2, p { margin: 0; }
   .intro { color: var(--label-secondary); margin-bottom: var(--space-4); }

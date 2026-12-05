@@ -12,8 +12,9 @@
   import { t } from "../i18n/index.svelte.js";
   import { route } from "../lib/router.svelte.js";
   import { frame, toggleSidebar } from "./frame.svelte.js";
+  import { canShare, anchorOf } from "../lib/share.js";
 
-  let { title = "", compact = false, place = "", infoOpen = false, photoSearch = false, ontoggleinfo } = $props();
+  let { title = "", compact = false, place = "", infoOpen = false, photoSearch = false, share = null, ontoggleinfo } = $props();
   let searchOpen = $state(false);
 
   // 依工具列實際可用的寬度分段（側邊欄、資訊欄、紅綠燈都會吃掉寬度，所以量工具列本身，不看視窗）：
@@ -68,7 +69,10 @@
       { icon: "chevron-right", label: t("common.forward"), onClick: () => history.forward(), disabled: idx >= top },
     ],
   ]);
-  const trailing = $derived(compact ? [] : [[{ icon: "sidebar-right", label: infoOpen ? t("toolbar.hideInfo") : t("toolbar.showInfo"), onClick: ontoggleinfo }]]);
+  // 分享鈕（Mac App、頁面有可以分享的檔案時）：選單從按鈕下面跳出來，和 Finder 一樣
+  const shareTool = $derived(share && canShare() && tier !== "tiny"
+    ? [{ icon: "share", label: t("share.button"), disabled: !share.count(), onClick: (e) => share.run(anchorOf(e)) }] : []);
+  const trailing = $derived(compact ? [] : [[...shareTool, { icon: "sidebar-right", label: infoOpen ? t("toolbar.hideInfo") : t("toolbar.showInfo"), onClick: ontoggleinfo }]]);
 </script>
 
 <div class="tbwrap" bind:clientWidth={width}>
