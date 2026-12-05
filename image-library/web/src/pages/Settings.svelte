@@ -8,6 +8,7 @@
   import PhotoSettings from "./PhotoSettings.svelte";
   import CatalogLocation from "../views/CatalogLocation.svelte";
   import CatalogBackup from "../views/CatalogBackup.svelte";
+  import SyncSettings from "../views/SyncSettings.svelte";
   import AssistantSettings from "../views/AssistantSettings.svelte";
   import ClassifySettings from "../views/ClassifySettings.svelte";
   import PhoneSettings from "../views/PhoneSettings.svelte";
@@ -250,6 +251,7 @@
 
     {:else if shown === "catalog"}
       <CatalogLocation showSize={false} />
+      <SyncSettings />
       <CatalogBackup size={storage?.database?.bytes || 0} />
       <List header={t("set.catalog.size")} footer={t("set.catalog.sizeHint")}>
         {#if storage}

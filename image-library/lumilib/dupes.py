@@ -48,7 +48,7 @@ def hash_file(path: Path, stop=None, on_bytes=None) -> str:
 
 def compare_plan(conn: sqlite3.Connection) -> dict:
     """還要讀多少資料才能確認重複：1GB 以下、1GB 以上、硬碟沒接上的，各有幾個檔案與多少位元組。"""
-    online = {r["id"]: Path(r["path"]).is_dir() for r in conn.execute("SELECT id, path FROM roots")}
+    online = {r["id"]: db.root_online(conn, r) for r in conn.execute("SELECT id, path FROM roots")}
     plan = {"small": [0, 0], "large": [0, 0], "offline": [0, 0], "done": 0}
     for r in conn.execute(
             f"SELECT root_id, size > {BIG_FILE} AS big, COUNT(*) AS n, SUM(size) AS b FROM files "
@@ -79,7 +79,7 @@ def run_compare(conn: sqlite3.Connection, large: bool = False, progress=None, st
     """
     result = CompareResult()
     roots = {r["id"]: r for r in conn.execute("SELECT * FROM roots")}
-    online = {rid: Path(r["path"]).is_dir() for rid, r in roots.items()}
+    online = {rid: db.root_online(conn, r) for rid, r in roots.items()}
     limit = "" if large else f"AND f.size <= {BIG_FILE}"
     rows = conn.execute(
         f"SELECT f.id, f.root_id, f.name, f.size, f.mtime, d.path FROM files f JOIN folders d ON d.id = f.folder_id "
@@ -135,7 +135,7 @@ def run_compare(conn: sqlite3.Connection, large: bool = False, progress=None, st
                 raise
             except OSError as exc:
                 done = before + r["size"]
-                if not Path(root["path"]).is_dir():  # 硬碟被拔掉：這顆先停，其他硬碟繼續；不算錯誤
+                if not db.root_online(conn, root):  # 硬碟被拔掉：這顆先停，其他硬碟繼續；不算錯誤
                     dead.add(r["root_id"])
                     result.interrupted.append(root["name"])
                 else:
@@ -246,7 +246,7 @@ def _place(conn: sqlite3.Connection) -> dict[int, dict]:
     """
     out = {}
     for r in conn.execute("SELECT r.id, r.name, r.path, d.name AS drive, d.fs_type, d.read_only FROM roots r LEFT JOIN drives d ON d.id = r.drive_id"):
-        online = Path(r["path"]).is_dir()
+        online = db.root_online(conn, r)
         ntfs = (r["fs_type"] or "").lower() == "ntfs"
         read_only = ntfs or (not os.access(r["path"], os.W_OK) if online else bool(r["read_only"]))
         out[r["id"]] = {"root_id": r["id"], "root": r["name"], "drive": r["drive"] or r["name"], "online": online, "read_only": read_only}

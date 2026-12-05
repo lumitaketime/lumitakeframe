@@ -177,7 +177,7 @@ def _summary(conn: sqlite3.Connection, root, others: list, risky: set[int]) -> d
         (root["id"],))]
     total = {"files": sum(v["files"] for v in states.values()), "bytes": sum(v["bytes"] for v in states.values())}
     unsafe = states["only"]["files"] + states["maybe"]["files"] + states["risky"]["files"]
-    return {"root_id": root["id"], "name": _name_of(conn, root), "online": Path(root["path"]).is_dir(), "last_scan": root["last_scan"],
+    return {"root_id": root["id"], "name": _name_of(conn, root), "online": db.root_online(conn, root), "last_scan": root["last_scan"],
             "total": total, "states": states, "kinds": kinds, "risky_on": sorted(risky_on.values(), key=lambda x: -x["bytes"]),
             "ready": total["files"] > 0 and unsafe == 0, "scanned": bool(root["last_scan"]), "computed_at": db.now_iso()}
 
@@ -261,7 +261,7 @@ def verify_plan(conn: sqlite3.Connection, root_id: int) -> dict:
     analyze(conn, root["id"])
     mine, partners = _candidates(conn, root)
     roots = {r["id"]: r for r in conn.execute("SELECT * FROM roots")}
-    online = {rid: Path(r["path"]).is_dir() for rid, r in roots.items()}
+    online = {rid: db.root_online(conn, r) for rid, r in roots.items()}
     need: dict[int, dict] = {}
     bytes_ = sum(f["size"] for f in mine if not f["content_hash"])
     seen: set[int] = set()
@@ -309,7 +309,7 @@ def verify(conn: sqlite3.Connection, root_id: int, progress=None, stop=None, hol
     analyze(conn, root["id"])
     mine, partners = _candidates(conn, root)
     roots = {r["id"]: r for r in conn.execute("SELECT * FROM roots")}
-    online = {rid: Path(r["path"]).is_dir() for rid, r in roots.items()}
+    online = {rid: db.root_online(conn, r) for rid, r in roots.items()}
     dead: set[int] = set(hold or ())  # 健康檢查有狀況、等本人決定的硬碟先不讀
     state = {"pending": 0, "last": time.monotonic()}
 

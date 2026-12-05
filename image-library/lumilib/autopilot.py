@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import threading
 import time
-from pathlib import Path
 
 from . import db
 
@@ -59,7 +58,7 @@ def _matches(kind: str, options: dict, root, conn) -> bool:
         if root["id"] not in others:
             return False
         roots = {x["id"]: x for x in conn.execute("SELECT id, path FROM roots")}
-        return all(rid in roots and Path(roots[rid]["path"]).is_dir() for rid in others)  # 兩顆都接上才接著複製
+        return all(rid in roots and db.root_online(conn, roots[rid]) for rid in others)  # 兩顆都接上才接著複製
     return kind in GLOBAL_KINDS
 
 
@@ -133,7 +132,7 @@ class DriveWatcher:
         conn = db.connect(self.cfg.db_path)
         try:
             roots = conn.execute("SELECT * FROM roots").fetchall()
-            now = {r["id"] for r in roots if Path(r["path"]).is_dir()}
+            now = {r["id"] for r in roots if db.root_online(conn, r)}
             fresh = [r for r in roots if r["id"] in now and r["id"] not in self.online]
             self.online = now
             if not getattr(self.cfg, "auto_continue", True):

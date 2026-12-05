@@ -99,6 +99,10 @@ DEFAULTS = {
     "backup_dir": "",
     "backup_keep": 4,
     "backup_last": "",
+    # 與其他 Mac 同步：本人選的雲端資料夾（iCloud Drive、Google 雲端硬碟、Dropbox 裡的資料夾）；只放用同步密碼加密過的同步檔
+    "sync_enabled": 0,
+    "sync_folder": "",
+    "sync_backup_last": "",  # 自動同步合併前做的備份（一天最多一份）
     # 自動分類：第一次先問本人（classify_asked），同意了才自動跑
     "classify_asked": 0,
     "classify_rules_auto": 0,  # 掃描完自動用規則分類
@@ -192,6 +196,9 @@ class Config:
     backup_dir: str = DEFAULTS["backup_dir"]
     backup_keep: int = DEFAULTS["backup_keep"]
     backup_last: str = DEFAULTS["backup_last"]
+    sync_enabled: int = DEFAULTS["sync_enabled"]
+    sync_folder: str = DEFAULTS["sync_folder"]
+    sync_backup_last: str = DEFAULTS["sync_backup_last"]
     classify_asked: int = DEFAULTS["classify_asked"]
     classify_rules_auto: int = DEFAULTS["classify_rules_auto"]
     classify_ai_auto: int = DEFAULTS["classify_ai_auto"]

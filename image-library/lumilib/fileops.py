@@ -110,7 +110,18 @@ def reveal(path: Path, select: bool = True) -> None:
 
 PICK_PROMPTS = {"add": "選擇要加入的資料夾", "catalog": "選擇要放目錄的位置（建議選常接的磁碟）",
                 "backup": "選擇存放目錄備份的位置（建議選另一顆磁碟）",
-                "export": "選擇清單要存在哪裡（不能選正在檢查的那顆硬碟）"}
+                "export": "選擇清單要存在哪裡（不能選正在檢查的那顆硬碟）",
+                "sync": "選擇同步用的雲端資料夾（例如 iCloud Drive、Google 雲端硬碟或 Dropbox 裡的一個資料夾）",
+                "sync_export": "選擇同步檔要存在哪裡（例如桌面或隨身碟）"}
+
+
+def pick_file(prompt: str) -> str | None:
+    """在 Mac 上跳出「選擇檔案」視窗（只在本機使用）。"""
+    if sys.platform != "darwin":
+        return None
+    proc = subprocess.run(["osascript", "-e", f'POSIX path of (choose file with prompt "{prompt}")'],
+                          capture_output=True, text=True, timeout=600)
+    return proc.stdout.strip() or None
 
 
 def pick_folder(purpose: str = "add") -> str | None:

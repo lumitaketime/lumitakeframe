@@ -27,6 +27,7 @@ dependencies = [
     "snowballstemmer>=2.2",  # 搜尋的詞形變化（report 也找得到 reports；德文、法文語言包）
     "olefile>=0.46",  # 讀舊版 PowerPoint（.ppt）的文字
     "xlrd>=2.0",  # 讀舊版 Excel（.xls）的文字
+    "cryptography>=42",  # 同步檔加密（兩台 Mac 之間、雲端資料夾裡的同步檔都先用同步密碼加密）
     "pyobjc-framework-Vision>=10.0; sys_platform == 'darwin'",  # 文字辨識（macOS 內建的 Apple Vision）
 ]
 

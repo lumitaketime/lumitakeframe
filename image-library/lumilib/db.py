@@ -17,7 +17,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 38  # v38：AI 讀懂文件（摘要、種類、本人的修正、搜尋索引）；v37：檔名與路徑的搜尋用寫法（繁簡一致、解開網址編碼）；v36：文件的 AI 摘要（資訊欄）；v35：硬碟淘汰檢查（每個檔案在別顆硬碟有沒有副本）、檔案的快速指紋、文件封面縮圖；v34：分類的說明與合併、我的關鍵字規則（可有年份範圍）、等本人選的資料夾、關鍵字統計；v33：自動分類（分類清單、本人設定、AI 建議、學到的規則、每個資料夾目前的分類）；v32：側邊欄「喜好項目」裡釘選的檔案與捷徑；v31：已經交給 Spotlight 的項目；v30：助理的對話紀錄；v29：硬碟健康（自我檢測、讀取錯誤、本人的處理方式）；v28：文件的語意向量（用意思找文件）；v27：助理提出的動作（提案、執行、復原的紀錄）；v26：佔比圖依資料夾找大檔案、加總小檔案的索引；v25：依副檔名找檔案的索引（要讀文字、要辨識的檔案）；v24：智慧資料夾（儲存的搜尋）；v23：文件文字與全文索引；v22：工作紀錄（關掉 App 再開仍然看得到）；v21：待刪除的標記；v20：完整內容指紋與資料夾簽章（重複項目）；v19：每個資料夾「主要是什麼類型」（佔比圖上色用）；v18：照片原有的顏色標籤帶到檔案目錄；v17：硬碟總覽的類型統計索引；v16：瀏覽用的索引、檔案與資料夾的顏色標籤（v15：硬碟目錄 drives、folders、files）
+SCHEMA_VERSION = 39  # v39：與其他 Mac 同步（本人資料的變動紀錄、合併過的 Mac、等本人選的衝突、內建磁碟屬於哪一台 Mac）；v38：AI 讀懂文件（摘要、種類、本人的修正、搜尋索引）；v37：檔名與路徑的搜尋用寫法（繁簡一致、解開網址編碼）；v36：文件的 AI 摘要（資訊欄）；v35：硬碟淘汰檢查（每個檔案在別顆硬碟有沒有副本）、檔案的快速指紋、文件封面縮圖；v34：分類的說明與合併、我的關鍵字規則（可有年份範圍）、等本人選的資料夾、關鍵字統計；v33：自動分類（分類清單、本人設定、AI 建議、學到的規則、每個資料夾目前的分類）；v32：側邊欄「喜好項目」裡釘選的檔案與捷徑；v31：已經交給 Spotlight 的項目；v30：助理的對話紀錄；v29：硬碟健康（自我檢測、讀取錯誤、本人的處理方式）；v28：文件的語意向量（用意思找文件）；v27：助理提出的動作（提案、執行、復原的紀錄）；v26：佔比圖依資料夾找大檔案、加總小檔案的索引；v25：依副檔名找檔案的索引（要讀文字、要辨識的檔案）；v24：智慧資料夾（儲存的搜尋）；v23：文件文字與全文索引；v22：工作紀錄（關掉 App 再開仍然看得到）；v21：待刪除的標記；v20：完整內容指紋與資料夾簽章（重複項目）；v19：每個資料夾「主要是什麼類型」（佔比圖上色用）；v18：照片原有的顏色標籤帶到檔案目錄；v17：硬碟總覽的類型統計索引；v16：瀏覽用的索引、檔案與資料夾的顏色標籤（v15：硬碟目錄 drives、folders、files）
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS roots (
@@ -713,6 +713,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
     from .understand import SCHEMA as UNDERSTAND_SCHEMA
 
     conn.executescript(UNDERSTAND_SCHEMA)  # v38
+    from .sync import SCHEMA as SYNC_SCHEMA
+
+    conn.executescript(SYNC_SCHEMA)  # v39
+    drive_cols = {r[1] for r in conn.execute("PRAGMA table_info(drives)")}
+    for name in ("host_id", "host_name"):  # 內建磁碟屬於哪一台 Mac（在另一台 Mac 上時不會被當成這台的磁碟）
+        if name not in drive_cols:
+            conn.execute(f"ALTER TABLE drives ADD COLUMN {name} TEXT")
     # v20：完整內容指紋（要整個檔案讀過才有）與資料夾簽章
     file_cols = {r[1] for r in conn.execute("PRAGMA table_info(files)")}
     for name in ("content_hash", "hashed_at"):
@@ -891,6 +898,17 @@ def get_root(conn: sqlite3.Connection, name_or_id) -> sqlite3.Row | None:
         if row:
             return row
     return conn.execute("SELECT * FROM roots WHERE name = ?", (str(name_or_id),)).fetchone()
+
+
+def root_online(conn: sqlite3.Connection, root) -> bool:
+    """這個資料夾來源現在接著（看得到）嗎？
+    另一台 Mac 的內建磁碟（同步過來的目錄）一律算沒接上：這台剛好有同樣的路徑（例如兩台都有「文件」）也不是同一個地方。"""
+    if not Path(root["path"]).is_dir():
+        return False
+    from .sync import this_machine
+
+    return conn.execute("SELECT 1 FROM roots r JOIN drives d ON d.id = r.drive_id WHERE r.id = ? AND d.host_id IS NOT NULL "
+                        "AND d.host_id != ?", (root["id"], this_machine()["id"])).fetchone() is None
 
 
 def list_roots(conn: sqlite3.Connection) -> list[sqlite3.Row]:

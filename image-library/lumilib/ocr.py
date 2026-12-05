@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import textindex
+from . import db, textindex
 
 MAX_PDF_PAGES = 1000  # 掃描檔最多辨識前 1000 頁
 PDF_LONG_SIDE = 3000  # 每頁轉成圖片時，長邊約 3000 像素（A4 約 250 dpi），小字也辨識得到
@@ -178,7 +178,7 @@ def _candidates_sql(scope: str) -> str | None:
 
 def ocr_plan(conn, scope: str) -> dict:
     sql = _candidates_sql(scope)
-    online = {r["id"]: Path(r["path"]).is_dir() for r in conn.execute("SELECT id, path FROM roots")}
+    online = {r["id"]: db.root_online(conn, r) for r in conn.execute("SELECT id, path FROM roots")}
     plan = {"todo": 0, "offline": 0}
     if sql:
         for r in conn.execute(f"SELECT f.root_id, COUNT(*) AS n {sql} GROUP BY f.root_id"):
@@ -212,7 +212,7 @@ def run_ocr(conn, scope: str = "scans", languages: str = DEFAULT_LANGUAGES, prog
         return result
     langs = [x.strip() for x in (languages or DEFAULT_LANGUAGES).split(",") if x.strip()]
     roots = {r["id"]: r for r in conn.execute("SELECT * FROM roots")}
-    online = {rid: Path(r["path"]).is_dir() for rid, r in roots.items()}
+    online = {rid: db.root_online(conn, r) for rid, r in roots.items()}
     rows = conn.execute(f"SELECT f.id, f.root_id, f.name, f.ext, f.size, f.mtime, d.path AS folder, t.status AS tstatus, "
                         f"CASE WHEN {_screenshot_sql()} THEN 1 ELSE 0 END AS shot {sql} ORDER BY f.root_id, d.path, f.name").fetchall()
     todo = [r for r in rows if online.get(r["root_id"])]
@@ -272,7 +272,7 @@ def run_ocr(conn, scope: str = "scans", languages: str = DEFAULT_LANGUAGES, prog
             except textindex.Stopped:
                 raise
             except OSError as exc:
-                if not Path(root["path"]).is_dir():
+                if not db.root_online(conn, root):
                     dead.add(r["root_id"])
                     result.interrupted.append(root["name"])
                     continue

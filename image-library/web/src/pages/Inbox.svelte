@@ -1,12 +1,13 @@
 <script>
   /**
    * 待辦：所有等你決定的事在同一頁，依急迫程度排。
-   * 1. 硬碟有狀況（先決定怎麼處理）　2. 計畫卡　3. 分類請你確認　4. 待刪除　5. 提醒（只提醒，不算在件數裡）
+   * 1. 硬碟有狀況（先決定怎麼處理）　2. 計畫卡　3. 分類請你確認　4. 待刪除　5. 與其他 Mac 同步：兩台都改過的項目　6. 提醒（只提醒，不算在件數裡）
    * 每一項都能在這裡直接處理，也可以到原本的頁面看。確認的規則和原本一樣：會動到硬碟的，照樣會再跳一次確認。
    */
   import { Button, Icon, List, ListRow, ProgressIndicator } from "../ui/index.js";
   import ActionCard from "../views/ActionCard.svelte";
   import HealthAlert from "../views/HealthAlert.svelte";
+  import SyncConflicts from "../views/SyncConflicts.svelte";
   import { loadInbox, snoozeReminder } from "../data/inbox.js";
   import { loadReview, acceptReview } from "../data/category.svelte.js";
   import { loadCatalog } from "../data/catalog.svelte.js";
@@ -64,8 +65,8 @@
     await snoozeReminder(n.key).catch(() => {});
   }
   const empty = $derived(box && !box.total && !box.reminders.length);
-  const order = $derived(box ? ["health", "actions", "review", "pending"].filter((k) =>
-    k === "review" ? box.review.count : box[k].length) : []);
+  const order = $derived(box ? ["health", "actions", "review", "pending", "sync"].filter((k) =>
+    k === "review" || k === "sync" ? box[k]?.count : box[k].length) : []);
   const no = (k) => order.indexOf(k) + 1;
 </script>
 
@@ -131,6 +132,14 @@
                 d.read_only ? t("drive.readOnly") : ""].filter(Boolean).join(" · ")} />
           {/each}
         </List>
+      </section>
+    {/if}
+
+    {#if box.sync?.count}
+      <section>
+        <h2 class="mac-headline"><span class="num">{no("sync")}</span>{t("inbox.sync", { n: formatNumber(box.sync.count) })}</h2>
+        <p class="mac-callout sub">{t("inbox.syncHint", { name: box.sync.peers.join("、") || t("sync.otherMac") })}</p>
+        <SyncConflicts compact onchange={load} />
       </section>
     {/if}
 

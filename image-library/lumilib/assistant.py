@@ -20,8 +20,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from pathlib import Path
 
+from . import db
 from .analyzer import OllamaUnavailable, parse_model_json  # noqa: F401  parse_model_json 給其他模組用
 from .llm import (ClaudeLLM, OllamaLLM, OpenAILLM, api_settings, is_local_url, is_remote,  # noqa: F401
                   make_llm, provider_of)
@@ -645,7 +645,7 @@ def suggestions(conn: sqlite3.Connection, ocr_scope: str = "scans") -> list[dict
         pass
     now = time.time()
     for r in conn.execute("SELECT r.id, r.name, r.path, r.last_scan, r.scan_state FROM roots r"):
-        online = Path(r["path"]).is_dir()
+        online = db.root_online(conn, r)
         if r["scan_state"] == "partial" and online:
             out.append({"key": "incomplete", "name": r["name"], "root": r["id"], "href": "/drives"})
         elif r["last_scan"]:

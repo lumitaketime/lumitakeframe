@@ -129,8 +129,8 @@ def fingerprint(path: Path, size: int) -> str:
 
 
 def _root_online(conn: sqlite3.Connection, root_id: int) -> bool:
-    row = conn.execute("SELECT path FROM roots WHERE id = ?", (root_id,)).fetchone()
-    return row is not None and Path(row["path"]).is_dir()
+    row = conn.execute("SELECT id, path FROM roots WHERE id = ?", (root_id,)).fetchone()
+    return row is not None and db.root_online(conn, row)
 
 
 def _find_moved(conn: sqlite3.Connection, fp: str, size: int, root_id: int, drive_id: int | None) -> sqlite3.Row | None:
@@ -286,6 +286,12 @@ def _attach_drive(conn: sqlite3.Connection, root: sqlite3.Row, root_path: Path, 
             "INSERT OR IGNORE INTO drives (key, uuid, name, fs_type, capacity, read_only, mount_path, last_seen, first_seen) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (key, *values, now))
         drive_id = conn.execute("SELECT id FROM drives WHERE key = ?", (key,)).fetchone()["id"]
+    if info.get("internal"):
+        # 內建磁碟記下是哪一台 Mac 的：目錄同步到另一台時，那台才知道這顆「在這台 Mac 上」，不會當成自己的磁碟
+        from . import sync
+
+        me = sync.this_machine()
+        conn.execute("UPDATE drives SET host_id = ?, host_name = ? WHERE id = ?", (me["id"], me["name"], drive_id))
     try:
         rel = root_path.resolve().relative_to(Path(info["mount"]).resolve()).as_posix()
     except (ValueError, OSError, KeyError, TypeError):
@@ -804,7 +810,7 @@ def _photo_folders_sql() -> str:
 
 
 def photos_plan(conn: sqlite3.Connection) -> dict:
-    online = {r["id"]: Path(r["path"]).is_dir() for r in conn.execute("SELECT id, path FROM roots")}
+    online = {r["id"]: db.root_online(conn, r) for r in conn.execute("SELECT id, path FROM roots")}
     out = {"todo": 0, "offline": 0}
     for r in conn.execute(f"SELECT f.root_id, COUNT(*) AS n {_photo_folders_sql()} GROUP BY f.root_id"):
         out["todo" if online.get(r["root_id"]) else "offline"] += r["n"]
@@ -818,7 +824,7 @@ def process_photos(conn: sqlite3.Connection, cfg: Config, progress=None, stop=No
     rows = conn.execute(f"SELECT f.root_id, f.folder_id, d.path, COUNT(*) AS n {_photo_folders_sql()} "
                         "GROUP BY f.root_id, f.folder_id ORDER BY f.root_id, d.path").fetchall()
     roots = {r["id"]: r for r in conn.execute("SELECT * FROM roots")}
-    online = {rid: Path(r["path"]).is_dir() for rid, r in roots.items()}
+    online = {rid: db.root_online(conn, r) for rid, r in roots.items()}
     todo = [r for r in rows if online.get(r["root_id"]) and not (hold and r["root_id"] in hold)]
     res.held = sorted({roots[r["root_id"]]["name"] for r in rows if hold and r["root_id"] in hold and online.get(r["root_id"])})
     total = sum(r["n"] for r in todo)

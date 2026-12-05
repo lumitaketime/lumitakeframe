@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from . import db
 
@@ -64,7 +63,7 @@ def compute(conn, limit: int = 8) -> list[dict]:
                         "text": f"「{ev['name']}」接上了，Re'memor 接著{did}", "href": "/activity"})
     roots = conn.execute("SELECT * FROM roots ORDER BY name").fetchall()
     names = {r["id"]: _name_of(conn, r) for r in roots}
-    online = {r["id"] for r in roots if Path(r["path"]).is_dir()}
+    online = {r["id"] for r in roots if db.root_online(conn, r)}
     runs = {r["root_id"]: json.loads(r["summary"]) for r in conn.execute("SELECT root_id, summary FROM retire_runs")}
     # 打算淘汰的硬碟還有東西只在它上面
     for rid in sorted(planned(conn)):

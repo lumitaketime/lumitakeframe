@@ -5,7 +5,8 @@
 2. 計畫卡（分類、複製、助理提的整理動作）
 3. 分類沒把握、請你確認的資料夾
 4. 待刪除清單（每顆硬碟一項）
-5. 主動提醒（只提醒，不算在「幾件事」裡）
+5. 與其他 Mac 同步時，兩台都改過、改得不一樣的項目（一起算一件）
+6. 主動提醒（只提醒，不算在「幾件事」裡）
 全部只讀目錄。
 """
 from __future__ import annotations
@@ -59,7 +60,13 @@ def count(conn: sqlite3.Connection) -> int:
     n += 1 if review_count(conn) else 0
     # 待刪除：每顆硬碟一件（用資料夾來源所在的硬碟分；不必逐項驗證）
     n += conn.execute("SELECT COUNT(DISTINCT COALESCE('d' || r.drive_id, 'r' || r.id)) FROM delete_marks m JOIN roots r ON r.id = m.root_id").fetchone()[0]
+    n += 1 if conn.execute("SELECT 1 FROM sync_conflicts LIMIT 1").fetchone() else 0
     return n
+
+
+def _sync(conn: sqlite3.Connection) -> dict:
+    rows = conn.execute("SELECT peer_name, COUNT(*) FROM sync_conflicts GROUP BY peer_name ORDER BY COUNT(*) DESC").fetchall()
+    return {"count": sum(r[1] for r in rows), "peers": [r[0] for r in rows if r[0]]}
 
 
 def build(conn: sqlite3.Connection) -> dict:
@@ -72,5 +79,6 @@ def build(conn: sqlite3.Connection) -> dict:
                                                        for r in review_list(conn, 5)]}
     pending = _pending(conn)
     notes = reminders.compute(conn)
-    total = len(health) + len(actions) + (1 if review["count"] else 0) + len(pending)
-    return {"total": total, "health": health, "actions": actions, "review": review, "pending": pending, "reminders": notes}
+    sync = _sync(conn)
+    total = len(health) + len(actions) + (1 if review["count"] else 0) + len(pending) + (1 if sync["count"] else 0)
+    return {"total": total, "health": health, "actions": actions, "review": review, "pending": pending, "sync": sync, "reminders": notes}

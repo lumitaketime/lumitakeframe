@@ -24,7 +24,6 @@ import sqlite3
 import subprocess
 import sys
 import time
-from pathlib import Path
 
 from . import db
 
@@ -171,7 +170,7 @@ def check(conn: sqlite3.Connection, root, force: bool = False, reader=read_smart
             age = RECHECK_SECONDS
         if age < RECHECK_SECONDS:
             return public(old)
-    data = reader(root["path"]) if Path(root["path"]).is_dir() else {"smart": None, "attrs": {}}
+    data = reader(root["path"]) if db.root_online(conn, root) else {"smart": None, "attrs": {}}
     io_errors = old["io_errors"] if old is not None else 0
     status, findings = assess(data.get("smart"), data.get("attrs") or {}, io_errors)
     _save(conn, key, _name(conn, root), status, data.get("smart"), findings, io_errors, old)
@@ -221,7 +220,7 @@ def decide(conn: sqlite3.Connection, key: str, decision: str) -> dict:
 def gate(conn: sqlite3.Connection, root, purpose: str, reader=read_smart) -> str:
     """purpose：scan（只看檔名與資料夾）或 read（讀檔案內容：比對、讀文字、辨識）。
     回傳 go（可以做）或 hold（先不碰，等本人決定或本人選了暫停）。只在硬碟接著時才看。"""
-    if not Path(root["path"]).is_dir():
+    if not db.root_online(conn, root):
         return "go"  # 沒接上：各工作自己會略過
     h = check(conn, root, reader=reader)
     if LEVEL.get(h["status"], 0) == 0:

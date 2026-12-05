@@ -66,7 +66,7 @@ def _lookup(mount: Path) -> dict | None:
     if not mount.exists():
         return None
     info = {"uuid": None, "name": mount.name or str(mount), "fs_type": None, "capacity": None,
-            "mount": str(mount), "read_only": False}
+            "mount": str(mount), "read_only": False, "internal": str(mount) == "/"}
     if sys.platform == "darwin":
         d = _diskutil(str(mount))
         if d:
@@ -75,6 +75,8 @@ def _lookup(mount: Path) -> dict | None:
             info["fs_type"] = (d.get("FilesystemType") or d.get("FilesystemName") or "").lower() or None
             info["capacity"] = d.get("TotalSize") or d.get("Size")
             info["read_only"] = not d.get("WritableVolume", True)
+            # 這台 Mac 的內建磁碟（另一台 Mac 的內建磁碟不會出現在這台，同步過來時要分得出來）
+            info["internal"] = info["internal"] or (bool(d.get("Internal")) and not d.get("RemovableMediaOrExternalDevice"))
     elif sys.platform.startswith("linux"):
         info["fs_type"] = _fs_type_linux(mount)
     if not info["capacity"]:

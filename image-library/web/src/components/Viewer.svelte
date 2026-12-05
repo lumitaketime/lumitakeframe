@@ -4,7 +4,7 @@
   import Icon from "./Icon.svelte";
   import InfoPanel from "./InfoPanel.svelte";
   import { api, originalUrl, previewUrl, thumbUrl } from "../lib/api.js";
-  import { app, viewer, refresh, toast, isMacApp } from "../lib/state.svelte.js";
+  import { app, viewer, refresh, toast, isMacApp, macOverlayTitleBar } from "../lib/state.svelte.js";
   import { addToAlbum, analyzeAssets, reveal, setFavorite, trashAssets, copyText } from "../lib/actions.js";
   import { LABEL_COLORS, LABEL_KEYS, LABEL_NAMES } from "../lib/format.js";
   import {
@@ -423,7 +423,8 @@
 
 <svelte:window onkeydown={onkey} onpopstate={onpop} />
 
-<div class="viewer" class:opening={phase === "opening"} class:closing={phase === "closing"} class:idle={!show} role="dialog" aria-modal="true" aria-label="檢視" tabindex="-1"
+<div class="viewer" class:opening={phase === "opening"} class:closing={phase === "closing"} class:idle={!show}
+  class:mac-titlebar={macOverlayTitleBar && !fullscreen} role="dialog" aria-modal="true" aria-label="檢視" tabindex="-1"
   bind:this={rootEl} onpointermove={onMouseMove} onpointerdown={(e) => e.pointerType !== "touch" && wake()}>
   <div class="stage-wrap">
     <div class="top" class:hidden={!show} role="toolbar" tabindex="-1" onpointerenter={() => (overChrome = true)} onpointerleave={() => (overChrome = false)}>
@@ -600,6 +601,8 @@
     padding: max(8px, env(safe-area-inset-top)) 8px 8px; background: none;
     transition: opacity var(--dur);
   }
+  /* Mac App：視窗左上角的紅黃綠按鈕疊在畫面上，返回鍵和張數要排在它們右邊（全螢幕時按鈕會藏起來，就不用讓） */
+  .viewer.mac-titlebar .top { padding-left: 84px; }
   .top::before, .top::after {
     content: ""; position: absolute; top: 0; height: 96px; pointer-events: none; z-index: -1;
   }

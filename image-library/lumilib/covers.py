@@ -156,7 +156,7 @@ def _todo_sql() -> tuple[str, list]:
 
 def plan(conn) -> dict:
     sql, args = _todo_sql()
-    online = {r["id"] for r in conn.execute("SELECT id, path FROM roots") if Path(r["path"]).is_dir()}
+    online = {r["id"] for r in conn.execute("SELECT id, path FROM roots") if db.root_online(conn, r)}
     n = 0
     for r in conn.execute(f"SELECT f.root_id, COUNT(*) AS n {sql} GROUP BY f.root_id", args):
         if r["root_id"] in online:
@@ -168,7 +168,7 @@ def run(conn, home: Path, progress=None, stop=None, hold: set[int] | None = None
     """替還沒有封面的文件做封面。只讀硬碟；做好的存在 home/covers。"""
     sql, args = _todo_sql()
     roots = {r["id"]: r for r in conn.execute("SELECT * FROM roots")}
-    online = {rid for rid, r in roots.items() if Path(r["path"]).is_dir() and rid not in (hold or set())}
+    online = {rid for rid, r in roots.items() if db.root_online(conn, r) and rid not in (hold or set())}
     rows = [r for r in conn.execute(f"SELECT f.id, f.root_id, f.name, f.ext, f.size, f.mtime, d.path AS folder {sql} "
                                     "ORDER BY f.root_id, d.path, f.name", args).fetchall() if r["root_id"] in online]
     made = failed = 0

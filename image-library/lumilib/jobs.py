@@ -24,6 +24,7 @@ from .config import Config
 from .media import MediaError
 from .ollama_setup import InstallError
 from .scanner import scan_all
+from .sync import SyncError
 
 LABELS = {
     "scan": "掃描", "compare": "比對內容", "retire_verify": "確認副本", "consolidate": "複製到另一顆硬碟", "covers": "做文件封面", "reindex_text": "重建搜尋索引", "extract": "讀取文件文字", "ocr": "文字辨識", "analyze": "AI 分析", "index": "掃描並分析", "embed": "建立語意向量", "pull": "下載模型", "ollama_install": "安裝 Ollama", "model_compare": "比較 AI 模型", "understand": "AI 讀懂文件",
@@ -31,10 +32,10 @@ LABELS = {
     "clip": "建立圖像搜尋索引", "clip_model": "下載圖像搜尋模型",
     "dups": "尋找重複與相似照片", "stacks": "重新計算疊放", "export": "匯出照片",
     "move_catalog": "搬移目錄", "embed_docs": "建立「用意思找」的索引",
-    "photos": "整理照片（拍攝資訊與縮圖）", "backup": "備份目錄", "classify": "自動分類", "classify_ai": "AI 分類", "keywords": "找出常見的詞", "classify_review": "AI 看資料夾並分類",
+    "photos": "整理照片（拍攝資訊與縮圖）", "backup": "備份目錄", "sync": "與其他 Mac 同步", "sync_export": "匯出同步檔", "sync_import": "匯入同步檔", "classify": "自動分類", "classify_ai": "AI 分類", "keywords": "找出常見的詞", "classify_review": "AI 看資料夾並分類",
 }
 LANES = {"understand": "ai", "analyze": "ai", "embed": "ai", "embed_docs": "ai", "classify_ai": "ai", "classify_review": "ai", "pull": "download", "ollama_install": "download", "model_compare": "ai", "face_model": "download", "clip_model": "download",
-         "scan": "scan", "backup": "catalog"}
+         "scan": "scan", "backup": "catalog", "sync": "catalog", "sync_export": "catalog", "sync_import": "catalog"}
 QUEUED_LANES = ("main", "ai", "scan")
 SCAN_WORKERS = 4  # 「同時掃描幾顆硬碟」最多 4 顆；實際同時跑幾個看設定
 DISK_LANES = ("main", "scan")  # 會讀硬碟的通道
@@ -391,7 +392,7 @@ class JobRunner:
         error = None
         try:
             message = self._run(job)
-        except (OllamaUnavailable, MediaError, InstallError) as exc:
+        except (OllamaUnavailable, MediaError, InstallError, SyncError) as exc:
             message, error = str(exc), str(exc)
         except sqlite3.OperationalError as exc:
             tries = int(job["options"].get("_lock_tries") or 0)
@@ -600,6 +601,71 @@ class JobRunner:
             return True
         return bool(self.cfg.clip_enabled) and model_installed(self.cfg, self.cfg.clip_model)
 
+    def _sync_backup(self, conn, auto: bool, stop, upd) -> None:
+        """合併另一台的目錄前先備份這台的目錄（有選備份位置時；自動同步一天最多一份）。"""
+        from . import __version__
+        from . import backup as bk
+
+        if not self.cfg.backup_dir or (auto and not bk.due(self.cfg.sync_backup_last or None, days=1)):
+            return
+        dest, error = bk.check_dest(self.cfg.backup_dir, self.cfg.home, [r["path"] for r in db.list_roots(conn)])
+        if not dest:
+            return
+        upd(message="合併前先備份目錄")
+        res = bk.create(self.cfg.db_path, self.cfg.home, dest, auto=True, version=__version__, stop=stop)
+        if res.path:
+            self.cfg.save_setting("sync_backup_last", datetime.now().isoformat(timespec="seconds"))
+            bk.prune(dest, int(self.cfg.backup_keep or 4))
+
+    def _sync(self, conn, job: dict, kind: str, opts: dict, stop, upd, parts: list[str]) -> None:
+        """與其他 Mac 同步：雲端資料夾（先合併別台的新同步檔，再更新這台的）、匯出一個檔案、匯入一個檔案。"""
+        from pathlib import Path as _Path
+
+        from . import sync as sy
+        from .location import anchor
+
+        base = anchor()
+        prog = lambda done, total, name: upd(done=done, total=total, message=name)  # noqa: E731
+        if kind == "sync_export":
+            out = sy.export_file(conn, self.cfg.home, base, _Path(opts["dest"]), stop=stop, progress=prog)
+            job["result"] = {"path": str(out)}
+            parts.append(f"已匯出「{out.name}」")
+            return
+        if kind == "sync_import":
+            src = sy.take(opts.get("token") or "")
+            if src is None:
+                raise SyncError("這份同步檔已經關掉了，請重新選擇檔案")
+            try:
+                self._sync_backup(conn, False, stop, upd)
+                res = sy.import_source(conn, self.cfg.home, base, src, progress=prog, stop=stop)
+            finally:
+                src.cleanup()
+            job["result"] = {"conflicts": res.conflicts}
+            parts.append(sy.describe(res))
+            return
+        folder = _Path(self.cfg.sync_folder or "")
+        if not self.cfg.sync_folder or not folder.is_dir():
+            raise SyncError("找不到同步用的雲端資料夾。請到「設定 → 目錄 → 與其他 Mac 同步」重新選擇（在外接磁碟上的話請先接上）")
+        me = sy.machine(base)
+        conflicts = 0
+        if sy.pending_peers(conn, folder, me["id"]):
+            self._sync_backup(conn, bool(opts.get("auto")), stop, upd)
+            try:
+                merged = sy.import_folder(conn, self.cfg.home, base, folder, stop=stop, progress=prog)
+            except SyncError as e:
+                sy.log(conn, "", "error", str(e))  # 設定頁看得到「為什麼沒有同步」
+                raise
+            for res in merged:
+                conflicts += res.conflicts
+                parts.append(sy.describe(res))
+        if stop.is_set():
+            return
+        upd(message="更新這台的同步檔", done=0, total=0)
+        out = sy.export_folder(conn, self.cfg.home, base, folder, stop=stop, progress=prog)
+        job["result"] = {"conflicts": conflicts, **out}
+        if not parts:
+            parts.append("已是最新：雲端資料夾裡這台的同步檔已更新" if out.get("rebuilt") else "已是最新")
+
     def _run(self, job: dict) -> str:
         kind, opts, stop = job["kind"], job["options"], job["stop"]
         upd = lambda **kw: self._update(job, **kw)  # noqa: E731
@@ -722,6 +788,8 @@ class JobRunner:
                                  + (f"；舊的自動備份拿掉 {len(removed)} 份，保留最近 {int(self.cfg.backup_keep or 4)} 份" if removed else ""))
                 else:
                     parts.append("已停止備份")
+            if kind in ("sync", "sync_export", "sync_import"):
+                self._sync(conn, job, kind, opts, stop, upd, parts)
             if kind == "classify":
                 from .classify import ai_todo, describe_rules, run_rules
 

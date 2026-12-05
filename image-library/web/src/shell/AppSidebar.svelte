@@ -49,7 +49,7 @@
   function driveItem(d) {
     const percent = d.progress != null ? Math.round(d.progress * 100) : null;
     // 三種狀態都有文字或圖形，不只靠顏色：已連線＝實心圖示；未連線＝空心圖示＋「未連線」；掃描中＝進度環＋百分比
-    const trailing = d.scanning ? (percent != null ? `${percent}%` : t("drive.scanning")) : d.online ? "" : t("drive.offline");
+    const trailing = d.scanning ? (percent != null ? `${percent}%` : t("drive.scanning")) : d.online ? "" : d.elsewhere ? d.elsewhere : t("drive.offline");
     const sub = d.last_scan
       ? t("drive.lastScan", { date: formatDate(new Date(d.last_scan)) }) + (d.complete ? "" : ` · ${t("drive.incomplete")}`)
       : t("drive.neverScanned");

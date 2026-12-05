@@ -457,7 +457,7 @@ def _candidates_sql(extra: str = "", retry: bool = False, cloud: bool = False) -
 
 def extract_plan(conn: sqlite3.Connection) -> dict:
     """還要讀幾個文件（硬碟接著的、沒接上的），已經讀好幾個、讀不了幾個、像掃描檔要 OCR 的有幾個。"""
-    online = {r["id"]: Path(r["path"]).is_dir() for r in conn.execute("SELECT id, path FROM roots")}
+    online = {r["id"]: db.root_online(conn, r) for r in conn.execute("SELECT id, path FROM roots")}
     plan = {"todo": [0, 0], "offline": [0, 0]}
     for r in conn.execute(f"SELECT f.root_id, COUNT(*) AS n, COALESCE(SUM(f.size), 0) AS b {_candidates_sql()} GROUP BY f.root_id"):
         slot = plan["todo"] if online.get(r["root_id"]) else plan["offline"]
@@ -513,7 +513,7 @@ def run_extract(conn: sqlite3.Connection, progress=None, stop=None, retry: bool 
     hold：硬碟可能有狀況、等本人決定的資料夾來源，這次不碰。"""
     result = ExtractResult()
     roots = {r["id"]: r for r in conn.execute("SELECT * FROM roots")}
-    online = {rid: Path(r["path"]).is_dir() for rid, r in roots.items()}
+    online = {rid: db.root_online(conn, r) for rid, r in roots.items()}
     rows = conn.execute(f"SELECT f.id, f.root_id, f.name, f.size, f.mtime, d.path AS folder {_candidates_sql(retry=retry, cloud=True)} "
                         "ORDER BY f.root_id, d.path, f.name").fetchall()
     todo = [r for r in rows if online.get(r["root_id"])]
@@ -593,7 +593,7 @@ def run_extract(conn: sqlite3.Connection, progress=None, stop=None, retry: bool 
                 _store(conn, r["id"], r["size"], r["mtime"], "music", "", "error", str(exc))
                 result.failed += 1
             except OSError as exc:
-                if not Path(root["path"]).is_dir():  # 硬碟被拔掉：這顆先停，其他硬碟繼續；不算錯誤
+                if not db.root_online(conn, root):  # 硬碟被拔掉：這顆先停，其他硬碟繼續；不算錯誤
                     dead.add(r["root_id"])
                     result.interrupted.append(root["name"])
                     continue

@@ -93,7 +93,7 @@ def plan(conn: sqlite3.Connection, source_root, target_root, dest: str | None = 
         raise PlanError("請選目標硬碟上的資料夾")
     total = sum(r["size"] for r in rows)
     free = None
-    if Path(dst["path"]).is_dir():
+    if db.root_online(conn, dst):
         try:
             free = shutil.disk_usage(dst["path"]).free
         except OSError:
@@ -160,7 +160,7 @@ def run(conn: sqlite3.Connection, action_id: int, payload: dict, progress=None, 
     src, dst = _root(conn, payload["source_root"]), _root(conn, payload["target_root"])
     src_path, dst_path = Path(src["path"]), Path(dst["path"])
     for r, label in ((src, "來源"), (dst, "目標")):
-        if not Path(r["path"]).is_dir():
+        if not db.root_online(conn, r):
             res.error = f"{label}硬碟「{_name(conn, r)}」沒有接上，接上後可以繼續"
             return res
     todo = conn.execute(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from . import filetypes, volumes
+from . import db, filetypes, volumes
 
 
 def update_folder_totals(conn: sqlite3.Connection, root_id: int) -> None:
@@ -60,13 +60,22 @@ def _kind_group(kind: str) -> str:
     return "photo" if kind == "raw" else "other" if kind == "package" else kind
 
 
+def elsewhere(row: sqlite3.Row | None) -> str | None:
+    """這顆是另一台 Mac 的內建磁碟（同步過來的目錄）時，回傳那台 Mac 的名稱。"""
+    if row is None or "host_id" not in row.keys() or not row["host_id"]:
+        return None
+    from .sync import this_machine
+
+    return None if row["host_id"] == this_machine()["id"] else (row["host_name"] or "另一台 Mac")
+
+
 def drive_dict(row: sqlite3.Row | None, online: bool | None = None) -> dict | None:
     if row is None:
         return None
     return {
         "id": row["id"], "name": row["name"], "fs_type": row["fs_type"], "fs_label": volumes.fs_label(row["fs_type"]),
         "capacity": row["capacity"], "read_only": bool(row["read_only"]), "last_seen": row["last_seen"],
-        "online": online,
+        "online": online, "elsewhere": elsewhere(row),
     }
 
 
@@ -75,7 +84,7 @@ def root_summary(conn: sqlite3.Connection, root: sqlite3.Row) -> dict:
     top = conn.execute("SELECT total_files, total_bytes, subfolders FROM folders WHERE root_id = ? AND path = ''",
                        (root["id"],)).fetchone()
     drive = conn.execute("SELECT * FROM drives WHERE id = ?", (root["drive_id"],)).fetchone() if root["drive_id"] else None
-    online = Path(root["path"]).is_dir()
+    online = db.root_online(conn, root)
     return {
         "drive": drive_dict(drive, online),
         "files": top["total_files"] if top else 0,
@@ -145,9 +154,9 @@ def drives_overview(conn: sqlite3.Connection, scanning: dict | list | None = Non
                 "fs_label": volumes.fs_label(d["fs_type"]) if d else None,
                 "capacity": d["capacity"] if d else None, "read_only": bool(d["read_only"]) if d else False,
                 "online": False, "files": 0, "bytes": 0, "last_scan": None, "complete": True,
-                "scanning": False, "progress": None, "roots": [],
+                "scanning": False, "progress": None, "roots": [], "elsewhere": elsewhere(d),
             }
-        online = Path(r["path"]).is_dir()
+        online = db.root_online(conn, r)
         item["roots"].append({"id": r["id"], "name": r["name"], "online": online, "files": r["files"], "bytes": r["bytes"]})
         item["online"] = item["online"] or online
         item["files"] += r["files"]
@@ -436,7 +445,7 @@ def location_info(conn: sqlite3.Connection, root_id: int, path: str = "") -> dic
     if folder is None:
         return None
     drive = conn.execute("SELECT * FROM drives WHERE id = ?", (root["drive_id"],)).fetchone() if root["drive_id"] else None
-    online = Path(root["path"]).is_dir()
+    online = db.root_online(conn, root)
     parts, crumbs = [p for p in path.split("/") if p], []
     for i, name in enumerate(parts):
         crumbs.append({"name": name, "path": "/".join(parts[:i + 1])})

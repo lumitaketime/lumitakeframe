@@ -108,7 +108,7 @@ def usage(conn: sqlite3.Connection, cfg: Config, ollama_models: list[dict] | Non
             "SELECT COUNT(*) FROM faces f JOIN images i ON i.id = f.image_id WHERE i.root_id = ?", (r["id"],)
         ).fetchone()[0]
         roots.append({
-            "id": r["id"], "name": r["name"], "path": r["path"], "online": Path(r["path"]).is_dir(),
+            "id": r["id"], "name": r["name"], "path": r["path"], "online": db.root_online(conn, r),
             "items": len(rows), "analyzed": sum(1 for row in rows if row[1]), "faces": faces,
             "thumb_bytes": thumb_bytes,
         })

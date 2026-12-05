@@ -90,9 +90,7 @@ def cmd_roots(conn, cfg, args):
     if not roots:
         print("尚未加入任何資料夾")
     for r in roots:
-        from pathlib import Path
-
-        online = "可存取" if Path(r["path"]).is_dir() else "未連接"
+        online = "可存取" if db.root_online(conn, r) else "未連接"
         print(f"{r['id']:>3}  {r['name']:<20} {r['image_count']:>7} 張  [{online}]  {r['path']}")
     return 0
 

@@ -167,7 +167,7 @@
               {#if d.scanning}
                 <ProgressIndicator kind="circular" size="small" value={d.progress ?? undefined} label={t("drive.scanning")} />
                 {d.progress != null ? t("drive.scanningPercent", { percent: Math.round(d.progress * 100) }) : t("drive.scanning")}{#if etaOf(d)} · {t("activity.eta", { time: formatDuration(etaOf(d)) })}{/if}
-              {:else}{d.online ? t("drive.online") : t("drive.offline")}{/if}
+              {:else}{d.online ? t("drive.online") : d.elsewhere ? t("drive.elsewhere", { name: d.elsewhere }) : t("drive.offline")}{/if}
             </span>
           </div>
 
@@ -210,7 +210,8 @@
             <span class="grow"></span>
             <Button variant="borderless" role="destructive" disabled={!!busy} onclick={() => (removing = d)}>{t("drives.remove")}</Button>
           </div>
-          {#if !d.online && !d.scanning}<p class="mac-callout sub">{t("drives.connectToScan", { name: d.name })}</p>{/if}
+          {#if d.elsewhere && !d.online}<p class="mac-callout sub">{t("drives.elsewhereHint", { name: d.elsewhere })}</p>
+          {:else if !d.online && !d.scanning}<p class="mac-callout sub">{t("drives.connectToScan", { name: d.name })}</p>{/if}
         </article>
       {/each}
     </div>
