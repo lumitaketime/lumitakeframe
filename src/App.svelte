@@ -80,6 +80,8 @@
  <header class="topbar">
   <a class="wordmark" href="./" aria-label="Lumitake Frame"><img src="./icon.svg" alt="" width="30" height="30"/><span>Lumitake Frame<span class="brand-period">.</span></span></a>
   <div class="top-actions">
+   <a class="quiet-button album-link" href="./album.html">{t('相簿排版','Albums')}</a>
+   <span class="divider"></span>
    <button class="quiet-button language" on:click={toggleLanguage} aria-label={t('切換為英文','Switch to Chinese')}>{lang==='zh'?'EN':'中文'}</button>
    <span class="divider"></span>
    <button class="quiet-button mode" on:click={toggleTheme} aria-label={t(dark?'切換淺色模式':'切換深色模式',dark?'Switch to light mode':'Switch to dark mode')}>

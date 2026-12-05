@@ -13,3 +13,5 @@
 .wordmark{display:inline-flex;align-items:center;gap:10px;white-space:nowrap}.wordmark img{display:block;width:30px;height:30px;flex-shrink:0}.brand-period{color:inherit}@media(max-width:420px){.wordmark{font-size:21px;gap:8px}.wordmark img{width:26px;height:26px}}
 
 .bottom-dock:after{display:none}.install-app{max-width:580px;margin:20px auto;padding:0 24px;text-align:center}.install-app p{font-size:13px;line-height:1.6;color:var(--muted)}
+
+.album-link{display:inline-flex;align-items:center;font-size:14px;border-radius:20px;padding:10px 12px}.album-link:hover{background:var(--control)}

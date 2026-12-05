@@ -1,0 +1,139 @@
+<script lang="ts">
+ // Print, split-page, web and PDF export with page ranges, resolution check and relinking.
+ import {store} from '../store.svelte.ts';
+ import {t} from '../i18n.svelte.ts';
+ import {pageCount, pageMap, parseRanges, pxAt} from '../units.ts';
+ import {blockLayout, placePhoto} from '../layout.ts';
+ import {canPickFolder, download, runExport, saveToFolder, zipFiles, type ExportMode, type ExportOptions, type Progress} from '../export/exporter.ts';
+ import {missingOriginals, relinkFiles, links} from '../importer.svelte.ts';
+ import {pickFiles} from '../assets.ts';
+ import {geometry} from '../units.ts';
+
+ let {onclose}: {onclose: () => void} = $props();
+ const project = store.project!;
+ const design = store.design!;
+ const total = pageCount(design);
+ const saved = (() => {try {return JSON.parse(localStorage.getItem('album-export') ?? 'null') as Partial<ExportOptions> | null;} catch {return null;}})();
+ let mode = $state<ExportMode>(saved?.mode ?? 'print');
+ let range = $state('');
+ let quality = $state(saved?.quality ?? .95);
+ let prefix = $state(saved?.prefix ?? true);
+ let fileNames = $state(false);
+ let webEdge = $state(saved?.webEdge ?? 2048);
+ let watermark = $state(saved?.watermark ?? (store.user.studio ? `© ${store.user.studio}` : ''));
+ let pdfPages = $state<'spread' | 'page'>(saved?.pdfPages ?? 'spread');
+ let pdfDpi = $state(saved?.pdfDpi ?? 150);
+ let cover = $state(!!design.cover?.items.length);
+ let toFolder = $state(false);
+ let running = $state(false);
+ let progress = $state<Progress | null>(null);
+ let result = $state<{count: number; fallbacks: string[]} | null>(null);
+ const cancel = {cancel: false};
+ const pages = $derived(parseRanges(range, total));
+ const missing = $derived.by(() => {void links.tick; return missingOriginals();});
+ const fromOriginals = $derived(mode === 'print' || mode === 'splits');
+
+ /** Photos printed below the recommended resolution on the chosen pages. */
+ const lowRes = $derived.by(() => {
+  const want = new Set(pages ?? []), map = pageMap(design), out: {page: string; name: string; ppi: number}[] = [];
+  const check = (s: typeof design.spreads[number], label: string) => {
+   for (const it of s.items) if (it.t === 'block') for (const c of blockLayout(it, store.aspectOf).cells) {
+    const p = store.photo(c.leaf.photo);
+    if (!p) continue;
+    const ppi = Math.round(25.4 / placePhoto(c, c.leaf, p.width, p.height, it.fill).scale);
+    if (ppi < design.spec.dpi * .75) out.push({page: label, name: p.name, ppi});
+   }
+  };
+  design.spreads.forEach((s, i) => {if (map[i].some(n => want.has(n))) check(s, map[i].join('–'));});
+  if (cover && design.cover) check(design.cover, t('封面', 'Cover'));
+  return out;
+ });
+ const sizeLabel = $derived.by(() => {
+  const g = geometry(design.spec, 'spread'), dpi = design.spec.dpi;
+  if (mode === 'web') return `${t('長邊', 'Long edge')} ${webEdge} px`;
+  if (mode === 'pdf') return `${pdfDpi} DPI · ${pdfPages === 'page' ? t('單頁', 'single pages') : t('跨頁', 'spreads')}`;
+  if (mode === 'splits') return `${pxAt(design.spec.pageW + design.spec.bleed * 2, dpi)} × ${pxAt(g.h, dpi)} px · ${dpi} DPI`;
+  return `${pxAt(g.w, dpi)} × ${pxAt(g.h, dpi)} px · ${dpi} DPI`;
+ });
+
+ async function relink(folder: boolean) { relinkFiles(await pickFiles('image/*,.heic,.heif', true, folder)); }
+ async function start() {
+  if (!pages) return;
+  const o: ExportOptions = {mode, pages, quality, prefix, fileNames, webEdge, watermark: mode === 'web' ? watermark : '', pdfPages, pdfDpi, cover};
+  try {localStorage.setItem('album-export', JSON.stringify(o));} catch {/* optional */}
+  running = true; result = null; cancel.cancel = false;
+  try {
+   const r = await runExport(project, design, o, p => progress = {...p}, cancel);
+   if (cancel.cancel) {store.notify(t('已取消匯出', 'Export cancelled')); return;}
+   const base = `${project.name}_${design.name}`;
+   if (r.pdf) {download(r.pdf, `${base}.pdf`.replace(/[\\/:*?"<>|]+/g, '-'));}
+   else if (toFolder && canPickFolder()) {
+    if (!await saveToFolder(r.files)) {store.notify(t('未選擇資料夾', 'No folder chosen')); return;}
+   } else for (const z of zipFiles(r.files, `${base}_${mode}`)) download(z.blob, z.name);
+   result = {count: r.pdf ? 1 : r.files.length, fallbacks: r.fallbacks};
+  } catch (e) {
+   store.notify(t('匯出失敗：', 'Export failed: ') + (e instanceof Error ? e.message : String(e)));
+  } finally {running = false; progress = null;}
+ }
+ const modes: [ExportMode, string, string, string, string][] = [
+  ['print', '印刷跨頁', 'Print spreads', '整個跨頁一個檔案，含出血，用原檔輸出', 'One file per spread with bleed, from originals'],
+  ['splits', '單頁分割', 'Split pages', '每頁一個檔案（印廠要求分頁時使用）', 'One file per page, for labs that want split pages'],
+  ['web', '網頁／社群', 'Web & social', 'sRGB 小尺寸 JPG，可加浮水印', 'Small sRGB JPGs with an optional watermark'],
+  ['pdf', '客戶校對 PDF', 'Proof PDF', '一份 PDF，給客戶看稿與標註修改', 'One PDF for the client to review'],
+ ];
+</script>
+
+<div class="modal-back" role="presentation" onclick={e => {if (e.target === e.currentTarget && !running) onclose();}}>
+ <div class="modal" role="dialog" aria-modal="true" aria-labelledby="export-title">
+  <div class="modal-head">
+   <h2 id="export-title">{t('匯出', 'Export')} · {design.name}</h2>
+   <button class="icon-btn" onclick={onclose} disabled={running} aria-label={t('關閉', 'Close')}>✕</button>
+  </div>
+  <div class="card-grid">
+   {#each modes as [m, zh, en, dzh, den] (m)}<button class="choice" class:on={mode === m} onclick={() => mode = m}><strong>{t(zh, en)}</strong><small>{t(dzh, den)}</small></button>{/each}
+  </div>
+  <div class="spec-grid">
+   <label class="field">{t('頁碼範圍', 'Pages')}<input bind:value={range} placeholder={t(`全部 1–${total}，例如 1-4, 9, 12-20`, `All 1–${total}, e.g. 1-4, 9, 12-20`)} class:invalid={!pages}/>{#if !pages}<em class="warn">{t('格式不正確或超出頁數', 'Invalid or out of range')}</em>{/if}</label>
+   {#if design.cover && design.spec.cover}<label class="toggle"><input type="checkbox" bind:checked={cover}/> {t('包含封面', 'Include cover')}</label>{/if}
+   {#if mode === 'print' || mode === 'splits'}
+    <label class="field">{t('JPG 品質', 'JPEG quality')} <span>{Math.round(quality * 100)}</span><input type="range" min=".7" max="1" step=".01" bind:value={quality}/></label>
+    <label class="toggle"><input type="checkbox" bind:checked={fileNames}/> {t('在照片上印檔名（給客戶挑片用）', 'Print file names on photos (for client review)')}</label>
+   {:else if mode === 'web'}
+    <label class="field">{t('長邊像素', 'Long edge')}<select bind:value={webEdge}>{#each [1080, 1600, 2048, 3000] as v (v)}<option value={v}>{v} px</option>{/each}</select></label>
+    <label class="field">{t('浮水印文字', 'Watermark')}<input bind:value={watermark} placeholder="© Studio"/></label>
+   {:else}
+    <label class="field">{t('PDF 頁面', 'PDF pages')}<select bind:value={pdfPages}><option value="spread">{t('跨頁', 'Spreads')}</option><option value="page">{t('單頁', 'Single pages')}</option></select></label>
+    <label class="field">{t('PDF 解析度', 'PDF resolution')}<select bind:value={pdfDpi}>{#each [100, 150, 200, 300] as v (v)}<option value={v}>{v} DPI</option>{/each}</select></label>
+    <label class="toggle"><input type="checkbox" bind:checked={fileNames}/> {t('在照片上印檔名', 'Print file names on photos')}</label>
+   {/if}
+   <label class="toggle"><input type="checkbox" bind:checked={prefix}/> {t('檔名加上專案與相簿名稱', 'Prefix file names with project and album')}</label>
+   {#if mode !== 'pdf' && canPickFolder()}<label class="toggle"><input type="checkbox" bind:checked={toFolder}/> {t('直接存到資料夾（不壓縮成 ZIP）', 'Save straight to a folder (no ZIP)')}</label>{/if}
+  </div>
+  <p class="hint">{t('輸出', 'Output')}: {sizeLabel}{mode === 'print' || mode === 'splits' ? ' · sRGB · ' + t('內嵌色彩描述檔', 'embedded profile') : ''}</p>
+  {#if fromOriginals && missing > 0 && !project.storeOriginals}
+   <div class="relink-bar">
+    <span>⚠ {t(`${missing} 張原檔未連結，這些照片會用預覽圖輸出（解析度不足以印刷）。`, `${missing} originals are not linked; those photos would use preview images (not print quality).`)}</span>
+    <button class="chip" onclick={() => relink(true)}>{t('重新連結資料夾', 'Relink folder')}</button>
+    <button class="chip" onclick={() => relink(false)}>{t('選取檔案', 'Choose files')}</button>
+   </div>
+  {/if}
+  {#if fromOriginals && lowRes.length}
+   <details class="lowres">
+    <summary>▲ {t(`${lowRes.length} 張照片低於建議解析度`, `${lowRes.length} photo(s) below the recommended resolution`)}</summary>
+    <ul>{#each lowRes.slice(0, 40) as r, i (i)}<li><span>{t('頁', 'p.')} {r.page}</span> {r.name} <b>{r.ppi} ppi</b></li>{/each}</ul>
+    <p class="hint">{t(`建議至少 ${Math.round(design.spec.dpi * .75)} ppi；可縮小該照片或換張照片。`, `Aim for at least ${Math.round(design.spec.dpi * .75)} ppi; make the photo smaller or swap it.`)}</p>
+   </details>
+  {/if}
+  {#if progress}
+   <div class="import-progress"><span>{progress.done}/{progress.total} · {progress.label}</span><progress max={progress.total} value={progress.done}></progress><button class="chip" onclick={() => cancel.cancel = true}>{t('取消', 'Cancel')}</button></div>
+  {/if}
+  {#if result}
+   <p class="hint ok">✓ {t(`已輸出 ${result.count} 個檔案`, `Exported ${result.count} file(s)`)}</p>
+   {#if result.fallbacks.length}<p class="hint warn">{t('以下照片用預覽圖輸出，請重新連結原檔後再匯出：', 'These photos used preview images; relink their originals and export again:')} {result.fallbacks.slice(0, 12).join(', ')}{result.fallbacks.length > 12 ? '…' : ''}</p>{/if}
+  {/if}
+  <div class="modal-actions">
+   <button class="btn" onclick={onclose} disabled={running}>{t('關閉', 'Close')}</button>
+   <button class="btn primary" onclick={start} disabled={running || !pages || !design.spreads.length}>{running ? t('匯出中…', 'Exporting…') : t('開始匯出', 'Export')}</button>
+  </div>
+ </div>
+</div>

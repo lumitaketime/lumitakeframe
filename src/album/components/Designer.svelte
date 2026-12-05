@@ -1,0 +1,497 @@
+<script lang="ts">
+ import {onMount} from 'svelte';
+ import type {Block, Decor, Item, Leaf, Rect, TextItem} from '../model.ts';
+ import {block as makeBlock, leaf as makeLeaf, text as makeText, uid} from '../model.ts';
+ import {appendLeaves, blockLayout, contains, dropSide, findLeaf, freeze, insertLeaf, leaves, placePhoto, rebalance, removeLeaf, slideGap, splitSpan, swapPhotos, replacePhoto, type Cell, type Gap, type Side} from '../layout.ts';
+ import {drawSpread, type Source} from '../render.ts';
+ import {designArea, geometry, pageMap, pageLabel} from '../units.ts';
+ import {image, images} from '../cache.svelte.ts';
+ import {store} from '../store.svelte.ts';
+ import {dropTarget, armDrag, type DragPayload} from '../drag.svelte.ts';
+ import {t, ui} from '../i18n.svelte.ts';
+ import {cardSideNames} from '../cards.ts';
+
+ let {onpicker, oneditnote}: {onpicker: () => void; oneditnote?: (id: string) => void} = $props();
+ let host: HTMLDivElement | undefined = $state();
+ let canvas: HTMLCanvasElement | undefined = $state();
+ let box = $state({w: 900, h: 560});
+ const design = $derived(store.design!);
+ const spread = $derived(store.spread!);
+ const g = $derived(geometry(design.spec, spread.kind));
+ const k = $derived(Math.max(.05, Math.min((box.w - 56) / g.w, (box.h - 56) / g.h)));
+ const cw = $derived(g.w * k), ch = $derived(g.h * k);
+ const pagesOf = $derived(pageMap(design));
+
+ let feedback = $state<{bar?: Rect; swap?: Rect; ghost?: Rect; whole?: boolean} | null>(null);
+ let cropping = $state<string | null>(null);
+ let editing = $state<string | null>(null);
+ let placingNote = $state(false);
+ let snaps = $state<{x: number[]; y: number[]}>({x: [], y: []});
+ let hoverGap = $state<Rect | null>(null);
+ let hoverNote = $state<string | null>(null);
+
+ interface BlockInfo { b: Block; content: Rect; cells: Cell[]; gaps: Gap[] }
+ const info = $derived.by(() => spread.items.filter((i): i is Block => i.t === 'block').map(b => ({b, ...blockLayout(b, store.aspectOf)}) as BlockInfo));
+
+ onMount(() => {
+  const ro = new ResizeObserver(([e]) => {box = {w: e.contentRect.width, h: e.contentRect.height};});
+  ro.observe(host!);
+  const off = dropTarget({el: () => canvas, over, leave: () => {feedback = null;}, drop});
+  window.addEventListener('keydown', key);
+  return () => {ro.disconnect(); off(); window.removeEventListener('keydown', key);};
+ });
+
+ $effect(() => {
+  if (!canvas || !spread) return;
+  void images.tick;
+  const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+  canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const scale = canvas.width / g.w;
+  drawSpread(ctx, {spec: design.spec, spread, scale, aspectOf: store.aspectOf, sizeOf: store.sizeOf,
+   image: id => image('proxy', id) as Source | undefined, asset: id => image('asset', id) as Source | undefined,
+   hide: editing ? new Set([editing]) : undefined,
+   label: store.showNames ? id => store.photo(id)?.name : undefined});
+  if (cropping) drawCropGhost(ctx, scale);
+ });
+
+ function drawCropGhost(ctx: CanvasRenderingContext2D, scale: number) {
+  for (const bi of info) for (const c of bi.cells) {
+   if (c.leaf.id !== cropping) continue;
+   const size = store.sizeOf(c.leaf.photo), p = placePhoto(c, c.leaf, size.w, size.h, bi.b.fill, bi.b.align, bi.b.valign);
+   const img = image('proxy', c.leaf.photo);
+   ctx.save(); ctx.scale(scale, scale);
+   ctx.fillStyle = 'rgba(16,16,20,.55)'; ctx.fillRect(0, 0, g.w, g.h);
+   if (img) {
+    const d = p.dest;
+    const draw = () => {ctx.save(); if (c.leaf.flip) {ctx.translate(d.x * 2 + d.w, 0); ctx.scale(-1, 1);} ctx.drawImage(img, d.x, d.y, d.w, d.h); ctx.restore();};
+    ctx.globalAlpha = .38; draw(); ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.rect(p.clip.x, p.clip.y, p.clip.w, p.clip.h); ctx.clip(); draw();
+   }
+   ctx.restore();
+  }
+ }
+
+ // Coordinates.
+ function mm(e: {clientX: number; clientY: number}) {
+  const r = canvas!.getBoundingClientRect();
+  return {x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k};
+ }
+ const px = (r: Rect) => `left:${r.x * k}px;top:${r.y * k}px;width:${r.w * k}px;height:${r.h * k}px`;
+ const tol = $derived(Math.max(1.2, 7 / k));
+
+ function hitGap(x: number, y: number): {bi: BlockInfo; gap: Gap} | undefined {
+  for (const bi of [...info].reverse()) for (const gap of bi.gaps) {
+   const r = gap.dir === 'row' ? {x: gap.x - tol / 2 + gap.w / 2 - .01, y: gap.y, w: tol, h: gap.h} : {x: gap.x, y: gap.y - tol / 2 + gap.h / 2, w: gap.w, h: tol};
+   if (contains(r, x, y)) return {bi, gap};
+  }
+  return undefined;
+ }
+ function hitCell(x: number, y: number): {bi: BlockInfo; cell: Cell} | undefined {
+  const order = spread.items.slice().reverse();
+  for (const it of order) {
+   if (it.t !== 'block') continue;
+   const bi = info.find(i => i.b === it || i.b.id === it.id);
+   if (!bi) continue;
+   for (const c of bi.cells) if (contains(c, x, y)) return {bi, cell: c};
+  }
+  return undefined;
+ }
+ function hitItem(x: number, y: number): Item | undefined {
+  return spread.items.slice().reverse().find(it => contains(it, x, y));
+ }
+
+ // Drop handling.
+ function analyse(x: number, y: number, p: DragPayload) {
+  if (p.asset?.kind === 'background') return {whole: true};
+  if (p.asset) return {ghost: {x: x - 25, y: y - 25, w: 50, h: 50}};
+  const hit = hitCell(x, y);
+  if (hit) {
+   if (p.from?.leaf === hit.cell.leaf.id) return {};
+   const side = dropSide(hit.cell, x, y), c = hit.cell, s = hit.bi.b.spacing, bw = Math.max(1.4, 5 / k);
+   if (side === 'center') return {swap: {x: c.x, y: c.y, w: c.w, h: c.h}, target: hit, side};
+   const bar = side === 'left' ? {x: c.x - s / 2 - bw / 2, y: c.y, w: bw, h: c.h} : side === 'right' ? {x: c.x + c.w + s / 2 - bw / 2, y: c.y, w: bw, h: c.h}
+    : side === 'top' ? {x: c.x, y: c.y - s / 2 - bw / 2, w: c.w, h: bw} : {x: c.x, y: c.y + c.h + s / 2 - bw / 2, w: c.w, h: bw};
+   return {bar, target: hit, side};
+  }
+  const inBlock = info.slice().reverse().find(bi => contains(bi.b, x, y));
+  if (inBlock) {
+   const c = inBlock.content, bw = Math.max(1.4, 5 / k);
+   const side: Side = x < c.x ? 'left' : x > c.x + c.w ? 'right' : y < c.y ? 'top' : 'bottom';
+   const bar = side === 'left' ? {x: c.x - bw, y: c.y, w: bw, h: c.h} : side === 'right' ? {x: c.x + c.w, y: c.y, w: bw, h: c.h} : side === 'top' ? {x: c.x, y: c.y - bw, w: c.w, h: bw} : {x: c.x, y: c.y + c.h, w: c.w, h: bw};
+   return {bar, append: inBlock, side};
+  }
+  const r = newRect(x, y, p.photos.length);
+  return {ghost: r};
+ }
+ function newRect(x: number, y: number, n: number): Rect {
+  const page = g.pages.find(pg => x >= pg.x && x <= pg.x + pg.w) ?? g.pages[0];
+  const area = designArea(design.spec, page, g.fold);
+  const w = Math.min(area.w, area.w * (n > 1 ? .9 : .55)), h = Math.min(area.h, area.h * (n > 1 ? .7 : .55));
+  return {x: Math.max(0, Math.min(g.w - w, x - w / 2)), y: Math.max(0, Math.min(g.h - h, y - h / 2)), w, h};
+ }
+ function over(cx: number, cy: number, p: DragPayload) {
+  const {x, y} = mm({clientX: cx, clientY: cy});
+  const a = analyse(x, y, p) as {bar?: Rect; swap?: Rect; ghost?: Rect; whole?: boolean};
+  feedback = {bar: a.bar, swap: a.swap, ghost: a.ghost, whole: a.whole};
+  return true;
+ }
+ function drop(cx: number, cy: number, p: DragPayload) {
+  feedback = null;
+  const {x, y} = mm({clientX: cx, clientY: cy});
+  const a = analyse(x, y, p) as {target?: {bi: BlockInfo; cell: Cell}; side?: Side | 'center'; append?: BlockInfo; ghost?: Rect; whole?: boolean};
+  if (!p.asset && !a.target && !a.append && !a.ghost) return;
+  store.edit(() => {
+   if (p.asset) {
+    if (a.whole) spread.bg.asset = p.asset.id;
+    else if (p.asset.kind === 'decor') {
+     const asset = store.project!.assets.find(s => s.id === p.asset!.id);
+     const ar = asset?.width && asset.height ? asset.width / asset.height : 1;
+     const w = 50, h = w / ar;
+     const d: Decor = {t: 'decor', id: uid(), asset: p.asset.id, x: x - w / 2, y: y - h / 2, w, h, opacity: 1};
+     spread.items.push(d); store.selection = {t: 'decor', id: d.id};
+    }
+    return;
+   }
+   let incoming: Leaf[];
+   if (p.from) {
+    const srcBlock = spread.items.find(i => i.id === p.from!.block) as Block | undefined;
+    const srcLeaf = srcBlock && findLeaf(srcBlock.root, p.from.leaf);
+    if (!srcBlock || !srcLeaf) return;
+    if (a.target && a.side === 'center') {
+     swapPhotos(srcLeaf, a.target.cell.leaf);
+     rebalance(srcBlock, store.aspectOf, false);
+     if (a.target.bi.b !== srcBlock) rebalance(a.target.bi.b, store.aspectOf, false);
+     return;
+    }
+    if (!removeLeaf(srcBlock, srcLeaf.id)) {
+     if (a.target?.bi.b === srcBlock || a.append?.b === srcBlock) return;
+     spread.items = spread.items.filter(i => i.id !== srcBlock.id);
+    } else rebalance(srcBlock, store.aspectOf, false);
+    incoming = [{...srcLeaf, cx: .5, cy: .5, zoom: 1, inset: undefined}];
+   } else incoming = p.photos.map(makeLeaf);
+   if (a.target && a.side && a.side !== 'center') {
+    insertLeaf(a.target.bi.b, a.target.cell.leaf.id, a.side, incoming);
+    rebalance(a.target.bi.b, store.aspectOf, false);
+    store.selection = {t: 'leaf', block: a.target.bi.b.id, leaf: incoming[0].id};
+   } else if (a.target && a.side === 'center') {
+    replacePhoto(a.target.cell.leaf, incoming[0].photo);
+    if (incoming.length > 1) insertLeaf(a.target.bi.b, a.target.cell.leaf.id, 'right', incoming.slice(1));
+    rebalance(a.target.bi.b, store.aspectOf, false);
+   } else if (a.append && a.side) {
+    appendLeaves(a.append.b, incoming, a.side as Side);
+    rebalance(a.append.b, store.aspectOf, false);
+   } else if (a.ghost) {
+    const root = incoming.length === 1 ? incoming[0] : {t: 'split' as const, id: uid(), dir: 'row' as const, kids: incoming, w: incoming.map(() => 1)};
+    const b = makeBlock(a.ghost, root, {...store.user.defaults, spacing: design.spec.spacing});
+    rebalance(b, store.aspectOf, true);
+    spread.items.push(b);
+    store.selection = {t: 'block', id: b.id};
+   }
+  });
+ }
+
+ // Pointer interaction on the canvas.
+ type Action =
+  | {type: 'move'; item: Item; sx: number; sy: number; x0: number; y0: number; moved: boolean}
+  | {type: 'resize'; item: Item; corner: string; sx: number; sy: number; r0: Rect}
+  | {type: 'gap'; b: Block; gap: Gap; last: number; span: number; alt: boolean; cell?: Cell}
+  | {type: 'pan'; leaf: Leaf; overflowX: number; overflowY: number; last: {x: number; y: number}};
+ let action: Action | null = null;
+
+ function pointerdown(e: PointerEvent) {
+  if (e.button !== 0 || !canvas) return;
+  const {x, y} = mm(e);
+  if (placingNote) {
+   placingNote = false;
+   const id = uid();
+   store.edit(() => spread.notes.push({id, x, y, text: '', from: 'client', done: false, at: Date.now()}));
+   oneditnote?.(id);
+   return;
+  }
+  if (cropping) {
+   const hit = hitCell(x, y);
+   if (hit?.cell.leaf.id === cropping) {
+    const size = store.sizeOf(hit.cell.leaf.photo), p = placePhoto(hit.cell, hit.cell.leaf, size.w, size.h, hit.bi.b.fill);
+    action = {type: 'pan', leaf: hit.cell.leaf, overflowX: p.dest.w - p.clip.w, overflowY: p.dest.h - p.clip.h, last: {x, y}};
+    capture(e); return;
+   }
+   cropping = null; store.commit();
+  }
+  if (editing) {editing = null; store.commit();}
+  const top = hitItem(x, y);
+  if (top && top.t !== 'block') {
+   store.selection = top.t === 'text' ? {t: 'text', id: top.id} : {t: 'decor', id: top.id};
+   action = {type: 'move', item: top, sx: x, sy: y, x0: top.x, y0: top.y, moved: false};
+   capture(e); return;
+  }
+  const gap = hitGap(x, y);
+  if (gap) {
+   const b = gap.bi.b;
+   freeze(b, store.aspectOf);
+   const fresh = blockLayout(b, store.aspectOf);
+   const live = fresh.gaps.find(gg => gg.split.id === gap.gap.split.id && gg.index === gap.gap.index) ?? gap.gap;
+   const along = live.dir === 'row' ? x : y;
+   const before = fresh.cells.find(c => live.dir === 'row' ? Math.abs(c.x + c.w - live.x) < .01 && c.y <= y && c.y + c.h >= y : Math.abs(c.y + c.h - live.y) < .01 && c.x <= x && c.x + c.w >= x);
+   action = {type: 'gap', b, gap: live, last: along, span: splitSpan(fresh.cells, live.split, b.spacing), alt: e.altKey, cell: before};
+   store.selection = {t: 'block', id: b.id};
+   capture(e); return;
+  }
+  const hit = hitCell(x, y);
+  if (hit) {
+   store.selection = {t: 'leaf', block: hit.bi.b.id, leaf: hit.cell.leaf.id};
+   const leafId = hit.cell.leaf.id, blockId = hit.bi.b.id;
+   armDrag(e, () => ({photos: [hit.cell.leaf.photo], from: {spread: spread.id, block: blockId, leaf: leafId}}), {label: store.photo(hit.cell.leaf.photo)?.name}, {touchAxis: 'any'});
+   return;
+  }
+  if (top && top.t === 'block') {
+   store.selection = {t: 'block', id: top.id};
+   action = {type: 'move', item: top, sx: x, sy: y, x0: top.x, y0: top.y, moved: false};
+   capture(e); return;
+  }
+  store.selection = null;
+ }
+ function capture(e: PointerEvent) { (e.currentTarget as HTMLElement)?.setPointerCapture?.(e.pointerId); }
+ function snapLines() {
+  const xs = [g.trim.x, g.trim.x + g.trim.w, ...g.safe.flatMap(s => [s.x, s.x + s.w]), ...g.pages.map(p => p.x + p.w / 2), 0, g.w];
+  const ys = [g.trim.y, g.trim.y + g.trim.h, ...g.safe.flatMap(s => [s.y, s.y + s.h]), g.h / 2, 0, g.h];
+  if (g.fold !== undefined) xs.push(g.fold);
+  return {xs, ys};
+ }
+ function snap(v: number, size: number, lines: number[]): {v: number; line?: number} {
+  const th = Math.max(1, 6 / k);
+  let best: {d: number; v: number; line: number} | undefined;
+  for (const l of lines) for (const off of [0, size / 2, size]) {
+   const d = Math.abs(v + off - l);
+   if (d < th && (!best || d < best.d)) best = {d, v: l - off, line: l};
+  }
+  return best ? {v: best.v, line: best.line} : {v};
+ }
+ function pointermove(e: PointerEvent) {
+  const {x, y} = mm(e);
+  if (!action) {
+   const gp = !cropping && !placingNote ? hitGap(x, y) : undefined;
+   hoverGap = gp ? gp.gap : null;
+   canvas!.style.cursor = gp ? (gp.gap.dir === 'row' ? 'col-resize' : 'row-resize') : cropping ? 'grab' : placingNote ? 'crosshair' : 'default';
+   return;
+  }
+  if (action.type === 'move') {
+   const it = action.item;
+   const nx = action.x0 + x - action.sx, ny = action.y0 + y - action.sy;
+   if (!action.moved && Math.hypot(x - action.sx, y - action.sy) < 1) return;
+   action.moved = true;
+   const lines = snapLines();
+   const sx = e.shiftKey ? {v: nx} : snap(nx, it.w, lines.xs), sy = e.shiftKey ? {v: ny} : snap(ny, it.h, lines.ys);
+   it.x = sx.v; it.y = sy.v;
+   snaps = {x: sx.line !== undefined ? [sx.line] : [], y: sy.line !== undefined ? [sy.line] : []};
+  } else if (action.type === 'resize') {
+   const it = action.item, r = action.r0, dx = x - action.sx, dy = y - action.sy, c = action.corner;
+   let nx = r.x, ny = r.y, nw = r.w, nh = r.h;
+   if (c.includes('l')) {nx = r.x + dx; nw = r.w - dx;}
+   if (c.includes('r')) nw = r.w + dx;
+   if (c.includes('t')) {ny = r.y + dy; nh = r.h - dy;}
+   if (c.includes('b')) nh = r.h + dy;
+   if (it.t === 'decor' || (it.t === 'text' && e.shiftKey)) {
+    const ar = r.w / r.h;
+    if (Math.abs(nw - r.w) / r.w > Math.abs(nh - r.h) / r.h) nh = nw / ar; else nw = nh * ar;
+    if (c.includes('l')) nx = r.x + r.w - nw;
+    if (c.includes('t')) ny = r.y + r.h - nh;
+   }
+   if (nw >= 8 && nh >= 6) Object.assign(it, {x: nx, y: ny, w: nw, h: nh});
+  } else if (action.type === 'gap') {
+   const along = action.gap.dir === 'row' ? x : y, delta = along - action.last;
+   action.last = along;
+   if (action.alt && action.cell) {
+    const l = action.cell.leaf, size = action.gap.dir === 'row' ? action.cell.w : action.cell.h;
+    l.inset = Math.max(.2, Math.min(1, (l.inset ?? 1) + delta * 2 / size));
+   } else slideGap(action.gap, action.span, delta, 6);
+  } else if (action.type === 'pan') {
+   const dx = x - action.last.x, dy = y - action.last.y;
+   action.last = {x, y};
+   const l = action.leaf;
+   if (action.overflowX > .01) l.cx = Math.max(0, Math.min(1, l.cx - (l.flip ? -dx : dx) / action.overflowX));
+   if (action.overflowY > .01) l.cy = Math.max(0, Math.min(1, l.cy - dy / action.overflowY));
+  }
+ }
+ function pointerup() {
+  if (action && (action.type !== 'move' || action.moved)) store.commit();
+  action = null; snaps = {x: [], y: []};
+ }
+ function handleDown(e: PointerEvent, item: Item, corner: string) {
+  e.stopPropagation();
+  const {x, y} = mm(e);
+  if (item.t === 'block' && !item.fill) freeze(item, store.aspectOf);
+  action = corner === 'move' ? {type: 'move', item, sx: x, sy: y, x0: item.x, y0: item.y, moved: false} : {type: 'resize', item, corner, sx: x, sy: y, r0: {x: item.x, y: item.y, w: item.w, h: item.h}};
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+ }
+ function dblclick(e: MouseEvent) {
+  const {x, y} = mm(e);
+  const top = hitItem(x, y);
+  if (top?.t === 'text') {editing = top.id; store.selection = {t: 'text', id: top.id}; return;}
+  const hit = hitCell(x, y);
+  if (hit && hit.bi.b.fill) {cropping = hit.cell.leaf.id; store.selection = {t: 'leaf', block: hit.bi.b.id, leaf: hit.cell.leaf.id};}
+ }
+ function wheel(e: WheelEvent) {
+  if (!cropping) return;
+  e.preventDefault();
+  for (const bi of info) for (const c of bi.cells) if (c.leaf.id === cropping) c.leaf.zoom = Math.max(1, Math.min(6, c.leaf.zoom * (1 - e.deltaY * .0015)));
+ }
+ function fitFrame(b: Block) { store.edit(() => rebalance(b, store.aspectOf, true)); }
+
+ export function startCrop(leafId: string) { cropping = leafId; }
+ export function stopCrop() { if (cropping) {cropping = null; store.commit();} }
+ export function addNote() { placingNote = true; }
+ export function addText() {
+  const page = g.pages[g.pages.length - 1];
+  const area = designArea(design.spec, page, g.fold);
+  const it = makeText({x: area.x + area.w * .15, y: area.y + area.h * .42, w: area.w * .7, h: 18}, t('雙擊編輯文字', 'Double-click to edit'));
+  store.edit(() => spread.items.push(it));
+  store.selection = {t: 'text', id: it.id};
+ }
+
+ function removeSelected() {
+  const s = store.selection;
+  if (!s) return;
+  store.edit(() => {
+   if (s.t === 'leaf') {
+    const b = spread.items.find(i => i.id === s.block) as Block | undefined;
+    if (!b) return;
+    if (!removeLeaf(b, s.leaf)) spread.items = spread.items.filter(i => i.id !== b.id);
+    else rebalance(b, store.aspectOf, false);
+   } else if (s.t === 'block' || s.t === 'text' || s.t === 'decor') spread.items = spread.items.filter(i => i.id !== s.id);
+   store.selection = null;
+  });
+ }
+ function key(e: KeyboardEvent) {
+  const el = e.target as HTMLElement;
+  if (el?.closest?.('input, textarea, select, [contenteditable="true"]') || store.browser.open || store.theater || store.modal) return;
+  if (e.key === 'Escape') {if (cropping) stopCrop(); else if (placingNote) placingNote = false; else store.selection = null; return;}
+  if ((e.key === 'Backspace' || e.key === 'Delete') && store.selection) {e.preventDefault(); removeSelected(); return;}
+  if (e.key === 'PageDown' || e.key === ']') {e.preventDefault(); go(1); return;}
+  if (e.key === 'PageUp' || e.key === '[') {e.preventDefault(); go(-1); return;}
+  const s = store.selection;
+  if (e.key.startsWith('Arrow') && s && s.t !== 'leaf' && s.t !== 'print' && s.t !== 'slide') {
+   const it = store.item(s.id);
+   if (!it) return;
+   e.preventDefault();
+   const step = e.shiftKey ? 10 : 1;
+   if (e.key === 'ArrowLeft') it.x -= step; if (e.key === 'ArrowRight') it.x += step;
+   if (e.key === 'ArrowUp') it.y -= step; if (e.key === 'ArrowDown') it.y += step;
+   store.commit();
+  }
+ }
+ function go(d: number) {
+  const n = design.spreads.length;
+  const min = design.cover ? -1 : 0;
+  store.spreadIndex = Math.max(min, Math.min(n - 1, store.spreadIndex + d));
+  store.selection = null; cropping = null; editing = null;
+ }
+
+ const selectedRect = $derived.by(() => {
+  const s = store.selection;
+  if (!s || s.t === 'print' || s.t === 'slide') return null;
+  if (s.t === 'leaf') {
+   const bi = info.find(i => i.b.id === s.block);
+   const c = bi?.cells.find(cc => cc.leaf.id === s.leaf);
+   if (!bi || !c) return null;
+   const size = store.sizeOf(c.leaf.photo);
+   return {leaf: placePhoto(c, c.leaf, size.w, size.h, bi.b.fill, bi.b.align, bi.b.valign).clip, item: bi.b as Item};
+  }
+  const it = store.item(s.id);
+  return it ? {item: it} : null;
+ });
+ const warnings = $derived.by(() => {
+  if (!store.showWarnings) return [];
+  const out: {x: number; y: number; ratio: number; name: string}[] = [];
+  for (const bi of info) for (const c of bi.cells) {
+   const ph = store.photo(c.leaf.photo);
+   if (!ph) continue;
+   const p = placePhoto(c, c.leaf, ph.width, ph.height, bi.b.fill, bi.b.align, bi.b.valign);
+   const ratio = 25.4 / p.scale / design.spec.dpi;
+   if (ratio < 1) out.push({x: p.clip.x + p.clip.w, y: p.clip.y, ratio, name: ph.name});
+  }
+  return out;
+ });
+ const label = $derived(store.spreadIndex === -1 ? t('封面', 'Cover') : design.kind === 'card' ? pageLabel(pagesOf[store.spreadIndex] ?? [1], cardSideNames(design), ui.lang) : t('第 ', 'Pages ') + pageLabel(pagesOf[store.spreadIndex] ?? [1]) + t(' 頁', ''));
+ const textItem = $derived(editing ? spread.items.find(i => i.id === editing) as TextItem | undefined : undefined);
+ const singleShade = $derived(spread.kind === 'single' && spread.side ? spread.side : undefined);
+</script>
+
+<div class="designer">
+ <div class="designer-bar">
+  <div class="spread-nav">
+   <button class="icon-btn" onclick={() => go(-1)} disabled={store.spreadIndex <= (design.cover ? -1 : 0)} aria-label={t('上一跨頁', 'Previous spread')}>‹</button>
+   <span class="spread-label">{label} <small>· {store.spreadIndex + 1}/{design.spreads.length}</small></span>
+   <button class="icon-btn" onclick={() => go(1)} disabled={store.spreadIndex >= design.spreads.length - 1} aria-label={t('下一跨頁', 'Next spread')}>›</button>
+  </div>
+  <div class="bar-tools">
+   <button class="chip" onclick={addText} title={t('新增文字框 (T)', 'Add text box (T)')}>T {t('文字', 'Text')}</button>
+   <button class="chip" onclick={onpicker} title={t('版型挑選器', 'Layout picker')}>▦ {t('版型', 'Layouts')}</button>
+   <button class="chip" class:on={placingNote} onclick={() => placingNote = !placingNote} title={t('在跨頁上點一下放置修改備註', 'Click on the spread to place a revision note')}>✎ {t('備註', 'Note')}</button>
+   {#if cropping}<button class="chip on" onclick={stopCrop}>{t('完成裁切', 'Done cropping')}</button>{/if}
+   <span class="bar-sep"></span>
+   <label class="toggle"><input type="checkbox" bind:checked={store.showGuides}/> {t('參考線', 'Guides')}</label>
+   <label class="toggle"><input type="checkbox" bind:checked={store.showNames}/> {t('檔名', 'Names')}</label>
+   <label class="toggle"><input type="checkbox" bind:checked={store.showWarnings}/> {t('解析度', 'Resolution')}</label>
+  </div>
+ </div>
+ <div class="stage-host" bind:this={host}>
+  <div class="spread-stage" style:width="{cw}px" style:height="{ch}px">
+   <canvas bind:this={canvas} class="spread-canvas" style:width="{cw}px" style:height="{ch}px"
+    onpointerdown={pointerdown} onpointermove={pointermove} onpointerup={pointerup} onpointercancel={pointerup} ondblclick={dblclick} onwheel={wheel}></canvas>
+   <div class="overlay" aria-hidden="true">
+    {#if singleShade}
+     <div class="single-note">{singleShade === 'right' ? t('首頁（右頁起始）', 'First page (right start)') : t('末頁', 'Last page')}</div>
+    {/if}
+    {#if store.showGuides && !cropping}
+     <svg class="guides" width={cw} height={ch} viewBox="0 0 {g.w} {g.h}" preserveAspectRatio="none">
+      <path d="M0 0H{g.w}V{g.h}H0Z M{g.trim.x} {g.trim.y}V{g.trim.y + g.trim.h}H{g.trim.x + g.trim.w}V{g.trim.y}Z" fill="rgba(226,92,150,.14)" fill-rule="evenodd"/>
+      <rect x={g.trim.x} y={g.trim.y} width={g.trim.w} height={g.trim.h} fill="none" stroke="#e25c96" stroke-width={1.2 / k} vector-effect="non-scaling-stroke"/>
+      {#each g.safe as s (s.x)}<rect x={s.x} y={s.y} width={s.w} height={s.h} fill="none" stroke="#3fa66a" stroke-dasharray="5 4" stroke-width="1" vector-effect="non-scaling-stroke"/>{/each}
+      {#if g.gutter}<rect x={g.gutter.x} y={g.trim.y} width={g.gutter.w} height={g.trim.h} fill="rgba(63,166,106,.08)"/>{/if}
+      {#if g.fold !== undefined}<line x1={g.fold} x2={g.fold} y1="0" y2={g.h} stroke="rgba(0,0,0,.35)" stroke-dasharray="3 3" stroke-width="1" vector-effect="non-scaling-stroke"/>{/if}
+      {#if g.spine}<rect x={g.spine.x} y={g.trim.y} width={g.spine.w} height={g.trim.h} fill="rgba(51,117,206,.08)" stroke="#3375ce" stroke-dasharray="4 3" stroke-width="1" vector-effect="non-scaling-stroke"/>{/if}
+     </svg>
+    {/if}
+    {#each snaps.x as sx (sx)}<div class="snap-line v" style="left:{sx * k}px"></div>{/each}
+    {#each snaps.y as sy (sy)}<div class="snap-line h" style="top:{sy * k}px"></div>{/each}
+    {#if hoverGap}<div class="gap-hover" style={px(hoverGap)}></div>{/if}
+    {#each info as bi (bi.b.id)}
+     {#if store.selection && ((store.selection.t === 'block' && store.selection.id === bi.b.id) || (store.selection.t === 'leaf' && store.selection.block === bi.b.id))}
+      <div class="zone-outline" style={px(bi.b)}></div>
+     {/if}
+    {/each}
+    {#if selectedRect?.leaf}<div class="leaf-outline" style={px(selectedRect.leaf)}></div>{/if}
+    {#if selectedRect && !cropping}
+     {@const it = selectedRect.item}
+     {#if it.t !== 'block'}<div class="item-outline" style={px(it)}></div>{/if}
+     <div class="handles" style={px(it)}>
+      {#if it.t === 'block'}
+       <button class="grab-bar" title={t('拖曳移動，雙擊讓外框貼合照片', 'Drag to move; double-click to fit the frame to the photos')} onpointerdown={e => handleDown(e, it, 'move')} ondblclick={() => fitFrame(it)}>⠿</button>
+      {/if}
+      {#each ['tl', 'tr', 'bl', 'br'] as c (c)}<span role="presentation" class="handle {c}" class:text={it.t !== 'block'} onpointerdown={e => handleDown(e, it, c)}></span>{/each}
+     </div>
+    {/if}
+    {#each warnings as w, i (i)}
+     <span class="res-warning" class:severe={w.ratio < .4} style="left:{w.x * k - 22}px;top:{w.y * k + 4}px" title={`${w.name}: ${Math.round(w.ratio * 100)}% ${t('的建議解析度', 'of the recommended resolution')}`}>▲<small>{Math.round(w.ratio * 100)}%</small></span>
+    {/each}
+    {#each spread.notes as n, i (n.id)}
+     <button class="note-pin" class:done={n.done} style="left:{n.x * k}px;top:{n.y * k}px" onpointerenter={() => hoverNote = n.id} onpointerleave={() => hoverNote = null} onclick={() => oneditnote?.(n.id)}>{i + 1}</button>
+     {#if hoverNote === n.id && n.text}<div class="note-bubble" style="left:{n.x * k + 14}px;top:{n.y * k + 14}px">{n.text}</div>{/if}
+    {/each}
+    {#if feedback?.bar}<div class="insert-bar" style={px(feedback.bar)}></div>{/if}
+    {#if feedback?.swap}<div class="swap-target" style={px(feedback.swap)}><span>⇄</span></div>{/if}
+    {#if feedback?.ghost}<div class="new-zone" style={px(feedback.ghost)}></div>{/if}
+    {#if feedback?.whole}<div class="new-zone" style="inset:0"></div>{/if}
+   </div>
+   {#if textItem}
+    <textarea class="text-editor" style="{px(textItem)};font:{textItem.italic ? 'italic ' : ''}{textItem.bold ? 700 : 400} {textItem.size * 25.4 / 72 * k}px {textItem.font};color:{textItem.color};text-align:{textItem.align};line-height:{textItem.leading}"
+     bind:value={textItem.text} onblur={() => {editing = null; store.commit();}} onkeydown={e => {if (e.key === 'Escape') (e.currentTarget as HTMLTextAreaElement).blur();}}
+     {@attach el => {el.focus(); el.select();}}></textarea>
+   {/if}
+  </div>
+ </div>
+ {#if cropping}<p class="stage-hint">{t('拖曳調整構圖，滾輪縮放；點外面或按 Esc 完成。', 'Drag to reposition, scroll to zoom; click outside or press Esc when done.')}</p>
+ {:else if placingNote}<p class="stage-hint">{t('在跨頁上點一下放置備註。', 'Click on the spread to place a note.')}</p>{/if}
+</div>

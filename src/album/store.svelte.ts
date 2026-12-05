@@ -1,0 +1,243 @@
+// Application state: the open project, what is being edited, selection, undo history,
+// autosave and user-level data (lab specs, presets, pinned designs).
+import type {Block, Defaults, Design, Item, Leaf, Photo, Project, Show, Spec, Spread, SpreadKind, Wall} from './model.ts';
+import {baseDefaults, cloneFresh, project as newProject, spread as newSpread, uid} from './model.ts';
+import type {WizardOptions} from './autodesign.ts';
+import {leaves} from './layout.ts';
+import {ALBUM_PRESETS, copySpec, geometry} from './units.ts';
+import * as db from './db.ts';
+import {closeCache, openCache} from './cache.svelte.ts';
+import {forgetOriginals} from './images.ts';
+
+export type Selection =
+ | {t: 'block'; id: string}
+ | {t: 'leaf'; block: string; leaf: string}
+ | {t: 'text'; id: string}
+ | {t: 'decor'; id: string}
+ | {t: 'print'; id: string}
+ | {t: 'slide'; id: string};
+export interface Pinned { id: string; name: string; kind: SpreadKind; w: number; h: number; bleed: number; count: number; items: Item[] }
+export interface UserData {
+ specs: Spec[]; presets: {id: string; name: string; options: WizardOptions; spec?: string}[]; pinned: Pinned[];
+ defaults: Defaults; studio: string; logo?: string; showTemplates: {id: string; name: string; show: Partial<Show>}[];
+}
+const emptyUser = (): UserData => ({specs: [], presets: [], pinned: [], defaults: baseDefaults(), studio: '', showTemplates: []});
+
+export type View = 'planner' | 'designer';
+class Store {
+ project = $state<Project | null>(null);
+ /** Id of the design, wall or show being edited. */
+ currentId = $state('');
+ view = $state<View>('planner');
+ spreadIndex = $state(0);
+ /** Spreads selected in the planner. */
+ picked = $state<string[]>([]);
+ selection = $state<Selection | null>(null);
+ /** Photos selected in the image well and browser. */
+ photoSel = $state<string[]>([]);
+ showNames = $state(false);
+ showWarnings = $state(true);
+ showGuides = $state(true);
+ theater = $state(false);
+ /** A dialog is open, so editor shortcuts stay off. */
+ modal = $state(false);
+ browser = $state<{open: boolean; photo?: string}>({open: false});
+ user = $state<UserData>(emptyUser());
+ saving = $state(false);
+ savedAt = $state(0);
+ message = $state<{text: string; undo?: boolean} | null>(null);
+ canUndo = $state(false);
+ canRedo = $state(false);
+ private past: string[] = [];
+ private future: string[] = [];
+ private last = '';
+ private timer: ReturnType<typeof setTimeout> | undefined;
+
+ get design(): Design | undefined { return this.project?.designs.find(d => d.id === this.currentId); }
+ get wall(): Wall | undefined { return this.project?.walls.find(w => w.id === this.currentId); }
+ get show(): Show | undefined { return this.project?.shows.find(s => s.id === this.currentId); }
+ get spread(): Spread | undefined {
+  const d = this.design;
+  if (!d) return undefined;
+  if (this.spreadIndex === -1) return d.cover;
+  return d.spreads[Math.min(this.spreadIndex, d.spreads.length - 1)];
+ }
+ photo(id: string): Photo | undefined { return this.project?.photos.find(p => p.id === id); }
+ aspectOf = (id: string) => {const p = this.photo(id); return p ? p.width / p.height : 1.5;};
+ sizeOf = (id: string) => {const p = this.photo(id); return p ? {w: p.width, h: p.height} : {w: 3, h: 2};};
+
+ async loadUser() {
+  const saved = await db.getMeta<UserData>('user').catch(() => undefined);
+  this.user = {...emptyUser(), ...(saved ?? {})};
+ }
+ async saveUser() { await db.setMeta('user', $state.snapshot(this.user)); }
+
+ async open(id: string) {
+  const p = await db.loadProject(id);
+  if (!p) return;
+  await openCache(p.id);
+  this.project = p;
+  this.currentId = p.designs[0]?.id ?? p.walls[0]?.id ?? p.shows[0]?.id ?? '';
+  this.view = 'planner'; this.spreadIndex = 0; this.selection = null; this.picked = []; this.photoSel = [];
+  this.past = []; this.future = []; this.last = JSON.stringify(p); this.sync();
+ }
+ async create(name: string, storeOriginals: boolean): Promise<string> {
+  const p = newProject(name);
+  p.storeOriginals = storeOriginals;
+  await db.saveProject(p);
+  return p.id;
+ }
+ async close() {
+  await this.flush();
+  this.project = null; this.currentId = ''; this.selection = null; this.theater = false;
+  closeCache(); forgetOriginals();
+ }
+
+ private sync() { this.canUndo = this.past.length > 0; this.canRedo = this.future.length > 0; }
+ /** Records the current state as one undoable step and schedules a save. */
+ commit() {
+  if (!this.project) return;
+  this.project.updated = Date.now();
+  const now = JSON.stringify(this.project);
+  if (now === this.last) return;
+  this.past.push(this.last);
+  if (this.past.length > 120) this.past.shift();
+  this.future = []; this.last = now; this.sync();
+  this.schedule();
+ }
+ /** Applies a change and commits it. */
+ edit(fn: () => void) { fn(); this.commit(); }
+ undo() {
+  const prev = this.past.pop();
+  if (!prev || !this.project) return;
+  this.future.push(this.last); this.restore(prev);
+ }
+ redo() {
+  const next = this.future.pop();
+  if (!next || !this.project) return;
+  this.past.push(this.last); this.restore(next);
+ }
+ private restore(json: string) {
+  this.last = json;
+  this.project = JSON.parse(json);
+  this.validate(); this.sync(); this.schedule();
+ }
+ /** Drops a selection that no longer exists. */
+ validate() {
+  const p = this.project;
+  if (!p) return;
+  if (!p.designs.some(d => d.id === this.currentId) && !p.walls.some(w => w.id === this.currentId) && !p.shows.some(s => s.id === this.currentId)) this.currentId = p.designs[0]?.id ?? p.walls[0]?.id ?? p.shows[0]?.id ?? '';
+  const d = this.design;
+  if (d && this.spreadIndex >= d.spreads.length) this.spreadIndex = Math.max(0, d.spreads.length - 1);
+  if (d && this.spreadIndex === -1 && !d.cover) this.spreadIndex = 0;
+  const s = this.selection;
+  if (!s) return;
+  if (s.t === 'print') {if (!this.wall?.prints.some(x => x.id === s.id)) this.selection = null; return;}
+  if (s.t === 'slide') {if (!this.show?.slides.some(x => x.id === s.id)) this.selection = null; return;}
+  const items = this.spread?.items ?? [];
+  if (s.t === 'leaf') {
+   const b = items.find(i => i.id === s.block);
+   if (!b || b.t !== 'block' || !leaves(b.root).some(l => l.id === s.leaf)) this.selection = null;
+  } else if (!items.some(i => i.id === s.id)) this.selection = null;
+ }
+ private schedule() {
+  clearTimeout(this.timer);
+  this.timer = setTimeout(() => void this.flush(), 700);
+ }
+ async flush() {
+  clearTimeout(this.timer);
+  if (!this.project) return;
+  this.saving = true;
+  try {await db.saveProject($state.snapshot(this.project) as Project); this.savedAt = Date.now();}
+  catch {this.notify('儲存失敗：裝置空間可能不足 · Saving failed: storage may be full');}
+  finally {this.saving = false;}
+ }
+ notify(text: string, undo = false) {
+  this.message = {text, undo};
+  const current = this.message;
+  setTimeout(() => {if (this.message === current) this.message = null;}, undo ? 8000 : 4500);
+ }
+
+ // Selection helpers.
+ item(id: string): Item | undefined { return this.spread?.items.find(i => i.id === id); }
+ get selectedBlock(): Block | undefined {
+  const s = this.selection;
+  if (!s) return undefined;
+  const id = s.t === 'leaf' ? s.block : s.t === 'block' ? s.id : '';
+  const it = id ? this.item(id) : undefined;
+  return it?.t === 'block' ? it : undefined;
+ }
+ get selectedLeaf(): Leaf | undefined {
+  const s = this.selection;
+  if (s?.t !== 'leaf') return undefined;
+  const b = this.selectedBlock;
+  return b ? leaves(b.root).find(l => l.id === s.leaf) : undefined;
+ }
+ /** How many times each photo is placed in the current design. */
+ get usage(): Map<string, number> {
+  const out = new Map<string, number>();
+  const d = this.design;
+  const count = (s?: Spread) => {for (const it of s?.items ?? []) if (it.t === 'block') for (const l of leaves(it.root)) out.set(l.photo, (out.get(l.photo) ?? 0) + 1);};
+  if (d) {d.spreads.forEach(count); count(d.cover);}
+  const w = this.wall;
+  if (w) for (const p of w.prints) if (p.content) out.set(p.content.photo, (out.get(p.content.photo) ?? 0) + 1);
+  const sh = this.show;
+  if (sh) for (const s of sh.slides) if (s.t === 'photo') out.set(s.photo, (out.get(s.photo) ?? 0) + 1);
+  return out;
+ }
+
+ // Designs.
+ addDesign(kind: 'album' | 'card', name: string, spec: Spec, spreads: Spread[]): Design {
+  const d: Design = {id: uid(), kind, name, spec: copySpec(spec), spreads, created: Date.now()};
+  this.project!.designs.push(d);
+  this.currentId = d.id; this.view = 'planner'; this.spreadIndex = 0; this.selection = null;
+  return d;
+ }
+ duplicateDesign(id: string, name?: string, revision = false): Design | undefined {
+  const p = this.project, src = p?.designs.find(d => d.id === id);
+  if (!p || !src) return undefined;
+  const copy = cloneFresh($state.snapshot(src) as Design);
+  copy.created = Date.now();
+  if (revision) {
+   const n = Math.max(0, ...p.designs.map(d => d.name === src.name || d.name.startsWith(baseName(src.name) + ' — Revision') ? d.revision ?? 0 : 0)) + 1;
+   copy.revision = n; copy.name = `${baseName(src.name)} — Revision ${n}`;
+  } else copy.name = name ?? `${src.name} - Copy`;
+  p.designs.splice(p.designs.indexOf(src) + 1, 0, copy);
+  this.currentId = copy.id; this.selection = null;
+  return copy;
+ }
+ removeSubproject(id: string) {
+  const p = this.project!;
+  p.designs = p.designs.filter(d => d.id !== id);
+  p.walls = p.walls.filter(w => w.id !== id);
+  p.shows = p.shows.filter(s => s.id !== id);
+  for (const sh of p.shows) sh.slides = sh.slides.filter(s => !(s.t === 'spread' && s.design === id) && !(s.t === 'wall' && s.wall === id));
+  this.validate();
+ }
+ addSpread(at: number, kind: SpreadKind = 'spread') {
+  const d = this.design!;
+  const s = newSpread(kind);
+  if (d.kind === 'album' && d.spreads.length) s.bg = {...d.spreads[Math.max(0, Math.min(at - 1, d.spreads.length - 1))].bg};
+  d.spreads.splice(at, 0, s);
+  return s;
+ }
+ /** Number of pages, for the label in the top bar. */
+ pages(d: Design) { return d.spreads.reduce((n, s) => n + (s.kind === 'single' ? 1 : 2), 0); }
+ spreadSize(d: Design, s: Spread) { return geometry(d.spec, s.kind); }
+
+ /** Saves the current spread as a reusable pinned design. */
+ pin(name: string) {
+  const d = this.design, s = this.spread;
+  if (!d || !s) return;
+  const g = geometry(d.spec, s.kind);
+  const items = cloneFresh($state.snapshot(s.items) as Item[]);
+  let count = 0;
+  for (const it of items) if (it.t === 'block') for (const l of leaves(it.root)) {l.photo = ''; count++;}
+  this.user.pinned.push({id: uid(), name, kind: s.kind, w: g.w, h: g.h, bleed: g.bleed, count, items});
+  void this.saveUser();
+ }
+ allSpecs(): Spec[] { return [...this.user.specs, ...ALBUM_PRESETS]; }
+}
+const baseName = (n: string) => n.replace(/\s+—\s+Revision\s+\d+$/, '');
+
+export const store = new Store();

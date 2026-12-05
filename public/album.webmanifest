@@ -1,0 +1,16 @@
+{
+  "id": "./album.html",
+  "name": "Lumitake Album",
+  "short_name": "Album",
+  "description": "相簿排版、掛畫、卡片與幻燈片 · Album design, wall art, cards and slideshows",
+  "start_url": "./album.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f6f4",
+  "theme_color": "#f6f6f4",
+  "icons": [
+    {"src": "icons/album-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icons/album-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icons/album-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

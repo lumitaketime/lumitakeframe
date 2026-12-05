@@ -29,6 +29,11 @@ at the links above. No codec source changes are made by this application.
 The decoder remains a separate JavaScript chunk; replace the heic-to dependency
 and rebuild the application to use a modified compatible decoder.
 
+mp4-muxer 5.2.2 — MIT
+https://github.com/Vanilagy/mp4-muxer/tree/v5.2.2
+License: licenses/mp4-muxer.txt
+Used by the Lumitake Album slideshow to write MP4 files in the browser.
+
 Inspiration acknowledgement:
 ssssota/exif.photos inspired the idea of a community photo-frame tool.
 No upstream exif.photos application source, images, or repository history is
