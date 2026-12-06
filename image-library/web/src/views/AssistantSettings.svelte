@@ -55,7 +55,8 @@
   const recommended = $derived((models?.recommended || []).filter((m) => m.kind === "vision"));
   const chosen = $derived(settings?.assistant_model || ""); // 空白＝自動
   const current = $derived(chosen || pick);
-  const badge = (m) => (m.name === pick ? t("set.ai.badge.best") : m.fit === "too_big" ? t("set.ai.badge.slow") : m.fit === "tight" ? t("set.ai.badge.tight") : "");
+  const badge = (m) => [m.name === pick ? t("set.ai.badge.best") : m.fit === "too_big" ? t("set.ai.badge.slow") : m.fit === "tight" ? t("set.ai.badge.tight") : "",
+    m.verified === false ? t("set.ai.badge.untested") : ""].filter(Boolean).join(" · ");
   const options = $derived.by(() => {
     const out = [{ value: "", label: `${t("set.ai.auto", { model: pick })} · ${t("set.ai.badge.best")}` }];
     const seen = new Set();
@@ -199,7 +200,7 @@
 
   {#if provider === "ollama"}
     <OllamaSetup header="Ollama" onready={() => loadModels().then((d) => (models = d)).catch(() => {})} />
-    <List header={t("set.ai.model")} footer={info?.note || ""}>
+    <List header={t("set.ai.model")} footer={(i18n.locale.startsWith("en") && info?.note_en) || info?.note || ""}>
       <ListRow title={t("set.ai.model")} subtitle={fitText}>
         {#snippet trailing()}<PopUpButton value={chosen} onchange={(v) => set("assistant_model", v)} {options} menuWidth={380} />{/snippet}
       </ListRow>

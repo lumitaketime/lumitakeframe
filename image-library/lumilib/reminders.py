@@ -5,6 +5,7 @@
 - 打算淘汰的硬碟：還有多少只在它上面
 - 硬碟接著、還有可能的副本沒確認
 - 很久沒掃描的硬碟
+- 有新的 AI 模型可以試（每週檢查時發現的）
 全部只讀目錄（淘汰檢查只用算好的結果）。
 """
 from __future__ import annotations
@@ -95,5 +96,14 @@ def compute(conn, limit: int = 8) -> list[dict]:
         if r["last_scan"] and r["last_scan"] < old:
             out.append({"key": f"stale:{r['id']}", "kind": "stale", "level": "info", "icon": "clock",
                         "text": f"「{names[r['id']]}」超過半年沒掃描了，接上後可以重新掃描", "href": "/drives"})
+    # 新的 AI 模型（每週檢查時發現的；本人打開設定看過就不再提醒同一批）
+    try:
+        from .modelfeed import reminder
+
+        note = reminder(conn)
+        if note:
+            out.append(note)
+    except Exception:  # noqa: BLE001
+        pass
     hidden = _snoozed(conn)
     return [x for x in out if x["key"] not in hidden][:limit]

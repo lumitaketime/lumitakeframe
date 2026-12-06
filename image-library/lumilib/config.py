@@ -96,6 +96,8 @@ DEFAULTS = {
     "auto_continue": 1,  # 目錄裡的硬碟接上時，接著做上次沒做完的工作（掃描、讀文字、確認副本…）
     # 目錄備份：每週自動做一份（要先選存放位置），只保留最近幾份自動備份；本人按的「立即備份」不會被拿掉
     "backup_auto": 1,
+    # 每週檢查新的 AI 模型：只下載公開的模型清單（GitHub 上的推薦清單、Ollama 網站上新推出的模型），不送出任何檔案資料
+    "model_check": 1,
     "backup_dir": "",
     "backup_keep": 4,
     "backup_last": "",
@@ -193,6 +195,7 @@ class Config:
     scan_parallel: int = DEFAULTS["scan_parallel"]
     auto_continue: int = DEFAULTS["auto_continue"]
     backup_auto: int = DEFAULTS["backup_auto"]
+    model_check: int = DEFAULTS["model_check"]
     backup_dir: str = DEFAULTS["backup_dir"]
     backup_keep: int = DEFAULTS["backup_keep"]
     backup_last: str = DEFAULTS["backup_last"]

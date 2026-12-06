@@ -1,89 +1,105 @@
 """推薦模型清單，依這台電腦的記憶體標示「適合」程度。
 
+清單放在 lumilib/data/models.json（隨 App 附一份）；同一個檔案也放在 GitHub 上，
+App 每週下載一次（modelfeed.py，設定裡可以關），新模型實測過、寫好說明後，不用更新 App 就會出現。
 size_gb：Ollama 下載大小的約略值（實際以下載時顯示為準）。
 min_ram：建議的電腦記憶體（GB）；低於這個值也能跑，但會很慢或擠掉其他程式。
-quality／speed：1–5，用來排序與挑選推薦。
+quality／speed：1–6，用來排序與挑選推薦。
+verified：Re'memor 實測過；還沒實測的（false）只列出來讓本人試，不會被自動選用。
 任何 Ollama 上支援圖片輸入的模型都可以在設定中直接輸入名稱使用。
 """
 
 from __future__ import annotations
 
+import json
 import os
 import platform
+import re
 import subprocess
 import sys
+import threading
+from pathlib import Path
 
-RECOMMENDED = [
-    # ---- 視覺模型（描述照片、產生關鍵字、辨識圖中文字）----
-    {
-        "name": "gemma4:e2b", "kind": "vision", "family": "Gemma 4", "size_gb": 4.6, "min_ram": 8,
-        "quality": 3, "speed": 5, "speed_text": "很快",
-        "note": "Gemma 4 輕量版，實測中文描述與圖中文字都正確，速度約 e4b 的兩倍。適合 8GB 的 Mac 或照片很多時先掃一輪。",
-    },
-    {
-        "name": "gemma4:e4b", "kind": "vision", "family": "Gemma 4", "size_gb": 6.6, "min_ram": 16,
-        "quality": 5, "speed": 4, "speed_text": "快",
-        "note": "實測描述最自然、關鍵字中英對照、圖中文字辨識正確。16GB 的 Mac 首選。",
-    },
-    {
-        "name": "gemma4:26b", "kind": "vision", "family": "Gemma 4", "size_gb": 18, "min_ram": 32,
-        "quality": 6, "speed": 3, "speed_text": "中",
-        "note": "混合專家（MoE）架構，品質高、速度不錯，需要 32GB 以上記憶體。",
-    },
-    {
-        "name": "gemma4:31b", "kind": "vision", "family": "Gemma 4", "size_gb": 20, "min_ram": 48,
-        "quality": 6, "speed": 2, "speed_text": "慢",
-        "note": "Gemma 4 最大版，最細緻，適合 48GB 以上的 Mac Studio／MacBook Pro。",
-    },
-    {
-        "name": "qwen3.8:27b", "kind": "vision", "family": "Qwen 3.8", "size_gb": 18, "min_ram": 36,
-        "quality": 6, "speed": 2, "speed_text": "慢",
-        "note": "2026 年 8 月推出。中文、圖中文字與看懂畫面都比 Gemma 4 強，也會用工具，最適合當助理。"
-                "但每個字都用到整個模型，分析照片比 gemma4:26b 慢好幾倍；照片很多時建議先用 gemma4:26b，"
-                "或在「設定 → 照片」用「實測比較」試試看。需要較新版的 Ollama。",
-    },
-    {
-        "name": "qwen3-vl:4b-instruct", "kind": "vision", "family": "Qwen3-VL", "size_gb": 3.3, "min_ram": 8,
-        "quality": 3, "speed": 2, "speed_text": "慢",
-        "note": "不思考的版本（qwen3-vl:4b 預設會先思考，實測無法輸出結果）。可以用，但比 Gemma 4 慢不少。",
-    },
-    {
-        "name": "qwen3-vl:8b-instruct", "kind": "vision", "family": "Qwen3-VL", "size_gb": 6.1, "min_ram": 16,
-        "quality": 4, "speed": 2, "speed_text": "慢",
-        "note": "不思考的版本。中文與文字辨識強，但速度比 Gemma 4 慢，建議先用 Gemma 4。",
-    },
-    {
-        "name": "qwen3-vl:30b", "kind": "vision", "family": "Qwen3-VL", "size_gb": 19, "min_ram": 32,
-        "quality": 5, "speed": 3, "speed_text": "中",
-        "note": "MoE 架構的大模型，品質高，需要 32GB 以上記憶體。",
-    },
-    {
-        "name": "qwen2.5vl:7b", "kind": "vision", "family": "Qwen2.5-VL", "size_gb": 6.0, "min_ram": 16,
-        "quality": 3, "speed": 3, "speed_text": "中",
-        "note": "上一代的穩定版本，舊版 Ollama 也能用。",
-    },
-    {
-        "name": "gemma3:12b", "kind": "vision", "family": "Gemma 3", "size_gb": 8.1, "min_ram": 24,
-        "quality": 4, "speed": 2, "speed_text": "慢",
-        "note": "上一代 Gemma，描述細膩但較慢。",
-    },
-    {
-        "name": "minicpm-v:8b", "kind": "vision", "family": "MiniCPM-V", "size_gb": 5.5, "min_ram": 16,
-        "quality": 3, "speed": 3, "speed_text": "中",
-        "note": "另一個中英文都不錯的選擇。",
-    },
-    # ---- 語意搜尋向量模型 ----
-    {
-        "name": "bge-m3", "kind": "embed", "family": "BGE", "size_gb": 1.2, "min_ram": 8,
-        "quality": 4, "speed": 5, "speed_text": "很快",
-        "note": "語意搜尋用的多語言向量模型，中英文互查效果好。",
-    },
-    {
-        "name": "qwen3-embedding:0.6b", "kind": "embed", "family": "Qwen3", "size_gb": 0.6, "min_ram": 8,
-        "quality": 3, "speed": 5, "speed_text": "很快",
-        "note": "較小的多語言向量模型。",
-    },
-]
+BUNDLED = Path(__file__).parent / "data" / "models.json"
+KINDS = ("vision", "embed")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,60}(:[a-z0-9][a-z0-9._-]{0,60})?$")
+
+
+def validate(feed) -> dict:
+    """檢查推薦清單的格式（網路上下載的也一樣檢查）；不對就丟出 ValueError，繼續用原本的清單。"""
+    if not isinstance(feed, dict) or feed.get("format") != 1:
+        raise ValueError("推薦清單格式不對")
+    updated = str(feed.get("updated") or "")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", updated):
+        raise ValueError("推薦清單沒有更新日期")
+    raw = feed.get("models")
+    if not isinstance(raw, list) or not 1 <= len(raw) <= 200:
+        raise ValueError("推薦清單是空的")
+
+    def text(v, limit=800) -> str:
+        return str(v or "")[:limit]
+
+    def num(v, lo, hi) -> float:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise ValueError("推薦清單的數字不合理")
+        return v
+
+    models, seen = [], set()
+    for m in raw:
+        if not isinstance(m, dict):
+            raise ValueError("推薦清單格式不對")
+        name = str(m.get("name") or "")
+        if not NAME_RE.match(name) or name in seen or m.get("kind") not in KINDS:
+            raise ValueError(f"推薦清單裡的模型名稱不對：{name[:80]}")
+        seen.add(name)
+        models.append({
+            "name": name, "kind": m["kind"], "family": text(m.get("family"), 60), "size_gb": num(m.get("size_gb"), 0.05, 2000),
+            "min_ram": int(num(m.get("min_ram"), 1, 4096)), "quality": int(num(m.get("quality"), 1, 10)),
+            "speed": int(num(m.get("speed"), 1, 10)), "speed_text": text(m.get("speed_text"), 20),
+            "note": text(m.get("note")), "note_en": text(m.get("note_en")), "verified": m.get("verified", True) is not False,
+            "added": text(m.get("added"), 10),
+        })
+    if not any(m["kind"] == "vision" and m["verified"] for m in models) or not any(m["kind"] == "embed" for m in models):
+        raise ValueError("推薦清單少了視覺或向量模型")
+    ladder = [str(n) for n in (feed.get("assistant_ladder") or []) if str(n) in seen][:10]
+    return {"format": 1, "updated": updated, "models": models, "assistant_ladder": ladder}
+
+
+def _read(path: Path) -> dict:
+    return validate(json.loads(path.read_text(encoding="utf-8")))
+
+
+_bundled = _read(BUNDLED)
+_active = {**_bundled, "source": "bundled"}
+_lock = threading.Lock()
+
+# 隨 App 附的清單（測試與舊程式用；畫面與推薦一律用 catalog()）
+RECOMMENDED = _bundled["models"]
+ASSISTANT_LADDER = tuple(_bundled["assistant_ladder"])
+
+
+def catalog() -> dict:
+    """目前用的推薦清單：{"updated", "source": "bundled"|"online", "models", "assistant_ladder"}"""
+    return _active
+
+
+def use_feed(feed: dict, source: str = "online") -> bool:
+    """換成網路上比較新的清單（沒有比 App 附的新就不換，App 更新後以 App 附的為準）。回傳有沒有換。"""
+    global _active
+    clean = validate(feed)
+    with _lock:
+        if clean["updated"] <= _bundled["updated"]:
+            if _active["source"] != "bundled":
+                _active = {**_bundled, "source": "bundled"}
+            return False
+        _active = {**clean, "source": source}
+    return True
+
+
+def reset_feed() -> None:
+    global _active
+    with _lock:
+        _active = {**_bundled, "source": "bundled"}
 
 
 def same_model(a: str, b: str) -> bool:
@@ -144,11 +160,13 @@ def fit(model: dict, ram_gb: int) -> str:
 
 
 def recommend(ram_gb: int) -> dict:
-    """依記憶體挑「品質優先」與「速度優先」的視覺模型、以及向量模型。"""
+    """依記憶體挑「品質優先」與「速度優先」的視覺模型、以及向量模型（只從實測過的挑）。"""
+    models = [m for m in catalog()["models"] if m["verified"]]
+
     def pick(kind: str, key) -> str | None:
-        cands = [m for m in RECOMMENDED if m["kind"] == kind and fit(m, ram_gb) == "good"]
+        cands = [m for m in models if m["kind"] == kind and fit(m, ram_gb) == "good"]
         if not cands:
-            cands = [min((m for m in RECOMMENDED if m["kind"] == kind), key=lambda m: m["size_gb"])]
+            cands = [min((m for m in models if m["kind"] == kind), key=lambda m: m["size_gb"])]
         return max(cands, key=key)["name"]
 
     return {
@@ -158,10 +176,11 @@ def recommend(ram_gb: int) -> dict:
     }
 
 
-def annotated(ram_gb: int, installed_names: list[str]) -> list[dict]:
+def annotated(ram_gb: int, installed_names: list[str], live_sizes: dict | None = None) -> list[dict]:
+    """推薦清單加上這台電腦的適合程度、有沒有下載。live_sizes＝每週檢查時從 Ollama 查到的實際下載大小（還沒實測的模型）。"""
     picks = recommend(ram_gb)
     out = []
-    for m in RECOMMENDED:
+    for m in catalog()["models"]:
         badge = ""
         if m["name"] == picks["best"]:
             badge = "最適合這台電腦"
@@ -169,28 +188,31 @@ def annotated(ram_gb: int, installed_names: list[str]) -> list[dict]:
             badge = "速度優先"
         elif m["name"] == picks["embed"]:
             badge = "推薦"
+        elif not m["verified"]:
+            badge = "新推出・尚未實測"
+        size = (live_sizes or {}).get(m["name"]) or m["size_gb"]
+        row = {**m, "size_gb": size}
         out.append({
-            **m, "fit": fit(m, ram_gb), "badge": badge,
+            **row, "fit": fit(row, ram_gb), "badge": badge,
             "installed": any(same_model(m["name"], n) for n in installed_names),
         })
     return out
 
 
 # ---- 檔案管理助理用的模型（依這台電腦的記憶體挑） ----
-# 由大到小：記憶體夠就用比較聰明的。助理一次只回答一個問題，品質比速度重要，
-# 36 GB 以上用中文最好的 Qwen 3.8 27B；再小一點用 Gemma 4（實測過、速度快）。
-ASSISTANT_LADDER = ("qwen3.8:27b", "gemma4:26b", "gemma4:e4b", "gemma4:e2b")
-
-
+# 由大到小（清單裡的 assistant_ladder）：記憶體夠就用比較聰明的。助理一次只回答一個問題，品質比速度重要，
+# 36 GB 以上用中文最好的 Qwen 3.8 27B；再小一點用 Gemma 4（實測過、速度快）。還沒實測的模型不會被自動選用。
 def recommend_assistant(ram_gb: int) -> str:
     """這台電腦最適合的助理模型：8 GB → E2B，16 GB → E4B，32 GB → Gemma 4 26B，36 GB 以上 → Qwen 3.8 27B。不知道記憶體時用 E4B。"""
     if not ram_gb:
         return "gemma4:e4b"
-    by_name = {m["name"]: m for m in RECOMMENDED}
-    for name in ASSISTANT_LADDER:
+    cat = catalog()
+    by_name = {m["name"]: m for m in cat["models"] if m["verified"]}
+    ladder = [n for n in cat["assistant_ladder"] if n in by_name] or [n for n in ASSISTANT_LADDER if n in by_name]
+    for name in ladder:
         if fit(by_name[name], ram_gb) == "good":
             return name
-    return ASSISTANT_LADDER[-1]
+    return ladder[-1] if ladder else "gemma4:e2b"
 
 
 def assistant_model(cfg) -> str:

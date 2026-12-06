@@ -66,13 +66,14 @@ LOCAL_ONLY_API = {"/api/pick-folder", "/api/restart", "/api/shutdown", "/api/cat
                   "/api/assistant/actions/run", "/api/assistant/actions/undo", "/api/catalog/backup", "/api/catalog/backup/dir", "/api/catalog/restore",
                   "/api/catalog/reset", "/api/catalog/old/trash", "/api/health/decide", "/api/health/check", "/api/spotlight/report", "/api/spotlight/ack", "/api/spotlight/rebuild",
                   "/api/sync/password", "/api/sync/folder", "/api/sync/pick-folder", "/api/sync/enable", "/api/sync/now", "/api/sync/export",
-                  "/api/sync/open", "/api/sync/import", "/api/sync/cancel", "/api/sync/resolve", "/api/share/links", "/api/share/revoke"}
+                  "/api/sync/open", "/api/sync/import", "/api/sync/cancel", "/api/sync/resolve", "/api/share/links", "/api/share/revoke",
+                  "/api/models/check"}
 SETTING_KEYS = {
     "vision_model", "embed_model", "language", "analyze_max_side", "scan_on_start", "ollama_url",
     "face_enabled", "face_model", "face_similarity", "face_min_faces",
     "query_rewrite", "clip_enabled", "clip_model",
     "keep_awake", "stack_enabled", "burst_seconds",
-    "auto_analyze", "dup_threshold", "screen_png_rule", "large_files_limit", "album_sort", "folder_sort", "open_action", "ocr_scope", "ocr_languages", "start_page", "auto_extract", "assistant_model", "assistant_provider", "assistant_api_url", "assistant_api_model", "assistant_api_key", "assistant_claude_model", "assistant_claude_key", "assistant_gemini_model", "assistant_gemini_key", "assistant_openai_model", "assistant_openai_key", "assistant_permission", "assistant_cloud_content", "assistant_think", "auto_understand", "doc_semantic", "doc_embed_model", "spotlight", "spotlight_internal", "scan_parallel", "auto_continue", "lang_packs", "backup_auto", "backup_keep",
+    "auto_analyze", "dup_threshold", "screen_png_rule", "large_files_limit", "album_sort", "folder_sort", "open_action", "ocr_scope", "ocr_languages", "start_page", "auto_extract", "assistant_model", "assistant_provider", "assistant_api_url", "assistant_api_model", "assistant_api_key", "assistant_claude_model", "assistant_claude_key", "assistant_gemini_model", "assistant_gemini_key", "assistant_openai_model", "assistant_openai_key", "assistant_permission", "assistant_cloud_content", "assistant_think", "auto_understand", "doc_semantic", "doc_embed_model", "spotlight", "spotlight_internal", "scan_parallel", "auto_continue", "lang_packs", "backup_auto", "backup_keep", "model_check",
     "classify_rules_auto", "classify_ai_auto", "classify_read_text", "classify_cloud", "analysis_detail", "analyze_schedule", "night_start", "night_end", "schedule_days", "schedule_start", "schedule_end", "schedule_ac", "schedule_idle", "schedule_battery", "viewer_rating_bar", "nav_hidden", "pinned_tools", "grid_style", "onboarded",
     "text_model", "analysis_prompt", "clip_custom_repo", "face_custom_url", "face_custom_det", "face_custom_rec",
 }
@@ -170,9 +171,13 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
         refresh_stats()
         if start_jobs_on_boot and cfg.scan_on_start and has_roots:
             state["jobs"].submit("scan")
+        from .modelfeed import install as install_model_feed
+
+        install_model_feed(cfg.home)  # 上次下載的 AI 模型推薦清單（比 App 附的新才用）
         if start_jobs_on_boot:
             start_backup_timer()
             start_sync_timer()
+            start_model_timer()
             from .autopilot import DriveWatcher
 
             state["watcher"] = DriveWatcher(cfg, state["jobs"]).start()  # 硬碟接上時接著做沒做完的工作
@@ -3188,17 +3193,49 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
         names = [m["name"] for m in installed]
         machine = machine_info()
         ai_cache["at"] = 0.0  # 模型清單變了，下次重新檢查
+        from . import modelfeed
+
+        c = conn()
+        try:
+            feed_state = modelfeed.load_state(c)
+        finally:
+            c.close()
         return {
             "ollama_ok": error is None,
             "error": error,
             "installed": installed,
             "machine": machine,
             "picks": recommend(machine["ram_gb"]),
-            "recommended": annotated(machine["ram_gb"], names),
+            "recommended": annotated(machine["ram_gb"], names, feed_state.get("live_sizes")),
+            "feed": modelfeed.public(feed_state, machine["ram_gb"], names, bool(cfg.model_check)),
             "assistant_pick": recommend_assistant(machine["ram_gb"]),
             "active": {"vision": cfg.vision_model, "embed": cfg.embed_model, "text": cfg.text_model},
             "ollama_url": cfg.ollama_url,
         }
+
+    @app.post("/api/models/check")
+    def models_check():
+        """立即檢查新的 AI 模型（只下載公開的模型清單）。連不上時回傳原因，原本的清單照常可用。"""
+        from . import modelfeed
+
+        c = conn()
+        try:
+            st = modelfeed.check(c, cfg.home)
+        finally:
+            c.close()
+        return {"ok": st.get("ok"), "errors": st.get("errors") or []}
+
+    @app.post("/api/models/seen")
+    def models_seen():
+        """本人看過新模型清單了：不再提醒同一批"""
+        from . import modelfeed
+
+        c = conn()
+        try:
+            modelfeed.mark_seen(c)
+        finally:
+            c.close()
+        return {"ok": True}
 
     @app.post("/api/models/delete")
     def delete_model(body: dict = Body(...)):
@@ -3702,6 +3739,31 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
                 time.sleep(1800)
 
         threading.Thread(target=loop, daemon=True, name="rememor-backup").start()
+
+    def start_model_timer():
+        """每週檢查新的 AI 模型（設定裡可以關）：開 App 兩分鐘後看一次該不該檢查，之後每六小時看一次。"""
+        from . import modelfeed
+
+        def loop():
+            import time
+
+            time.sleep(120)
+            while True:
+                try:
+                    if cfg.model_check:
+                        c = conn()
+                        try:
+                            if modelfeed.due(modelfeed.load_state(c)):
+                                modelfeed.check(c, cfg.home)
+                        finally:
+                            c.close()
+                except Exception:  # noqa: BLE001  檢查失敗不影響其他功能，下次再試
+                    import traceback
+
+                    traceback.print_exc()
+                time.sleep(6 * 3600)
+
+        threading.Thread(target=loop, daemon=True, name="rememor-models").start()
 
     # ---- 與其他 Mac 同步（加密的同步檔：雲端資料夾自動同步、匯出／匯入一個檔案） ----
     sync_timer = {"sig": None, "checked": 0.0, "tried": None, "tried_at": 0.0}

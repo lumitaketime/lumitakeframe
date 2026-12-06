@@ -16,6 +16,7 @@
   import QuickLookTimes from "../views/QuickLookTimes.svelte";
   import OllamaSetup from "../views/OllamaSetup.svelte";
   import ModelCompare from "../views/ModelCompare.svelte";
+  import ModelUpdates from "../views/ModelUpdates.svelte";
   import { api } from "../lib/api.js";
   import SemanticSettings from "../views/SemanticSettings.svelte";
   import { loadSettings, saveSetting, loadStorage, resetText } from "../data/settings.js";
@@ -389,6 +390,7 @@
         segments={["ai", "recog", "search", "organize", "library"].map((v) => ({ value: v, label: t(`set.photos.${v}`) }))} />
       {#if photoTab === "ai"}
         <OllamaSetup showRunning={false} />
+        <ModelUpdates />
         <ModelCompare />
       {/if}
       <div class="legacy"><PhotoSettings embedded section={photoTab} /></div>

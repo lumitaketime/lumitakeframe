@@ -11,6 +11,8 @@
   import { thumbUrl } from "../lib/api.js";
   import { t, formatNumber } from "../i18n/index.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
+  import { compareTarget } from "../lib/modelpick.svelte.js";
+  import { untrack } from "svelte";
 
   const SUGGEST = "qwen3.8:27b";
   let models = $state(null);
@@ -56,6 +58,29 @@
     wasBusy = busy;
   });
 
+  // 「新的 AI 模型」按了「實測比較」：把那個模型放到第二欄、第一欄是現在用的，捲到這裡
+  let anchor = $state();
+  async function focusModel(name) {
+    let hit = vision.find((x) => norm(x) === norm(name));
+    if (!hit) {
+      await load(); // 剛下載好，清單還沒更新
+      hit = vision.find((x) => norm(x) === norm(name));
+    }
+    if (hit) {
+      b = hit;
+      if (!a || a === hit) a = vision.find((x) => x !== hit && norm(x) === norm(models.active?.vision)) || vision.find((x) => x !== hit) || "";
+    }
+    anchor?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  $effect(() => {
+    const name = compareTarget.name;
+    if (!name) return;
+    untrack(() => {
+      compareTarget.name = "";
+      focusModel(name);
+    });
+  });
+
   async function start() {
     starting = true;
     try {
@@ -94,6 +119,7 @@
   const items = $derived(result ? (showAll ? result.items : result.items.slice(0, 4)) : []);
 </script>
 
+<div class="anchor" bind:this={anchor}></div>
 {#if models?.ollama_ok}
   <List header={t("cmp.title")} footer={t("cmp.footer")}>
     {#if vision.length < 2}
@@ -186,6 +212,7 @@
 {/if}
 
 <style>
+  .anchor { scroll-margin-top: var(--space-6); }
   .backdrop { position: fixed; inset: 0; z-index: 320; display: flex; align-items: center; justify-content: center; background: var(--media-scrim-light); }
   .pad { padding: var(--space-2) var(--space-4) var(--space-3); }
   .acts { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
