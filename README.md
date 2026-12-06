@@ -104,7 +104,13 @@ PNG/JPG 輸出是重新繪製的圖像，不承諾保留來源 HDR、色彩描�
 - 接上第二螢幕時，客戶視窗會自動在那個螢幕全螢幕開啟。
 - 匯出的 ZIP 存到「下載項目」。
 
-**安裝**：打開 `.dmg`，把 Lumitake Album 拖到「應用程式」。這個 App 沒有 Apple 開發者簽章，只有 ad-hoc 簽章，所以第一次開啟時 macOS 會擋下：
+**一行指令安裝**：在 Mac 的「終端機」貼上下面這行，會在這台 Mac 上建置並安裝到「應用程式」，約 3–6 分鐘。在本機建置的 App 不需要「強制打開」，安裝檔也會複製一份到「下載項目」。需要網路，不需要先裝其他工具。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lumitaketime/lumitakeframe/ccr-fdaf7a33-ic5olg/desktop/install-mac.sh | bash
+```
+
+**用 .dmg 安裝**：打開 `.dmg`，把 Lumitake Album 拖到「應用程式」。這個 App 沒有 Apple 開發者簽章，只有 ad-hoc 簽章，所以第一次開啟時 macOS 會擋下：
 
 1. 按「完成」。
 2. 到「系統設定 › 隱私權與安全性」，在「安全性」下按「強制打開」，再輸入密碼確認。

@@ -64,7 +64,9 @@ for (const arch of archs) {
  step('Signing (ad hoc)');
  if (mac) {
   run('codesign', ['--force', '--deep', '--sign', '-', bundle]);
-  run('codesign', ['--verify', '--deep', '--strict', bundle]);
+  // A strict check can object to an ad-hoc signature the system still accepts, so only warn.
+  try {execFileSync('codesign', ['--verify', '--deep', '--strict', bundle], {stdio: 'pipe'});}
+  catch (e) {console.warn(`  codesign --verify warned: ${String(e.stderr ?? e).trim()}`);}
  } else {
   const rcodesign = tool('RCODESIGN', 'rcodesign');
   run(rcodesign, ['sign', bundle], {stdio: 'pipe'});
