@@ -63,6 +63,8 @@ for (const arch of archs) {
  // needs "Open Anyway" (see the README in the .dmg).
  step('Signing (ad hoc)');
  if (mac) {
+  // Extended attributes (Finder info and the like) make codesign refuse a bundle.
+  try {execFileSync('xattr', ['-cr', bundle]);} catch {/* nothing to clear */}
   run('codesign', ['--force', '--deep', '--sign', '-', bundle]);
   // A strict check can object to an ad-hoc signature the system still accepts, so only warn.
   try {execFileSync('codesign', ['--verify', '--deep', '--strict', bundle], {stdio: 'pipe'});}
