@@ -35,6 +35,12 @@ function targetAt(x: number, y: number): DropTarget | undefined {
  */
 export function armDrag(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string} = {}, opts: {touchAxis?: 'vertical' | 'any'} = {}) {
  if (e.button !== 0) return;
+ track(e, make, look, opts, false);
+}
+/** Starts a drag at once from a pointer that is already moving, such as photos dragged off the pool board. */
+export function startDrag(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string} = {}) { track(e, make, look, {}, true); }
+
+function track(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string}, opts: {touchAxis?: 'vertical' | 'any'}, now: boolean) {
  const sx = e.clientX, sy = e.clientY, touch = e.pointerType === 'touch', id = e.pointerId;
  let started = false;
  const longPress = touch ? setTimeout(() => start(sx, sy), 380) : undefined;
@@ -84,6 +90,7 @@ export function armDrag(e: PointerEvent, make: () => DragPayload, look: {thumb?:
  }
  // Once a touch drag has started, keep the page from scrolling under the finger.
  function block(ev: TouchEvent) { if (started) ev.preventDefault(); }
+ if (now) start(sx, sy);
  window.addEventListener('pointermove', move, {passive: false});
  window.addEventListener('pointerup', up);
  window.addEventListener('pointercancel', cancel);

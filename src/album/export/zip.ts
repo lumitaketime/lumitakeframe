@@ -12,6 +12,13 @@ export function crc32(data: Uint8Array, crc = 0): number {
  return ~c >>> 0;
 }
 
+/** CRC-32 of a Blob, read in slices so large files never sit in memory whole. */
+export async function crc32Blob(blob: Blob, slice = 8 << 20): Promise<number> {
+ let c = 0;
+ for (let at = 0; at < blob.size; at += slice) c = crc32(new Uint8Array(await blob.slice(at, at + slice).arrayBuffer()), c);
+ return c;
+}
+
 interface Entry { name: Uint8Array; crc: number; size: number; offset: number; time: number; date: number }
 const LIMIT = 0xFFFFFFFF - (1 << 26);
 
@@ -22,18 +29,19 @@ export class ZipWriter {
  /** True when adding size more bytes would pass the archive limit. */
  full(size: number) { return this.offset + size + 1024 > LIMIT; }
  get count() { return this.entries.length; }
- add(path: string, data: Uint8Array, when = new Date()) {
+ add(path: string, data: Uint8Array, when = new Date()) { this.addPart(path, data as BlobPart, data.length, crc32(data), when); }
+ /** Adds a file whose checksum is already known; a Blob part stays on disk until the archive is saved. */
+ addPart(path: string, part: BlobPart, size: number, crc: number, when = new Date()) {
   const name = new TextEncoder().encode(path);
   const time = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1);
   const date = ((Math.max(1980, when.getFullYear()) - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate();
-  const crc = crc32(data);
   const head = new DataView(new ArrayBuffer(30));
   head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint16(6, 0x0800, true); head.setUint16(8, 0, true);
   head.setUint16(10, time, true); head.setUint16(12, date, true); head.setUint32(14, crc, true);
-  head.setUint32(18, data.length, true); head.setUint32(22, data.length, true); head.setUint16(26, name.length, true); head.setUint16(28, 0, true);
-  this.entries.push({name, crc, size: data.length, offset: this.offset, time, date});
-  this.parts.push(head.buffer, name as BlobPart, data as BlobPart);
-  this.offset += 30 + name.length + data.length;
+  head.setUint32(18, size, true); head.setUint32(22, size, true); head.setUint16(26, name.length, true); head.setUint16(28, 0, true);
+  this.entries.push({name, crc, size, offset: this.offset, time, date});
+  this.parts.push(head.buffer, name as BlobPart, part);
+  this.offset += 30 + name.length + size;
  }
  finish(): Blob {
   const start = this.offset;

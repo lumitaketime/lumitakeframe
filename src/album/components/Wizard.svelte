@@ -77,7 +77,7 @@
    <label class="field">{t('最低星等', 'Minimum rating')}<select bind:value={o.filter.minRating}>{#each [0, 1, 2, 3, 4, 5] as r (r)}<option value={r}>{r ? '★'.repeat(r) + t(' 以上', ' or more') : t('全部照片', 'All photos')}</option>{/each}</select></label>
    <label class="field">{t('章節標籤', 'Chapter tag')}<select bind:value={o.filter.tag}><option value="">{t('不限', 'Any')}</option>{#each project.tags as tg (tg)}<option value={tg}>{tg}</option>{/each}</select></label>
    <label class="toggle"><input type="checkbox" bind:checked={o.filter.favorites}/> {t('只用最愛 ♥', 'Favourites only ♥')}</label>
-   <label class="field">{t('排列順序', 'Order')}<select bind:value={o.order}><option value="date">{t('拍攝時間（建議）', 'Capture time (recommended)')}</option><option value="name">{t('檔名', 'File name')}</option><option value="custom">{t('匯入順序', 'Import order')}</option></select></label>
+   <label class="field">{t('排列順序', 'Order')}<select bind:value={o.order}><option value="date">{t('拍攝時間（建議）', 'Capture time (recommended)')}</option><option value="name">{t('檔名', 'File name')}</option><option value="custom">{t('自訂順序（圖池排列）', 'Custom (photo pool order)')}</option></select></label>
   </div>
   <div class="wizard-preview">
    {#each chosen.slice(0, 18) as p (p.id)}{#if thumbUrls[p.id]}<img src={thumbUrls[p.id]} alt=""/>{/if}{/each}

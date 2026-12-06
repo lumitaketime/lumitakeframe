@@ -140,10 +140,26 @@ function sample(lo: number, hi: number, rng: Rng): T {
 }
 
 export interface Candidate { tree: T; score: number; rect: Rect }
+let memo: Map<string, Candidate[]> | undefined;
+/** Runs fn with layout candidates cached by photo shapes and area, for designing the same photos many ways. */
+export function cached<R>(fn: () => R): R {
+ const prev = memo;
+ memo = new Map();
+ try {return fn();} finally {memo = prev;}
+}
 /** Layout candidates for photos in order, best first. hero marks a photo that should be largest. */
 export function candidates(aspects: number[], area: Rect, gap: number, rng: Rng, hero = -1, limit = 24): Candidate[] {
  const n = aspects.length;
  if (!n) return [];
+ const mkey = memo ? `${aspects.map(a => a.toFixed(4)).join(',')}|${area.x.toFixed(2)},${area.y.toFixed(2)},${area.w.toFixed(2)},${area.h.toFixed(2)}|${gap}|${hero}` : '';
+ const hit = memo?.get(mkey);
+ if (hit) return hit.slice(0, limit);
+ const list = search(aspects, area, gap, rng, hero, memo ? Math.max(limit, 24) : limit);
+ memo?.set(mkey, list);
+ return list.slice(0, limit);
+}
+function search(aspects: number[], area: Rect, gap: number, rng: Rng, hero: number, limit: number): Candidate[] {
+ const n = aspects.length;
  const trees = n <= 6 ? enumerate(0, n) : Array.from({length: 1400}, () => sample(0, n, rng));
  const seen = new Map<string, Candidate>();
  for (const raw of trees) {

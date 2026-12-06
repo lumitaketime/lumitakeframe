@@ -34,6 +34,17 @@ https://github.com/Vanilagy/mp4-muxer/tree/v5.2.2
 License: licenses/mp4-muxer.txt
 Used by the Lumitake Album slideshow to write MP4 files in the browser.
 
+Lumitake Album for Mac (desktop/) additionally includes:
+Electron 45.6.1 — MIT
+https://github.com/electron/electron/tree/v45.6.1
+License inside the app: Contents/Resources/licenses/Electron-LICENSE.txt
+Chromium and its third-party components, as bundled by Electron — various
+licenses, listed in Contents/Resources/licenses/LICENSES.chromium.html.
+In the Mac app the web application, including the separate heic-to decoder
+chunk, is stored in Contents/Resources/app.asar (an open archive format); to use
+a modified decoder, replace the heic-to dependency and rebuild with
+desktop/build/build-mac.mjs.
+
 Inspiration acknowledgement:
 ssssota/exif.photos inspired the idea of a community photo-frame tool.
 No upstream exif.photos application source, images, or repository history is

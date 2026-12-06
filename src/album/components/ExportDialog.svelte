@@ -9,7 +9,7 @@
  import {pickFiles} from '../assets.ts';
  import {geometry} from '../units.ts';
 
- let {onclose}: {onclose: () => void} = $props();
+ let {onclose, onphotos}: {onclose: () => void; onphotos?: () => void} = $props();
  const project = store.project!;
  const design = store.design!;
  const total = pageCount(design);
@@ -91,6 +91,7 @@
   </div>
   <div class="card-grid">
    {#each modes as [m, zh, en, dzh, den] (m)}<button class="choice" class:on={mode === m} onclick={() => mode = m}><strong>{t(zh, en)}</strong><small>{t(dzh, den)}</small></button>{/each}
+   {#if onphotos}<button class="choice" onclick={onphotos} disabled={running}><strong>{t('照片依序編號', 'Numbered photos')} ›</strong><small>{t('依相簿順序把原始照片重新命名輸出，如 檔名_001', 'The photo files renamed in album order, e.g. Name_001')}</small></button>{/if}
   </div>
   <div class="spec-grid">
    <label class="field">{t('頁碼範圍', 'Pages')}<input bind:value={range} placeholder={t(`全部 1–${total}，例如 1-4, 9, 12-20`, `All 1–${total}, e.g. 1-4, 9, 12-20`)} class:invalid={!pages}/>{#if !pages}<em class="warn">{t('格式不正確或超出頁數', 'Invalid or out of range')}</em>{/if}</label>

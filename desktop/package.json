@@ -1,0 +1,17 @@
+{
+  "name": "lumitake-album-desktop",
+  "productName": "Lumitake Album",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lumitake Album for Mac: album, wall art, card and slideshow design",
+  "license": "SEE LICENSE IN LICENSE",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "node build/build-mac.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.6.1"
+  }
+}

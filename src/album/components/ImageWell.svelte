@@ -7,6 +7,7 @@
  import {withGroups} from '../actions.ts';
  import {importFiles, importing, relinkFiles, missingOriginals, links, keepOriginals} from '../importer.svelte.ts';
  import {hasOriginal, isPhotoFile} from '../images.ts';
+ import {inApp} from '../desktop.ts';
  import {ACCEPT, importAsset, pickFiles} from '../assets.ts';
  import {sortPhotos} from '../autodesign.ts';
  import {BUILTIN_ROOMS} from '../rooms.ts';
@@ -99,7 +100,7 @@
     <button class="chip" class:on={favorites} onclick={() => favorites = !favorites} aria-pressed={favorites}>♥</button>
     <select bind:value={role} aria-label={t('版位', 'Role')}><option value="">{t('任何版位', 'Any role')}</option><option value="cover">{t('封面', 'Cover')}</option><option value="main">{t('主圖', 'Main')}</option><option value="panorama">{t('全景', 'Panorama')}</option></select>
     {#if store.project?.tags.length}<select bind:value={tag} aria-label={t('標籤', 'Tag')}><option value="">{t('任何標籤', 'Any tag')}</option>{#each store.project.tags as tg (tg)}<option value={tg}>{tg}</option>{/each}</select>{/if}
-    <select bind:value={sort} aria-label={t('排序', 'Sort')}><option value="date">{t('拍攝時間', 'Date')}</option><option value="name">{t('檔名', 'Name')}</option><option value="custom">{t('匯入順序', 'Import order')}</option></select>
+    <select bind:value={sort} aria-label={t('排序', 'Sort')}><option value="date">{t('拍攝時間', 'Date')}</option><option value="name">{t('檔名', 'Name')}</option><option value="custom">{t('自訂（圖池）', 'Custom (pool)')}</option></select>
     <input type="range" min="64" max="160" bind:value={size} aria-label={t('縮圖大小', 'Thumbnail size')}/>
     <button class="chip primary" onclick={() => importPhotosFrom(false)} disabled={importing.active}>＋ {t('匯入照片', 'Import photos')}</button>
     <button class="chip" onclick={() => importPhotosFrom(true)} disabled={importing.active}>{t('匯入資料夾', 'Folder')}</button>
@@ -112,11 +113,15 @@
  </div>
  {#if tab === 'photos' && missing > 0 && !store.project?.storeOriginals}
   <div class="relink-bar">
-   <span>⚠ {t(`${missing} 張原檔在此次開啟後尚未連結；排版可繼續，印刷匯出前請重新選取原始資料夾。`, `${missing} originals are not linked since this session started. Design works; relink the original folder before print export.`)}</span>
+   {#if inApp()}
+    <span>⚠ {t(`${missing} 張原檔不在原來的位置（可能已搬移、改名或外接硬碟未接上）；排版可繼續，印刷匯出前請重新選取原始資料夾。`, `${missing} originals are no longer where they were imported from (moved, renamed or on a disconnected drive). Design works; relink the folder before print export.`)}</span>
+   {:else}
+    <span>⚠ {t(`${missing} 張原檔在此次開啟後尚未連結；排版可繼續，印刷匯出前請重新選取原始資料夾。`, `${missing} originals are not linked since this session started. Design works; relink the original folder before print export.`)}</span>
+   {/if}
    <button class="chip" onclick={() => relinkFrom(true)}>{t('重新連結資料夾', 'Relink folder')}</button>
    <button class="chip" onclick={() => relinkFrom(false)}>{t('選取檔案', 'Choose files')}</button>
   </div>
- {:else if tab === 'photos' && store.project && !store.project.storeOriginals && store.project.photos.length && missing === 0}
+ {:else if tab === 'photos' && store.project && !store.project.storeOriginals && store.project.photos.length && missing === 0 && !(inApp() && store.project.photos.every(p => p.path || p.stored))}
   <div class="relink-bar subtle"><span>{t('原檔已連結。若要在其他時間或 iPad 上直接匯出，可將原檔存入此裝置。', 'Originals are linked. To export later without relinking (e.g. on iPad), store them on this device.')}</span><button class="chip" onclick={keepOriginals}>{t('存入此裝置', 'Store on device')}</button></div>
  {/if}
  {#if importing.active}

@@ -1,0 +1,5 @@
+# The Mac app is its own workspace, so the web app never downloads Electron.
+allowBuilds:
+  electron: true
+onlyBuiltDependencies:
+  - electron

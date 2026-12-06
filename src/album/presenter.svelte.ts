@@ -3,6 +3,7 @@
 import {store} from './store.svelte.ts';
 import {t} from './i18n.svelte.ts';
 import {sessionOriginals} from './images.ts';
+import {inApp} from './desktop.ts';
 import {CHANNEL, DEFAULT_PX_PER_CM, freeze, sceneOf, type DisplayState, type PresenterView, type Scene, type ScreenMode, type ToClient, type ToPresenter, type WallView} from './present.ts';
 
 const SETTINGS = 'album-display';
@@ -120,6 +121,12 @@ const NAME = 'lumitake-album-display';
 export async function openDisplay() {
  if (win && !win.closed) {win.focus(); return;}
  const extended = (screen as Screen & {isExtended?: boolean}).isExtended === true;
+ if (inApp()) {
+  // The Mac app puts the window full screen on the other screen itself.
+  win = window.open(URL_PATH, NAME, 'popup,width=1280,height=760');
+  if (win) store.notify(extended ? t('客戶視窗已在第二螢幕全螢幕開啟。', 'The client window is open full screen on the second screen.') : t('客戶視窗已開啟：接上投影機或電視後，把視窗拖過去，再雙擊畫面進入全螢幕。', 'Client window opened: connect the projector or TV, drag the window there, then double-click it for full screen.'));
+  return;
+ }
  if (!extended) {
   // One screen (or a browser without the API): open now, while the click still counts as a user action.
   win = window.open(URL_PATH, NAME, 'popup,width=1280,height=760');

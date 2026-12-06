@@ -7,7 +7,7 @@ import {leaves} from './layout.ts';
 import {ALBUM_PRESETS, copySpec, geometry} from './units.ts';
 import * as db from './db.ts';
 import {closeCache, openCache} from './cache.svelte.ts';
-import {forgetOriginals} from './images.ts';
+import {findOnDisk, forgetOriginals} from './images.ts';
 
 export type Selection =
  | {t: 'block'; id: string}
@@ -24,11 +24,19 @@ export interface UserData {
 const emptyUser = (): UserData => ({specs: [], presets: [], pinned: [], defaults: baseDefaults(), studio: '', showTemplates: []});
 
 export type View = 'planner' | 'designer';
+/** Undo history keeps at most this many characters of project JSON, so big projects stay light. */
+const HISTORY_CHARS = 60_000_000;
 class Store {
  project = $state<Project | null>(null);
  /** Id of the design, wall or show being edited. */
  currentId = $state('');
  view = $state<View>('planner');
+ /** The photo pool board is open in place of the planner or designer. */
+ pool = $state(false);
+ /** Items shown on the designer canvas instead of the spread's own, while hovering a suggestion. */
+ preview = $state.raw<Item[] | null>(null);
+ /** Bumped right before a layout change that the designer should animate. */
+ morphSeq = $state(0);
  spreadIndex = $state(0);
  /** Spreads selected in the planner. */
  picked = $state<string[]>([]);
@@ -49,6 +57,7 @@ class Store {
  canUndo = $state(false);
  canRedo = $state(false);
  private past: string[] = [];
+ private pastSize = 0;
  private future: string[] = [];
  private last = '';
  private timer: ReturnType<typeof setTimeout> | undefined;
@@ -76,10 +85,11 @@ class Store {
   const p = await db.loadProject(id);
   if (!p) return;
   await openCache(p.id);
+  await findOnDisk(p);
   this.project = p;
   this.currentId = p.designs[0]?.id ?? p.walls[0]?.id ?? p.shows[0]?.id ?? '';
-  this.view = 'planner'; this.spreadIndex = 0; this.selection = null; this.picked = []; this.photoSel = [];
-  this.past = []; this.future = []; this.last = JSON.stringify(p); this.sync();
+  this.view = 'planner'; this.pool = false; this.spreadIndex = 0; this.selection = null; this.picked = []; this.photoSel = [];
+  this.past = []; this.pastSize = 0; this.future = []; this.last = JSON.stringify(p); this.sync();
  }
  async create(name: string, storeOriginals: boolean): Promise<string> {
   const p = newProject(name);
@@ -100,9 +110,16 @@ class Store {
   this.project.updated = Date.now();
   const now = JSON.stringify(this.project);
   if (now === this.last) return;
-  this.past.push(this.last);
-  if (this.past.length > 120) this.past.shift();
+  this.past.push(this.last); this.pastSize += this.last.length;
+  while (this.past.length > 1 && (this.past.length > 120 || this.pastSize > HISTORY_CHARS)) this.pastSize -= this.past.shift()!.length;
   this.future = []; this.last = now; this.sync();
+  this.schedule();
+ }
+ /** Applies a change that is saved but not undoable on its own, such as placing new photos on the pool board. */
+ quiet(fn: () => void) {
+  fn();
+  if (!this.project) return;
+  this.last = JSON.stringify(this.project);
   this.schedule();
  }
  /** Applies a change and commits it. */
@@ -110,12 +127,13 @@ class Store {
  undo() {
   const prev = this.past.pop();
   if (!prev || !this.project) return;
+  this.pastSize -= prev.length;
   this.future.push(this.last); this.restore(prev);
  }
  redo() {
   const next = this.future.pop();
   if (!next || !this.project) return;
-  this.past.push(this.last); this.restore(next);
+  this.past.push(this.last); this.pastSize += this.last.length; this.restore(next);
  }
  private restore(json: string) {
   this.last = json;

@@ -9,6 +9,8 @@ export const assetUrls: Record<string, string> = $state({});
 
 let project = '';
 const bitmaps = new Map<string, ImageBitmap | HTMLImageElement>();
+/** Stored thumbnail files by photo id; Blobs from IndexedDB stay on disk until read. */
+const thumbBlobs = new Map<string, Blob>();
 const pending = new Map<string, Promise<unknown>>();
 const LIMITS: Record<string, number> = {thumb: 700, proxy: 40, asset: 80};
 let bump = 0;
@@ -22,18 +24,20 @@ export async function openCache(projectId: string) {
  project = projectId;
  const thumbs = await blobsWithPrefix(projectId + '/thumb/');
  if (project !== projectId) return;
- for (const [key, blob] of thumbs) thumbUrls[key.slice(key.lastIndexOf('/') + 1)] = URL.createObjectURL(blob);
+ for (const [key, blob] of thumbs) {const id = key.slice(key.lastIndexOf('/') + 1); thumbUrls[id] = URL.createObjectURL(blob); thumbBlobs.set(id, blob);}
  const assets = await blobsWithPrefix(projectId + '/asset/');
  if (project !== projectId) return;
  for (const [key, blob] of assets) assetUrls[key.slice(key.lastIndexOf('/') + 1)] = URL.createObjectURL(blob);
 }
 export function closeCache() {
  for (const v of bitmaps.values()) if (typeof ImageBitmap !== 'undefined' && v instanceof ImageBitmap) v.close();
- bitmaps.clear(); pending.clear();
+ bitmaps.clear(); pending.clear(); thumbBlobs.clear();
+ for (const m of minis.values()) m.close();
+ minis.clear(); miniQueue.length = 0; miniWanted.clear();
  for (const record of [thumbUrls, assetUrls]) for (const k of Object.keys(record)) {URL.revokeObjectURL(record[k]); delete record[k];}
  project = '';
 }
-export function addThumb(id: string, blob: Blob) { thumbUrls[id] = URL.createObjectURL(blob); }
+export function addThumb(id: string, blob: Blob) { thumbUrls[id] = URL.createObjectURL(blob); thumbBlobs.set(id, blob); }
 export function addAsset(id: string, blob: Blob) { assetUrls[id] = URL.createObjectURL(blob); forget('asset', id); }
 export function dropAsset(id: string) { if (assetUrls[id]) URL.revokeObjectURL(assetUrls[id]); delete assetUrls[id]; forget('asset', id); }
 export function forget(kind: 'thumb' | 'proxy' | 'asset', id: string) {
@@ -89,3 +93,37 @@ export async function ready(kind: 'thumb' | 'proxy' | 'asset', ids: string[]) {
  }
 }
 export function currentProject() { return project; }
+
+// Small bitmaps for the photo pool, so thousands of photos draw quickly when zoomed out.
+export const MINI_EDGE = 120;
+const minis = new Map<string, ImageBitmap>();
+const miniQueue: [string, number][] = [];
+const miniWanted = new Set<string>();
+let miniActive = 0;
+const miniLimit = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 1800 : 5000;
+/** Returns the small bitmap of a photo now if decoded, and queues it otherwise; the latest requests decode first. */
+export function mini(id: string, aspect: number): ImageBitmap | undefined {
+ const hit = minis.get(id);
+ if (hit) return hit;
+ if (!miniWanted.has(id) && thumbBlobs.has(id)) {miniWanted.add(id); miniQueue.push([id, aspect]); pumpMinis();}
+ return undefined;
+}
+function pumpMinis() {
+ while (miniActive < 4 && miniQueue.length) {
+  const [id, aspect] = miniQueue.pop()!;
+  const blob = thumbBlobs.get(id), owner = project;
+  if (!blob || typeof createImageBitmap !== 'function') {miniWanted.delete(id); continue;}
+  miniActive++;
+  const size = aspect >= 1 ? {resizeWidth: MINI_EDGE} : {resizeHeight: MINI_EDGE};
+  createImageBitmap(blob, {...size, resizeQuality: 'medium'}).then(bmp => {
+   if (project !== owner) {bmp.close(); return;}
+   minis.set(id, bmp);
+   if (minis.size > miniLimit()) for (const [k, b] of minis) {if (minis.size <= miniLimit() * .9) break; b.close(); minis.delete(k); miniWanted.delete(k);}
+   signal();
+  }).catch(() => {miniWanted.delete(id);}).finally(() => {miniActive--; pumpMinis();});
+ }
+}
+/** Drops queued small bitmaps that are no longer wanted, such as photos scrolled out of view. */
+export function trimMiniQueue(keep: (id: string) => boolean) {
+ for (let i = miniQueue.length - 1; i >= 0; i--) if (!keep(miniQueue[i][0])) {miniWanted.delete(miniQueue[i][0]); miniQueue.splice(i, 1);}
+}

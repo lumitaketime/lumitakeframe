@@ -6,6 +6,7 @@ import {decodePhoto, canvasBlob, type PhotoImage} from '../photo.ts';
 import type {Photo, Project, Role} from './model.ts';
 import {uid} from './model.ts';
 import {blobKey, getBlob, putBlob} from './db.ts';
+import {desktop, diskUrl, inApp} from './desktop.ts';
 
 export const PROXY_EDGE = 1600, THUMB_EDGE = 360;
 const SUPPORTED = /\.(jpe?g|png|webp|hei[cf]|avif)$/i;
@@ -13,9 +14,22 @@ export const isPhotoFile = (f: File) => /^image\/(jpeg|png|webp|heic|heif|avif)$
 
 /** Originals available in this session, by photo id. */
 const originals = new Map<string, Blob>();
-export function hasOriginal(p: Photo) { return p.stored || originals.has(p.id); }
+/** Mac app: photos whose original is still where it was imported from. */
+const onDisk = new Set<string>();
+export function hasOriginal(p: Photo) { return p.stored || originals.has(p.id) || onDisk.has(p.id); }
 export function sessionOriginals() { return originals; }
-export function forgetOriginals() { originals.clear(); }
+export function forgetOriginals() { originals.clear(); onDisk.clear(); }
+/** Mac app: finds the originals still at their path (same size), so they need no relinking. */
+export async function findOnDisk(project: Project): Promise<number> {
+ const list = project.photos.filter(p => p.path && !p.stored);
+ if (!desktop || !list.length) return 0;
+ const found = await desktop.stat(list.map(p => p.path!));
+ let n = 0;
+ list.forEach((p, i) => {if (found[i]?.size === p.size) {onDisk.add(p.id); n++;}});
+ return n;
+}
+/** The file's path on disk, when the Mac app knows it. */
+const pathOf = (f: File) => desktop?.pathFor(f) || undefined;
 
 export interface Meta { taken?: number; rating: number; keywords: string[]; profile?: string; label?: string }
 export async function readMeta(file: Blob): Promise<Meta> {
@@ -92,7 +106,8 @@ export async function importPhotos(project: Project, files: File[], progress: (p
    await putBlob(blobKey(project.id, 'thumb', id), thumb);
    if (project.storeOriginals) await putBlob(blobKey(project.id, 'orig', id), file);
    originals.set(id, file);
-   const photo: Photo = {id, name: file.name, size: file.size, modified: file.lastModified, type: file.type || 'image/jpeg', width: img.width, height: img.height,
+   const path = pathOf(file);
+   const photo: Photo = {id, name: file.name, ...(path ? {path} : {}), size: file.size, modified: file.lastModified, type: file.type || 'image/jpeg', width: img.width, height: img.height,
     taken: meta.taken, rating: meta.rating, favorite: false, role: roleFromKeywords(meta.keywords), tags: [], keywords: meta.keywords,
     stored: project.storeOriginals, order: order++, ...(meta.profile ? {profile: meta.profile} : {})};
    close(img);
@@ -103,8 +118,10 @@ export async function importPhotos(project: Project, files: File[], progress: (p
  return added;
 }
 
-/** Links originals chosen again (after a reload or a move) by file name and size. */
-export function relink(project: Project, files: File[]): {matched: number; missing: Photo[]} {
+/** Links originals chosen again (after a reload or a move) by file name and size; returns new paths
+ *  to record (Mac app). */
+export function relink(project: Project, files: File[]): {matched: number; missing: Photo[]; paths: Map<string, string>} {
+ const paths = new Map<string, string>();
  const byName = new Map<string, File[]>();
  for (const f of files) byName.set(f.name, [...(byName.get(f.name) ?? []), f]);
  let matched = 0;
@@ -112,9 +129,13 @@ export function relink(project: Project, files: File[]): {matched: number; missi
   if (p.stored) continue;
   const options = byName.get(p.name) ?? [];
   const exact = options.find(f => f.size === p.size) ?? (options.length === 1 ? options[0] : undefined);
-  if (exact) {originals.set(p.id, exact); matched++;}
+  if (exact) {
+   originals.set(p.id, exact); matched++;
+   const path = pathOf(exact);
+   if (path && path !== p.path) paths.set(p.id, path);
+  }
  }
- return {matched, missing: project.photos.filter(p => !hasOriginal(p))};
+ return {matched, missing: project.photos.filter(p => !hasOriginal(p)), paths};
 }
 
 /** Copies every linked original into storage so the project no longer needs relinking. */
@@ -131,7 +152,13 @@ export async function storeAllOriginals(project: Project): Promise<number> {
 }
 
 export async function originalBlob(project: Project, p: Photo): Promise<Blob | undefined> {
- return originals.get(p.id) ?? (p.stored ? await getBlob(blobKey(project.id, 'orig', p.id)) : undefined);
+ const linked = originals.get(p.id) ?? (p.stored ? await getBlob(blobKey(project.id, 'orig', p.id)) : undefined);
+ if (linked || !p.path || !inApp()) return linked;
+ // The Mac app reads the original from where it was imported.
+ try {
+  const r = await fetch(diskUrl(p.path));
+  return r.ok ? await r.blob() : undefined;
+ } catch {return undefined;}
 }
 /** Decodes the full resolution original, falling back to the screen proxy. */
 export async function decodeOriginal(project: Project, p: Photo): Promise<{image: PhotoImage; original: boolean}> {

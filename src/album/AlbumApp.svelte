@@ -1,7 +1,8 @@
 <script lang="ts">
  import {onMount} from 'svelte';
  import {store} from './store.svelte.ts';
- import {t, loadPrefs} from './i18n.svelte.ts';
+ import {t, ui, loadPrefs} from './i18n.svelte.ts';
+ import {desktop} from './desktop.ts';
  import {drag} from './drag.svelte.ts';
  import {tagKey} from './tags.ts';
  import {initPresenter} from './presenter.svelte.ts';
@@ -31,8 +32,31 @@
   addEventListener('keydown', key);
   document.addEventListener('visibilitychange', hide);
   addEventListener('pagehide', hide);
-  return () => {stopPresenter(); removeEventListener('keydown', key); document.removeEventListener('visibilitychange', hide); removeEventListener('pagehide', hide);};
+  const stopMenu = desktop ? menu(desktop) : undefined;
+  return () => {stopPresenter(); stopMenu?.(); removeEventListener('keydown', key); document.removeEventListener('visibilitychange', hide); removeEventListener('pagehide', hide);};
  });
+ // The Mac app's menu follows the app's language.
+ $effect(() => {desktop?.setLang(ui.lang);});
+
+ /** Commands from the Mac app's menu. A shortcut the page already handled never reaches the menu,
+  *  but a recent one is ignored in case it does. */
+ function menu(d: NonNullable<typeof desktop>): () => void {
+  let handled = 0;
+  const seen = (e: KeyboardEvent) => {if (e.defaultPrevented && (e.metaKey || e.ctrlKey)) handled = performance.now();};
+  addEventListener('keydown', seen);
+  const off = d.onMenu(cmd => {
+   if (cmd === 'flush') {void store.flush().finally(() => d.flushed()); return;}
+   if (cmd === 'save') {void store.flush(); return;}
+   if (performance.now() - handled < 400) return;
+   const el = document.activeElement as HTMLElement | null;
+   const typing = !!el?.closest?.('input, textarea, [contenteditable="true"]');
+   if (typing) {document.execCommand(cmd); return;}
+   if (cmd === 'undo' && store.project) store.undo();
+   else if (cmd === 'redo' && store.project) store.redo();
+   else if (cmd === 'selectAll') (el ?? document.body).dispatchEvent(new KeyboardEvent('keydown', {key: 'a', code: 'KeyA', metaKey: true, bubbles: true, cancelable: true}));
+  });
+  return () => {off(); removeEventListener('keydown', seen);};
+ }
 </script>
 
 {#if !ready}

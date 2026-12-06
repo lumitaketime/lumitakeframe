@@ -7,6 +7,7 @@ import './album.css';
 const isDisplay = new URLSearchParams(location.search).has('display');
 mount(isDisplay ? ClientDisplay : AlbumApp, {target: document.getElementById('album')!});
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+// The Mac app serves its files from inside the app, so it needs no offline cache.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol !== 'app:') {
  window.addEventListener('load', () => {navigator.serviceWorker.register('./sw.js').catch(() => {/* The app still works online without offline caching. */});});
 }

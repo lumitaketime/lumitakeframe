@@ -10,6 +10,7 @@
  import {dropTarget, armDrag, type DragPayload} from '../drag.svelte.ts';
  import {t, ui} from '../i18n.svelte.ts';
  import {cardSideNames} from '../cards.ts';
+ import Suggest from './Suggest.svelte';
 
  let {onpicker, oneditnote}: {onpicker: () => void; oneditnote?: (id: string) => void} = $props();
  let host: HTMLDivElement | undefined = $state();
@@ -41,19 +42,67 @@
   return () => {ro.disconnect(); off(); window.removeEventListener('keydown', key);};
  });
 
+ // Layout changes from suggestions glide: each photo moves from where it was drawn to its new frame.
+ let shown = new Map<string, Rect>();
+ let morph: {from: Map<string, Rect>; t0: number; dur: number} | null = null;
+ let seenSeq = store.morphSeq;
+ let frame = $state(0);
+ let raf = 0;
+ const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const ease = (x: number) => x >= 1 ? 1 : 1 - Math.pow(1 - x, 3);
+ function photoRects(items: Item[]): Map<string, Rect> {
+  const out = new Map<string, Rect>();
+  for (const it of items) if (it.t === 'block') for (const c of blockLayout(it, store.aspectOf).cells) {
+   const size = store.sizeOf(c.leaf.photo);
+   if (!out.has(c.leaf.photo)) out.set(c.leaf.photo, placePhoto(c, c.leaf, size.w, size.h, it.fill, it.align, it.valign).clip);
+  }
+  return out;
+ }
+ /** Draws a photo filling r, cropped around its centre. */
+ function drawCover(ctx: CanvasRenderingContext2D, img: Source, r: Rect) {
+  if (r.w <= 0 || r.h <= 0) return;
+  const s = Math.max(r.w / img.width, r.h / img.height), sw = r.w / s, sh = r.h / s;
+  ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, r.x, r.y, r.w, r.h);
+ }
  $effect(() => {
   if (!canvas || !spread) return;
-  void images.tick;
+  void images.tick; void frame;
+  const view = store.preview ? {...spread, items: store.preview} : spread;
   const dpr = Math.min(2.5, window.devicePixelRatio || 1);
   canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const scale = canvas.width / g.w;
-  drawSpread(ctx, {spec: design.spec, spread, scale, aspectOf: store.aspectOf, sizeOf: store.sizeOf,
-   image: id => image('proxy', id) as Source | undefined, asset: id => image('asset', id) as Source | undefined,
-   hide: editing ? new Set([editing]) : undefined,
-   label: store.showNames ? id => store.photo(id)?.name : undefined});
-  if (cropping) drawCropGhost(ctx, scale);
+  const target = photoRects(view.items), now = performance.now();
+  if (store.morphSeq !== seenSeq) {
+   seenSeq = store.morphSeq;
+   if (shown.size && !calm) morph = {from: new Map(shown), t0: now, dur: store.preview ? 170 : 240};
+  }
+  const e = morph ? ease((now - morph.t0) / morph.dur) : 1;
+  if (e >= 1) morph = null;
+  const base = {spec: design.spec, spread: view, scale, aspectOf: store.aspectOf, sizeOf: store.sizeOf,
+   image: (id: string) => image('proxy', id) as Source | undefined, asset: (id: string) => image('asset', id) as Source | undefined,
+   label: store.showNames && !morph ? (id: string) => store.photo(id)?.name : undefined};
+  if (morph) {
+   drawSpread(ctx, {...base, hide: new Set(view.items.filter(i => i.t === 'block').map(i => i.id))});
+   const cur = new Map<string, Rect>();
+   ctx.save(); ctx.scale(scale, scale);
+   for (const [id, r] of target) {
+    const f = morph.from.get(id) ?? {x: r.x + r.w / 2, y: r.y + r.h / 2, w: 0, h: 0};
+    const m = {x: f.x + (r.x - f.x) * e, y: f.y + (r.y - f.y) * e, w: f.w + (r.w - f.w) * e, h: f.h + (r.h - f.h) * e};
+    cur.set(id, m);
+    const img = image('proxy', id) as Source | undefined;
+    if (img) drawCover(ctx, img, m); else {ctx.fillStyle = '#d8d8d4'; ctx.fillRect(m.x, m.y, m.w, m.h);}
+   }
+   ctx.restore();
+   shown = cur;
+   cancelAnimationFrame(raf);
+   raf = requestAnimationFrame(() => frame++);
+  } else {
+   drawSpread(ctx, {...base, hide: editing ? new Set([editing]) : undefined});
+   shown = target;
+   if (cropping) drawCropGhost(ctx, scale);
+  }
  });
 
  function drawCropGhost(ctx: CanvasRenderingContext2D, scale: number) {
@@ -437,7 +486,7 @@
   </div>
  </div>
  <div class="stage-host" bind:this={host}>
-  <div class="spread-stage" style:width="{cw}px" style:height="{ch}px">
+  <div class="spread-stage" class:previewing={!!store.preview} style:width="{cw}px" style:height="{ch}px">
    <canvas bind:this={canvas} class="spread-canvas" style:width="{cw}px" style:height="{ch}px"
     onpointerdown={pointerdown} onpointermove={pointermove} onpointerup={pointerup} onpointercancel={pointerup} ondblclick={dblclick} onwheel={wheel}></canvas>
    <div class="overlay" aria-hidden="true">
@@ -494,4 +543,5 @@
  </div>
  {#if cropping}<p class="stage-hint">{t('拖曳調整構圖，滾輪縮放；點外面或按 Esc 完成。', 'Drag to reposition, scroll to zoom; click outside or press Esc when done.')}</p>
  {:else if placingNote}<p class="stage-hint">{t('在跨頁上點一下放置備註。', 'Click on the spread to place a note.')}</p>{/if}
+ <Suggest/>
 </div>

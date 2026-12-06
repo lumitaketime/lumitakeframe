@@ -17,6 +17,8 @@ export interface Photo {
  tags: string[]; keywords: string[];
  /** Original bytes are copied into this device's storage. */
  stored: boolean;
+ /** Where the original was imported from (Mac app), to read it again without relinking. */
+ path?: string;
  order: number;
  /** Embedded colour profile name, when not plain sRGB. */
  profile?: string;
@@ -111,6 +113,8 @@ export interface Asset {
 export interface Project {
  id: Id; name: string; created: number; updated: number; photos: Photo[]; tags: string[];
  designs: Design[]; walls: Wall[]; shows: Show[]; assets: Asset[]; storeOriginals: boolean;
+ /** Photo pool board: where each photo sits, as slot centres in board units. */
+ board?: {pos: Record<Id, [number, number]>};
  version: 1;
 }
 

@@ -20,6 +20,9 @@
  import WallEditor from './WallEditor.svelte';
  import ShowEditor from './ShowEditor.svelte';
  import PresentPanel from './PresentPanel.svelte';
+ import RenumberDialog from './RenumberDialog.svelte';
+ import Pool from './Pool.svelte';
+ import PoolStrip from './PoolStrip.svelte';
  import {display} from '../presenter.svelte.ts';
 
  let spec = $state<null | 'album' | 'card' | 'resize'>(null);
@@ -33,6 +36,8 @@
  let inspector = $state(true);
  let focusNote = $state('');
  let presenting = $state(false);
+ /** Item whose photos are being exported in order. */
+ let renumbering = $state<string | null>(null);
  let designer: Designer | undefined = $state();
  const project = $derived(store.project!);
  const design = $derived(store.design);
@@ -40,7 +45,7 @@
  const show = $derived(store.show);
  const current = $derived(design ?? wall ?? show);
 
- $effect(() => {store.modal = !!(spec || wizard || picker !== null || exporting || adding);});
+ $effect(() => {store.modal = !!(spec || wizard || picker !== null || exporting || adding || renumbering);});
  onMount(() => {
   void loadProjectFonts();
   // Side panels become overlays on iPad-sized windows; follow rotation and window resizes.
@@ -90,21 +95,22 @@
  const openNotes = $derived(design ? design.spreads.reduce((n, s) => n + s.notes.filter(x => !x.done).length, 0) : 0);
 </script>
 
-<div class="workspace" class:no-sidebar={!sidebar} class:no-inspector={!inspector || !design || store.view !== 'designer'}>
+<div class="workspace" class:no-sidebar={!sidebar} class:no-inspector={!inspector || !design || store.view !== 'designer' || store.pool} class:pool-mode={store.pool}>
  <header class="topbar">
   <button class="icon-btn" onclick={() => sidebar = !sidebar} aria-label={t('作品清單', 'Items')} aria-expanded={sidebar}>☰</button>
   <button class="crumb" onclick={home} title={t('回到專案清單', 'Back to projects')}>‹ {project.name}</button>
   {#if current}<span class="crumb-current">{current.name}{#if pagesLabel}<small> · {pagesLabel}</small>{/if}{#if openNotes}<small class="notes-badge"> · ✎ {openNotes}</small>{/if}</span>{/if}
   {#if design}
    <div class="seg view-seg">
-    <button class:on={store.view === 'planner'} onclick={() => store.view = 'planner'}>▦ {t('規劃', 'Planner')}</button>
-    <button class:on={store.view === 'designer'} onclick={() => {store.view = 'designer'; if (store.spreadIndex < 0 && !design.cover) store.spreadIndex = 0;}} disabled={!design.spreads.length && !design.cover}>✎ {t('設計', 'Designer')}</button>
+    <button class:on={!store.pool && store.view === 'planner'} onclick={() => {store.pool = false; store.view = 'planner';}}>▦ {t('規劃', 'Planner')}</button>
+    <button class:on={!store.pool && store.view === 'designer'} onclick={() => {store.pool = false; store.view = 'designer'; if (store.spreadIndex < 0 && !design.cover) store.spreadIndex = 0;}} disabled={!design.spreads.length && !design.cover}>✎ {t('設計', 'Designer')}</button>
    </div>
   {/if}
   <span class="tabs-fill"></span>
   <button class="icon-btn" onclick={() => store.undo()} disabled={!store.canUndo} title={t('復原 (⌘Z)', 'Undo (⌘Z)')} aria-label={t('復原', 'Undo')}>↶</button>
   <button class="icon-btn" onclick={() => store.redo()} disabled={!store.canRedo} title={t('重做 (⇧⌘Z)', 'Redo (⇧⌘Z)')} aria-label={t('重做', 'Redo')}>↷</button>
   <button class="chip present-btn" class:on={presenting} onclick={() => presenting = !presenting} title={t('客戶螢幕：投影機、電視或第二螢幕', 'Client screen: projector, TV or second monitor')} aria-expanded={presenting}>⧉<span class="label"> {display.connected ? screenLabel : t('客戶螢幕', 'Client screen')}</span>{#if display.connected}<i class="present-dot {display.screen}" aria-hidden="true"></i>{/if}</button>
+  <button class="chip pool-btn" class:on={store.pool} onclick={() => store.pool = !store.pool} title={t('圖池：所有照片像桌面一樣自由擺放，再拖進相簿', 'Photo pool: arrange every photo freely, then drag them into the album')} aria-pressed={store.pool}>⧇<span class="label"> {t('圖池', 'Pool')}</span></button>
   <button class="chip" onclick={() => store.browser = {open: true}} title={t('影像瀏覽器：評分與標籤', 'Image browser: rate and tag')}>◉ {t('選片', 'Cull')}</button>
   {#if design?.kind === 'album'}<button class="chip" onclick={() => wizard = true}>✦ {t('自動排版', 'Auto design')}</button>{/if}
   {#if design}
@@ -136,6 +142,7 @@
          <button onclick={() => store.edit(() => store.duplicateDesign(id))}>{t('複製', 'Duplicate')}</button>
          <button onclick={() => {select(id); spec = 'resize';}}>{t('調整尺寸／換印廠', 'Resize / change lab')}</button>
         {/if}
+        {#if kind !== 'wall'}<button onclick={e => {(e.currentTarget as HTMLElement).closest('details')?.removeAttribute('open'); renumbering = id;}}>{t('依此順序輸出照片…', 'Export photos in this order…')}</button>{/if}
         <button class="danger" onclick={() => remove(id, item.name)}>{t('刪除', 'Delete')}</button>
        </div>
       </details>
@@ -155,7 +162,9 @@
  {/if}
 
  <main class="main">
-  {#if design && store.view === 'designer' && (design.spreads.length || design.cover)}
+  {#if store.pool}
+   <Pool/>
+  {:else if design && store.view === 'designer' && (design.spreads.length || design.cover)}
    <Designer bind:this={designer} onpicker={() => openPicker(store.spreadIndex)} oneditnote={id => {focusNote = id; inspector = true;}}/>
   {:else if design}
    <Planner onpicker={openPicker}/>
@@ -183,11 +192,11 @@
   {/if}
  </main>
 
- {#if design && store.view === 'designer' && inspector}
+ {#if design && store.view === 'designer' && inspector && !store.pool}
   <Inspector oncrop={id => designer?.startCrop(id)} bind:focusNote/>
  {/if}
 
- <div class="bottom"><ImageWell/></div>
+ <div class="bottom">{#if store.pool}<PoolStrip/>{:else}<ImageWell/>{/if}</div>
 </div>
 
 {#if adding}
@@ -206,7 +215,8 @@
 {#if spec}<SpecDialog mode={spec} onclose={() => spec = null} onwizard={() => wizard = true}/>{/if}
 {#if wizard && design}<Wizard onclose={() => wizard = false}/>{/if}
 {#if picker !== null && design && (picker === -1 ? design.cover : design.spreads[picker])}<QuickPicker index={picker} onclose={() => picker = null}/>{/if}
-{#if exporting && design}<ExportDialog onclose={() => exporting = false}/>{/if}
+{#if exporting && design}<ExportDialog onclose={() => exporting = false} onphotos={() => {exporting = false; renumbering = design.id;}}/>{/if}
+{#if renumbering}<RenumberDialog source={renumbering} onclose={() => renumbering = null}/>{/if}
 {#if store.browser.open}<ImageBrowser/>{/if}
 {#if store.theater && design}<Theater/>{/if}
 {#if presenting}<PresentPanel onclose={() => presenting = false}/>{/if}

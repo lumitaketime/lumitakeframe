@@ -1,0 +1,189 @@
+<script lang="ts">
+ // Live layout suggestions under the designer canvas. Every option change brings a fresh,
+ // ranked set computed in a worker; hovering a suggestion previews it on the spread and
+ // clicking applies it, both with a short morph so photos glide into place. , and . step
+ // through the suggestions.
+ import {onMount} from 'svelte';
+ import {store} from '../store.svelte.ts';
+ import {t} from '../i18n.svelte.ts';
+ import type {Block, Item, Photo, Ratio} from '../model.ts';
+ import {geometry} from '../units.ts';
+ import {leaves} from '../layout.ts';
+ import {defaultSuggest, recommend, type SuggestOptions, type SuggestRequest, type SuggestStyle, type Suggestion} from '../recommend.ts';
+ import SpreadCanvas from './SpreadCanvas.svelte';
+
+ const KEY = 'album-suggest';
+ const saved = (() => {try {return JSON.parse(localStorage.getItem(KEY) ?? 'null') as {open?: boolean; o?: Partial<SuggestOptions>} | null;} catch {return null;}})();
+ const design = $derived(store.design!);
+ const spread = $derived(store.spread!);
+ let open = $state(saved?.open ?? true);
+ let o = $state<SuggestOptions>({...defaultSuggest(store.design!.spec), ...saved?.o, scope: 'spread', hero: 'auto'});
+ let seed = $state(1);
+ let list = $state.raw<Suggestion[]>([]);
+ let busy = $state(false);
+ let active = $state(-1);
+ /** The layout before the first suggestion was applied on this spread, to go back to. */
+ let original = $state.raw<{spread: string; items: Item[]} | null>(null);
+ /** Layout and options right after applying a suggestion; while both hold, the list stays. */
+ let appliedKey = '';
+ let host: HTMLDivElement | undefined = $state();
+ let row: HTMLDivElement | undefined = $state();
+ let rowH = $state(96);
+
+ const twoPages = $derived(spread.kind === 'spread');
+ const photoIds = $derived(spread.items.filter((i): i is Block => i.t === 'block').flatMap(b => leaves(b.root).map(l => l.photo)));
+ const heroChoices = $derived([...new Set(photoIds)].map(id => store.photo(id)).filter((p): p is Photo => !!p));
+ const g = $derived(geometry(design.spec, spread.kind));
+ const cardW = $derived(Math.round(rowH * g.w / g.h));
+ $effect(() => {try {localStorage.setItem(KEY, JSON.stringify({open, o: {style: o.style, ratio: o.ratio, spacing: o.spacing, margin: o.margin, order: o.order}}));} catch {/* optional */}});
+ // A new spread starts from the whole spread and the album's own spacing; its original is forgotten.
+ let lastSpread = '';
+ $effect(() => {
+  const id = spread.id;
+  if (id === lastSpread) return;
+  lastSpread = id; active = -1; appliedKey = ''; list = []; store.preview = null;
+  if (original?.spread !== id) original = null;
+  if (o.scope !== 'spread' && !twoPages) o.scope = 'spread';
+  if (o.hero !== 'auto' && o.hero !== 'none' && !photoIds.includes(o.hero)) o.hero = 'auto';
+ });
+
+ // Worker with "latest wins": one request in flight, the newest one waiting.
+ let worker: Worker | undefined;
+ let flying = 0, waiting: SuggestRequest | null = null, nextId = 0;
+ function send(req: SuggestRequest) {
+  waiting = req; busy = true;
+  if (flying) return;
+  const r = waiting; waiting = null;
+  const id = flying = ++nextId;
+  if (worker) worker.postMessage({id, req: r});
+  else setTimeout(() => done(id, recommend(r)), 0);
+ }
+ function done(id: number, result: Suggestion[]) {
+  if (id !== flying) return;
+  flying = 0;
+  list = result;
+  if (waiting) {const r = waiting; waiting = null; send(r);} else busy = false;
+ }
+ onMount(() => {
+  try {
+   worker = new Worker(new URL('../suggest.worker.ts', import.meta.url), {type: 'module'});
+   worker.onmessage = (e: MessageEvent<{id: number; list: Suggestion[]}>) => done(e.data.id, e.data.list);
+   worker.onerror = () => {worker?.terminate(); worker = undefined; flying = 0; if (waiting) send(waiting);};
+  } catch {worker = undefined;}
+  addEventListener('keydown', key);
+  return () => {worker?.terminate(); removeEventListener('keydown', key); store.preview = null;};
+ });
+ // Cards fill the row's height, whatever the option bar above it takes.
+ $effect(() => {
+  if (!row) return;
+  const ro = new ResizeObserver(([e]) => {rowH = Math.max(44, Math.min(140, Math.floor(e.contentRect.height - 24)));});
+  ro.observe(row);
+  return () => ro.disconnect();
+ });
+
+ const keyOf = (items: Item[]) => blockSig(items) + JSON.stringify(o) + seed;
+ const blockSig = (items: Item[]) => JSON.stringify(items.filter(i => i.t === 'block').map(b => [Math.round(b.x * 10), Math.round(b.y * 10), Math.round(b.w * 10), Math.round(b.h * 10), (b as Block).root]), (k, v) => k === 'id' ? undefined : v);
+ // Ask for new suggestions when the spread, its photos or any option changes.
+ $effect(() => {
+  if (!open) return;
+  const snap = $state.snapshot(spread) as typeof spread;
+  const opts = $state.snapshot(o) as SuggestOptions;
+  // After applying a suggestion the list stays, so , and . can keep stepping through it.
+  if (appliedKey && keyOf(snap.items) === appliedKey) return;
+  appliedKey = ''; active = -1;
+  const photos = [...new Set(photoIds)].map(id => store.photo(id)).filter((p): p is Photo => !!p).map(p => $state.snapshot(p) as Photo);
+  send({spread: snap, spec: $state.snapshot(design.spec), photos, options: opts, defaults: $state.snapshot(store.user.defaults), count: 12, seed});
+ });
+
+ function preview(items: Item[] | null) {
+  if (store.preview === items) return;
+  store.morphSeq++;
+  store.preview = items;
+ }
+ function apply(i: number) {
+  const s = list[i];
+  if (!s) return;
+  if (!original || original.spread !== spread.id) original = {spread: spread.id, items: $state.snapshot(spread.items) as Item[]};
+  store.morphSeq++;
+  store.preview = null;
+  const items = structuredClone(s.items);
+  appliedKey = keyOf(items);
+  active = i;
+  store.edit(() => {spread.items = items; store.selection = null;});
+ }
+ function restore() {
+  if (!original) return;
+  store.morphSeq++;
+  store.preview = null;
+  const items = structuredClone(original.items);
+  appliedKey = keyOf(items);
+  active = -1;
+  store.edit(() => {spread.items = items; store.selection = null;});
+ }
+ function key(e: KeyboardEvent) {
+  const el = e.target as HTMLElement;
+  if (!open || el?.closest?.('input, textarea, select, [contenteditable="true"]') || store.modal || store.browser.open || store.theater || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key !== ',' && e.key !== '.') return;
+  e.preventDefault();
+  if (!list.length) return;
+  apply(e.key === '.' ? (active + 1) % list.length : (active <= 0 ? list.length - 1 : active - 1));
+  host?.querySelectorAll('.suggest-card')[active + 1]?.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'smooth'});
+ }
+ const kindLabel = (s: Suggestion) => s.hero ? t('主角', 'Hero') : ({clean: t('簡潔', 'Clean'), bold: t('滿版', 'Bold'), grid: t('格線', 'Grid'), collage: t('拼貼', 'Collage')})[s.kind];
+ const styles: [SuggestStyle, string, string][] = [['auto', '推薦組合', 'Best mix'], ['clean', '簡潔留白', 'Clean'], ['bold', '滿版出血', 'Bold bleed'], ['grid', '整齊格線', 'Even grid'], ['collage', '拼貼滿頁', 'Collage']];
+ const ratios: [Ratio, string, string][] = [['original', '原比例', 'Original'], ['mixed', '混合', 'Mixed'], ['h32', '橫 3:2', '3:2'], ['v32', '直 2:3', '2:3'], ['square', '方形', 'Square']];
+</script>
+
+<div class="suggest" class:open bind:this={host}>
+ <div class="suggest-head">
+  <button class="suggest-toggle" onclick={() => {open = !open; if (!open) store.preview = null;}} aria-expanded={open}>✦ {t('版型建議', 'Suggestions')} <span aria-hidden="true">{open ? '▾' : '▸'}</span></button>
+  {#if open}
+   {#if twoPages}
+    <div class="seg" role="group" aria-label={t('範圍', 'Scope')}>
+     <button class:on={o.scope === 'spread'} onclick={() => o.scope = 'spread'}>{t('整個跨頁', 'Spread')}</button>
+     <button class:on={o.scope === 'left'} onclick={() => o.scope = 'left'}>{t('左頁', 'Left')}</button>
+     <button class:on={o.scope === 'right'} onclick={() => o.scope = 'right'}>{t('右頁', 'Right')}</button>
+    </div>
+   {/if}
+   <select bind:value={o.style} aria-label={t('風格', 'Style')}>{#each styles as [v, zh, en] (v)}<option value={v}>{t(zh, en)}</option>{/each}</select>
+   <select bind:value={o.ratio} aria-label={t('照片比例', 'Photo ratio')}>{#each ratios as [v, zh, en] (v)}<option value={v}>{t(zh, en)}</option>{/each}</select>
+   <label class="suggest-range" title={t('照片間距', 'Spacing between photos')}>{t('間距', 'Spacing')} <input type="range" min="0" max="20" step="0.5" bind:value={o.spacing}/><b>{o.spacing}</b></label>
+   <label class="suggest-range" title={t('與頁緣的距離', 'Distance from the page edge')}>{t('邊界', 'Margin')} <input type="range" min="0" max="40" step="1" bind:value={o.margin}/><b>{o.margin}</b></label>
+   <select bind:value={o.hero} aria-label={t('主角照片', 'Hero photo')}>
+    <option value="auto">{t('主角：自動', 'Hero: auto')}</option>
+    <option value="none">{t('不要主角', 'No hero')}</option>
+    {#each heroChoices as p (p.id)}<option value={p.id}>{t('主角：', 'Hero: ')}{p.name}</option>{/each}
+   </select>
+   <select bind:value={o.order} aria-label={t('照片順序', 'Photo order')}>
+    <option value="keep">{t('照片順序固定', 'Keep order')}</option>
+    <option value="free">{t('可調整順序', 'Reorder freely')}</option>
+   </select>
+   <button class="chip" onclick={() => seed++} title={t('換一批建議', 'More suggestions')}>↻ {t('換一批', 'More')}</button>
+   <span class="suggest-busy" class:on={busy} aria-hidden="true"></span>
+   <span class="tabs-fill"></span>
+   <span class="hint suggest-keys">{t('滑過預覽 · 點選套用 · , . 切換', 'Hover to preview · click to apply · , . to step')}</span>
+  {/if}
+ </div>
+ {#if open}
+  <div class="suggest-row" bind:this={row} role="group" aria-label={t('版型建議', 'Suggestions')} onpointerleave={() => preview(null)}>
+   {#if list.length || original?.spread === spread.id}
+    <!-- A fixed first slot, so cards never shift under the pointer: the current layout, or the one before suggestions. -->
+    {@const back = original?.spread === spread.id ? original : null}
+    <button class="suggest-card back" class:on={!back} onpointerenter={e => {if (e.pointerType === 'mouse') preview(back ? back.items : null);}} onclick={restore} disabled={!back}
+     title={back ? t('回到套用建議前的版面', 'Back to the layout before suggestions') : t('目前的版面', 'The current layout')}>
+     <SpreadCanvas spec={design.spec} spread={spread} items={back ? back.items : spread.items} width={cardW}/>
+     <small>{back ? `↩ ${t('原本', 'Original')}` : t('目前', 'Current')}</small>
+    </button>
+   {/if}
+   {#each list as s, i (i)}
+    <button class="suggest-card" class:on={i === active} aria-pressed={i === active} data-testid="suggestion"
+     onpointerenter={e => {if (e.pointerType === 'mouse') preview(s.items);}} onclick={() => apply(i)}>
+     <SpreadCanvas spec={design.spec} spread={spread} items={s.items} width={cardW}/>
+     <small>{i + 1}. {kindLabel(s)}</small>
+    </button>
+   {:else}
+    <p class="hint">{photoIds.length ? (busy ? t('正在找版型…', 'Finding layouts…') : t('沒有其他版型；試試別的選項。', 'No other layouts; try other options.')) : t('這個跨頁還沒有照片，拖入照片後就會出現建議。', 'Drop photos on this spread to see suggestions.')}</p>
+   {/each}
+  </div>
+ {/if}
+</div>
