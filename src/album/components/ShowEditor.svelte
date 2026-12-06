@@ -12,6 +12,7 @@
  import {ASPECTS, canEncodeVideo, drawFrame, exportVideo, musicOf, prepareSlides, recordVideo, slideAt, timeline, type Sources} from '../show.ts';
  import {download} from '../export/exporter.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
+ import {live} from '../presenter.svelte.ts';
 
  const show = $derived(store.show!);
  const project = $derived(store.project!);
@@ -42,8 +43,11 @@
   const ro = new ResizeObserver(([e]) => size = {w: e.contentRect.width - 16, h: e.contentRect.height - 16});
   ro.observe(stage!);
   const off = dropTarget({el: () => strip, over, leave: () => insertAt = null, drop});
-  return () => {ro.disconnect(); off(); stop();};
+  return () => {ro.disconnect(); off(); stop(); live.playback = undefined;};
  });
+ // The client screen plays the same slideshow on this window's clock; the music stays here.
+ const share = () => {live.playback = {show: show.id, playing, time, at: Date.now()};};
+ $effect(() => {if (!playing) share();});
  // Prepare slide images for the preview whenever slides change.
  $effect(() => {
   void JSON.stringify(show.slides); void images.tick;
@@ -87,11 +91,15 @@
   playing = true;
   clock = performance.now() - time * 1000;
   if (music.length) startTrack(time);
+  share();
+  let shared = performance.now();
   const tick = () => {
    if (!playing) return;
    time = audio && !audio.paused ? trackStart + audio.currentTime : (performance.now() - clock) / 1000;
    if (audio && !audio.paused) clock = performance.now() - time * 1000;
    if (time >= tl.total) {time = tl.total; stop(); return;}
+   // Correct the client's clock now and then, since the music clock leads.
+   if (performance.now() - shared > 1000) {shared = performance.now(); share();}
    paint();
    raf = requestAnimationFrame(tick);
   };

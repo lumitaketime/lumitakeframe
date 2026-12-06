@@ -4,6 +4,7 @@
  import {t, loadPrefs} from './i18n.svelte.ts';
  import {drag} from './drag.svelte.ts';
  import {tagKey} from './tags.ts';
+ import {initPresenter} from './presenter.svelte.ts';
  import Home from './components/Home.svelte';
  import Workspace from './components/Workspace.svelte';
 
@@ -11,6 +12,7 @@
  onMount(() => {
   loadPrefs();
   void store.loadUser().finally(() => ready = true);
+  const stopPresenter = initPresenter();
   const key = (e: KeyboardEvent) => {
    if (!store.project) return;
    const el = e.target as HTMLElement;
@@ -29,7 +31,7 @@
   addEventListener('keydown', key);
   document.addEventListener('visibilitychange', hide);
   addEventListener('pagehide', hide);
-  return () => {removeEventListener('keydown', key); document.removeEventListener('visibilitychange', hide); removeEventListener('pagehide', hide);};
+  return () => {stopPresenter(); removeEventListener('keydown', key); document.removeEventListener('visibilitychange', hide); removeEventListener('pagehide', hide);};
  });
 </script>
 

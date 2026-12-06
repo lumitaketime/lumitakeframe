@@ -8,6 +8,7 @@
  import {hasOriginal} from '../images.ts';
  import {links} from '../importer.svelte.ts';
  import type {Photo} from '../model.ts';
+ import {live} from '../presenter.svelte.ts';
 
  type Mode = 'grid' | 'loupe' | 'compare' | 'survey';
  let mode = $state<Mode>(store.browser.photo ? 'loupe' : 'grid');
@@ -62,6 +63,9 @@
  });
  const comparePair = $derived(store.photoSel.length >= 2 ? store.photoSel.slice(0, 2) : [current, photos[photos.findIndex(p => p.id === current) + 1]?.id].filter(Boolean));
  const survey = $derived(store.photoSel.length > 1 ? store.photoSel.slice(0, 12) : [current]);
+ // The client screen follows the photo or comparison on screen here.
+ $effect(() => {live.browser = {mode, current, compare: comparePair, survey};});
+ $effect(() => () => {live.browser = undefined;});
  const date = (ms?: number) => ms ? new Date(ms).toLocaleString() : '—';
 </script>
 

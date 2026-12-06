@@ -19,6 +19,8 @@
  import Theater from './Theater.svelte';
  import WallEditor from './WallEditor.svelte';
  import ShowEditor from './ShowEditor.svelte';
+ import PresentPanel from './PresentPanel.svelte';
+ import {display} from '../presenter.svelte.ts';
 
  let spec = $state<null | 'album' | 'card' | 'resize'>(null);
  let wizard = $state(false);
@@ -30,6 +32,7 @@
  let sidebar = $state(true);
  let inspector = $state(true);
  let focusNote = $state('');
+ let presenting = $state(false);
  let designer: Designer | undefined = $state();
  const project = $derived(store.project!);
  const design = $derived(store.design);
@@ -83,6 +86,7 @@
  async function home() { await store.close(); }
  const savedLabel = $derived(store.saving ? t('儲存中…', 'Saving…') : store.savedAt ? t('已儲存', 'Saved') : '');
  const pagesLabel = $derived(design ? `${design.spreads.length} ${t('跨頁', 'spreads')} · ${store.pages(design)} ${t('頁', 'pages')}` : '');
+ const screenLabel = $derived({follow: t('客戶：跟隨', 'Client: following'), hold: t('客戶：定格', 'Client: holding'), black: t('客戶：黑畫面', 'Client: black'), logo: t('客戶：工作室', 'Client: studio')}[display.screen]);
  const openNotes = $derived(design ? design.spreads.reduce((n, s) => n + s.notes.filter(x => !x.done).length, 0) : 0);
 </script>
 
@@ -100,6 +104,7 @@
   <span class="tabs-fill"></span>
   <button class="icon-btn" onclick={() => store.undo()} disabled={!store.canUndo} title={t('復原 (⌘Z)', 'Undo (⌘Z)')} aria-label={t('復原', 'Undo')}>↶</button>
   <button class="icon-btn" onclick={() => store.redo()} disabled={!store.canRedo} title={t('重做 (⇧⌘Z)', 'Redo (⇧⌘Z)')} aria-label={t('重做', 'Redo')}>↷</button>
+  <button class="chip present-btn" class:on={presenting} onclick={() => presenting = !presenting} title={t('客戶螢幕：投影機、電視或第二螢幕', 'Client screen: projector, TV or second monitor')} aria-expanded={presenting}>⧉<span class="label"> {display.connected ? screenLabel : t('客戶螢幕', 'Client screen')}</span>{#if display.connected}<i class="present-dot {display.screen}" aria-hidden="true"></i>{/if}</button>
   <button class="chip" onclick={() => store.browser = {open: true}} title={t('影像瀏覽器：評分與標籤', 'Image browser: rate and tag')}>◉ {t('選片', 'Cull')}</button>
   {#if design?.kind === 'album'}<button class="chip" onclick={() => wizard = true}>✦ {t('自動排版', 'Auto design')}</button>{/if}
   {#if design}
@@ -204,3 +209,4 @@
 {#if exporting && design}<ExportDialog onclose={() => exporting = false}/>{/if}
 {#if store.browser.open}<ImageBrowser/>{/if}
 {#if store.theater && design}<Theater/>{/if}
+{#if presenting}<PresentPanel onclose={() => presenting = false}/>{/if}
