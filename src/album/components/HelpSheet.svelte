@@ -40,9 +40,9 @@
    <section>
     <h3>{t('做一本相簿的四個步驟', 'Four steps to an album')}</h3>
     <ol class="help-steps">
-     <li><b>{t('整理照片', 'Photos')}</b>{t('匯入整個資料夾，在圖池或選片裡挑選、評分、排順序。', 'Import the whole folder, then pick, rate and order photos on the pool board or in Cull.')}</li>
-     <li><b>{t('排版設計', 'Design')}</b>{t('用自動排版產生整本，再用時間軸切分跨頁、右側挑版型、在畫布上拖拉微調。', 'Auto design the book, then cut spreads on the timeline, pick layouts on the right and fine-tune on the canvas.')}</li>
-     <li><b>{t('預覽校稿', 'Preview')}</b>{t('開啟預覽視窗逐頁看過，在跨頁上留下修改備註。', 'Open the preview window, go through page by page and leave notes on spreads.')}</li>
+     <li><b>{t('整理照片', 'Photos')}</b>{t('匯入整個資料夾，在圖池或選片裡挑選、評分、排順序；圖池的「✦ 智慧分組」可先依場景、連拍、色調等分堆，之後照片仍可自由拖動。', 'Import the whole folder, then pick, rate and order photos on the pool board or in Cull; Smart groups on the pool sorts them into heaps by scene, bursts, colour and more, which you can still rearrange freely.')}</li>
+     <li><b>{t('排版設計', 'Design')}</b>{t('用自動排版產生整本（「極簡留白」每個跨頁一兩張照片），再用時間軸切分跨頁、右側挑版型、在畫布上拖拉微調。', 'Auto design the book (Minimal puts one or two photos on each spread), then cut spreads on the timeline, pick layouts on the right and fine-tune on the canvas.')}</li>
+     <li><b>{t('預覽校稿', 'Preview')}</b>{t('開啟預覽視窗或劇院模式（Tab）逐頁翻閱：可抓住頁面邊緣用手翻，在跨頁上留下修改備註。', 'Open the preview window or theater mode (Tab) and turn the pages, by hand from the page edge if you like, leaving notes on spreads.')}</li>
      <li><b>{t('輸出', 'Export')}</b>{t('輸出印刷檔，或依相簿順序重新編號輸出 JPEG。', 'Export print files, or the JPEGs renumbered in album order.')}</li>
     </ol>
     <h3>{t('IG 貼文', 'Instagram posts')}</h3>

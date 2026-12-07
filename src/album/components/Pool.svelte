@@ -2,7 +2,10 @@
  // Photo pool: every photo of the project on one big board, like files on a desktop. Drag
  // photos anywhere, sort them into a grid by time, name or rating, and drag them onto the
  // spreads in the strip below. Drawn on one canvas, only what is on screen, with small
- // bitmaps when zoomed out, so thousands of photos stay smooth.
+ // bitmaps when zoomed out, so thousands of photos stay smooth. Smart groups (groups.ts) gather
+ // the photos into titled heaps by scene, similar shots, light and colour and more; the heaps
+ // stay loose: drag photos between them, click a title to take the whole heap, double-click to
+ // rename it, or dissolve them.
  import {onMount, untrack} from 'svelte';
  import {store} from '../store.svelte.ts';
  import {t, ui} from '../i18n.svelte.ts';
@@ -14,6 +17,10 @@
  import {addPhotos, newSpreadKind} from '../actions.ts';
  import {CELL, PITCH, clusterAt, columnsFor, fitBox, fitView, gridPositions, inRect, placeNew, poolOrder, readingOrder, slotBounds, zoomAt, MAX_ZOOM, MIN_ZOOM, type PoolSort, type Pos, type View} from '../pool.ts';
  import type {Photo} from '../model.ts';
+ import {featuresFor} from '../post.ts';
+ import {pickLocal, type PhotoFeatures} from '../social.ts';
+ import {smartCount} from '../autodesign.ts';
+ import {chooseGrouping, groupKindName, groupPhotos, layoutGroups, regroup, usefulKinds, type GroupBy, type PhotoGroup} from '../groups.ts';
 
  interface Item { id: string; w: number; h: number; photo: Photo }
  type Gesture =
@@ -35,10 +42,21 @@
  let zoom = $state(1);
  let fileOver = $state(false);
  let count = $state({sel: 0});
+ /** Smart groups: the menu, the analysis behind it, and a title being renamed. */
+ let groupMenu = $state(false);
+ let analysis = $state<{done: number; total: number} | null>(null);
+ let smart = $state<{auto: {by: GroupBy; why: string}; kinds: {by: GroupBy; n: number}[]; picked: string[]} | null>(null);
+ let renaming = $state<{id: string; name: string; x: number; y: number} | null>(null);
+ let heapCount = $state(0);
+ let features = new Map<string, PhotoFeatures>();
 
  // Plain (non-reactive) state for drawing, so moving photos never re-renders components.
  let items: Item[] = [];
+ let itemById = new Map<string, Item>();
  let pos: Record<string, Pos> = {};
+ let heaps: PhotoGroup[] = [];
+ /** Where the heap titles were drawn, in screen pixels, for clicks. */
+ let titles: {id: string; x: number; y: number; w: number; h: number}[] = [];
  let sel = new Set<string>();
  let used = new Map<string, number>();
  let view: View = {x: 0, y: 0, k: 1};
@@ -65,6 +83,8 @@
   const ids = photos.map(ph => ph.id), known = new Set(ids);
   const missing = ids.filter(id => !board[id]);
   const stale = Object.keys(board).filter(id => !known.has(id));
+  heaps = ($state.snapshot(p.board?.groups) ?? []).map(g => ({...g, ids: g.ids.filter(id => known.has(id))})).filter(g => g.ids.length);
+  heapCount = heaps.length;
   if (missing.length || (stale.length && ids.length)) {
    untrack(() => {
     const first = Object.keys(board).length === 0;
@@ -81,6 +101,7 @@
   }
   pos = board;
   items = untrack(() => p.photos.map(ph => ({id: ph.id, ...fitBox(ph.width / ph.height), photo: ph})));
+  itemById = new Map(items.map(it => [it.id, it]));
   void photos;
   untrack(() => {if (!viewed && size.w) fitAll(false);});
   draw.request();
@@ -146,6 +167,7 @@
    }
   };
   pass(false); pass(true);
+  paintTitles(ctx, now, dpr, k, ox, oy);
   if (gesture.t === 'marquee') {
    const g = gesture, x = Math.min(g.x0, g.x1) * k + ox, y = Math.min(g.y0, g.y1) * k + oy;
    const w = Math.abs(g.x1 - g.x0) * k, h = Math.abs(g.y1 - g.y0) * k;
@@ -155,6 +177,43 @@
   trimMiniQueue(id => visible.has(id));
   if (anim && now - anim.t0 < anim.dur) draw.request(); else anim = undefined;
  }
+ /** Each heap's title above its photos, with a thin line as wide as the heap. */
+ function paintTitles(ctx: CanvasRenderingContext2D, now: number, dpr: number, k: number, ox: number, oy: number) {
+  titles = [];
+  if (!heaps.length) return;
+  const fs = Math.max(11, Math.min(19, 30 * view.k)) * dpr;
+  for (const g of heaps) {
+   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, live = 0;
+   for (const id of g.ids) {
+    if (!pos[id]) continue;
+    const [cx, cy] = at(id, now);
+    x0 = Math.min(x0, cx - CELL / 2); x1 = Math.max(x1, cx + CELL / 2); y0 = Math.min(y0, cy - CELL / 2);
+    if (!dimId(id)) live++;
+   }
+   if (x0 === Infinity) continue;
+   const sx = x0 * k + ox, sy = y0 * k + oy - 10 * dpr, w = (x1 - x0) * k;
+   if (sy < -40 * dpr || sx > ctx.canvas.width || sx + w < 0 || sy > ctx.canvas.height + fs) continue;
+   ctx.globalAlpha = live ? 1 : .35;
+   ctx.strokeStyle = colors.muted; ctx.lineWidth = dpr; ctx.globalAlpha *= .5;
+   ctx.beginPath(); ctx.moveTo(sx, sy + 3 * dpr); ctx.lineTo(sx + w, sy + 3 * dpr); ctx.stroke();
+   ctx.globalAlpha = live ? 1 : .35;
+   ctx.font = `600 ${fs}px -apple-system, "PingFang TC", "Noto Sans TC", sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+   let name = g.name;
+   const room = Math.max(w, 120 * dpr);
+   while (name.length > 3 && ctx.measureText(name).width > room - 40 * dpr) name = name.slice(0, -1);
+   if (name !== g.name) name += '…';
+   const tw = ctx.measureText(name).width;
+   ctx.fillStyle = colors.stage; ctx.globalAlpha *= .85; ctx.fillRect(sx - 4 * dpr, sy - fs - 2 * dpr, tw + 8 * dpr, fs + 6 * dpr);
+   ctx.globalAlpha = live ? 1 : .35;
+   ctx.fillStyle = colors.text; ctx.fillText(name, sx, sy - 2 * dpr);
+   ctx.font = `${fs * .82}px -apple-system, sans-serif`; ctx.fillStyle = colors.muted;
+   ctx.fillText(String(g.ids.length), sx + tw + 8 * dpr, sy - 2 * dpr);
+   ctx.globalAlpha = 1;
+   titles.push({id: g.id, x: sx / dpr - 4, y: (sy - fs) / dpr - 4, w: (tw + 40 * dpr) / dpr, h: fs / dpr + 10});
+  }
+ }
+ const dimId = (id: string) => {const it = itemById.get(id); return it ? dim(it.photo) : true;};
+ const titleHit = (sx: number, sy: number) => titles.find(r => sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h);
  function decorate(ctx: CanvasRenderingContext2D, it: Item, x: number, y: number, w: number, h: number, dpr: number, selected: boolean) {
   const big = Math.max(w, h);
   if (selected || hover === it.id) {
@@ -234,6 +293,13 @@
   const {sx, sy} = local(e);
   if (e.button === 1 || (e.button === 0 && space)) {gesture = {t: 'pan', sx, sy, vx: view.x, vy: view.y, moved: false}; canvas.style.cursor = 'grabbing'; e.preventDefault(); return;}
   if (e.button !== 0) return;
+  const title = titleHit(sx, sy), heap = title && heaps.find(g => g.id === title.id);
+  if (heap) {
+   const additive = e.shiftKey || e.metaKey || e.ctrlKey || multi;
+   select(additive ? new Set([...sel, ...heap.ids]) : heap.ids);
+   gesture = {t: 'press', id: heap.ids[0], sx, sy, additive: false, keep: false, touch};
+   return;
+  }
   const id = hit(sx, sy), additive = e.shiftKey || e.metaKey || e.ctrlKey || multi;
   if (id) {
    const was = sel.has(id);
@@ -279,7 +345,7 @@
   } else if (h.t === 'none' && !e.buttons) {
    const id = hit(sx, sy);
    if (id !== hover) {hover = id; draw.request();}
-   canvas!.style.cursor = space ? 'grab' : id ? 'pointer' : 'default';
+   canvas!.style.cursor = space ? 'grab' : id || titleHit(sx, sy) ? 'pointer' : 'default';
   }
  }
  function up(e: PointerEvent) {
@@ -294,7 +360,14 @@
   } else if (g.t === 'move' && (g.dx || g.dy)) {
    const moved = g.ids.map(id => [id, [Math.round(pos[id][0] + g.dx), Math.round(pos[id][1] + g.dy)]] as [string, Pos]);
    pos = {...pos, ...Object.fromEntries(moved)};
-   store.edit(() => {const b = project.board ??= {pos: {}}; for (const [id, xy] of moved) b.pos[id] = xy;});
+   // Photos dropped on another heap join it; dropped away from every heap, they leave theirs.
+   const before = heaps;
+   if (heaps.length) {heaps = regroup(heaps, pos, g.ids); heapCount = heaps.length;}
+   store.edit(() => {
+    const b = project.board ??= {pos: {}};
+    for (const [id, xy] of moved) b.pos[id] = xy;
+    if (before.length) b.groups = heaps.map(h => ({id: h.id, name: h.name, ids: h.ids.slice()}));
+   });
   } else if (g.t === 'marquee') select(sel);
   else if (g.t === 'pan') {setView(view); if (!g.moved && e.pointerType === 'touch' && !multi) select([]);}
   draw.request();
@@ -308,8 +381,66 @@
   startDrag(e, () => ({photos: ordered}), {thumb: thumbUrls[ordered[0]], label: ordered.length > 1 ? t(`${ordered.length} 張`, `${ordered.length} photos`) : store.photo(ordered[0])?.name});
  }
  function open(e: MouseEvent) {
-  const {sx, sy} = local(e), id = hit(sx, sy);
+  const {sx, sy} = local(e), title = titleHit(sx, sy);
+  if (title) {
+   const g = heaps.find(h => h.id === title.id);
+   if (g) renaming = {id: g.id, name: g.name, x: title.x, y: title.y};
+   return;
+  }
+  const id = hit(sx, sy);
   if (id) store.browser = {open: true, photo: id};
+ }
+ function rename(id: string, name: string) {
+  renaming = null;
+  const clean = name.trim();
+  if (!clean) return;
+  heaps = heaps.map(h => h.id === id ? {...h, name: clean} : h);
+  store.edit(() => {const g = project.board?.groups?.find(h => h.id === id); if (g) g.name = clean;});
+  draw.request();
+ }
+
+ // Smart groups.
+ /** Measures the photos (once) and works out which groupings suit them. */
+ async function analyse() {
+  const photos = project.photos;
+  if (analysis) return;
+  if (!photos.some(p => !features.has(p.id))) {plan(); return;}
+  analysis = {done: 0, total: photos.length};
+  try {
+   features = await featuresFor(photos, (done, total) => analysis = {done, total});
+  } finally {analysis = null;}
+  plan();
+ }
+ function plan() {
+  const photos = project.photos;
+  const picked = photos.length >= 6 ? pickLocal({pool: photos, count: smartCount(photos.length, 'minimal'), style: 'editorial', features, seed: 1, lang: ui.lang}, store.aspectOf).ids : [];
+  const c = {features, aspectOf: store.aspectOf, lang: ui.lang, picked};
+  const auto = chooseGrouping(photos, c);
+  const kinds = usefulKinds(photos, c);
+  if (!kinds.includes(auto.by)) kinds.unshift(auto.by);
+  smart = {auto, picked, kinds: kinds.map(by => ({by, n: groupPhotos(photos, by, c).length}))};
+ }
+ function applyGroups(by: GroupBy) {
+  if (!smart) return;
+  const photos = project.photos;
+  const groups = groupPhotos(photos, by, {features, aspectOf: store.aspectOf, lang: ui.lang, picked: smart.picked});
+  if (groups.length < 1) return;
+  const stamp = Date.now().toString(36);
+  heaps = groups.map(g => ({...g, id: `${g.id}-${stamp}`}));
+  heapCount = heaps.length;
+  const order = heaps.flatMap(g => g.ids);
+  // Wide enough for the heaps to sit side by side, with the gaps and titles between them.
+  const next = layoutGroups(heaps.map(g => g.ids), columnsFor(Math.max(order.length, 12) * 1.8 + heaps.length * 3, size.w, size.h));
+  store.edit(() => {const b = project.board ??= {pos: {}}; b.groups = heaps.map(h => ({id: h.id, name: h.name, ids: h.ids.slice()})); b.groupBy = by;});
+  settle(next, true, order);
+  groupMenu = false;
+  store.notify(t(`已依「${groupKindName(by, 'zh')}」分成 ${heaps.length} 組：照片可拖到別組，點標題可整組選取，雙擊標題改名`, `Grouped by ${groupKindName(by, 'en').toLowerCase()} into ${heaps.length} heaps: drag photos between them, click a title to take a heap, double-click to rename`));
+ }
+ function dissolve() {
+  heaps = []; heapCount = 0; groupMenu = false;
+  store.edit(() => {if (project.board) {project.board.groups = []; delete project.board.groupBy;}});
+  draw.request();
+  store.notify(t('已取消分組，照片位置不變', 'Groups removed; the photos stay where they are'));
  }
 
  // Arranging.
@@ -329,6 +460,7 @@
  }
  function arrange(by: PoolSort) {
   const ids = targets(), all = ids.length === items.length;
+  if (all && heaps.length) {heaps = []; heapCount = 0; store.quiet(() => {if (project.board) project.board.groups = [];});}
   const chosen = new Set(ids);
   const order = poolOrder(project.photos.filter(p => chosen.has(p.id)), by, Math.floor(Math.random() * 1e9));
   const b = slotBounds(pos, ids);
@@ -338,6 +470,7 @@
  }
  function tidy() {
   const ids = targets(), all = ids.length === items.length;
+  if (all && heaps.length) {heaps = []; heapCount = 0; store.quiet(() => {if (project.board) project.board.groups = [];});}
   const order = readingOrder(pos, ids), b = slotBounds(pos, ids);
   if (!b) return;
   const cols = Math.max(1, Math.round((b.w + PITCH - CELL) / PITCH));
@@ -415,6 +548,8 @@
 
 <div class="pool">
  <div class="pool-tools">
+  <button class="chip primary pool-smart" class:on={groupMenu} onclick={() => {groupMenu = !groupMenu; if (groupMenu) void analyse();}} disabled={!total} aria-expanded={groupMenu} data-testid="pool-group">✦ {t('智慧分組', 'Smart groups')}</button>
+  <span class="pool-sep"></span>
   <span class="pool-label">{count.sel > 1 ? t(`排列選取的 ${count.sel} 張`, `Arrange ${count.sel} selected`) : t('排列全部', 'Arrange all')}</span>
   {#each sorts as [k, zh, en] (k)}<button class="chip" onclick={() => arrange(k)} disabled={!total}>{t(zh, en)}</button>{/each}
   <button class="chip" onclick={tidy} disabled={!total} title={t('照目前的位置對齊成格線，不改變先後', 'Snap to a grid, keeping the current order')}>⊞ {t('整齊對齊', 'Tidy')}</button>
@@ -451,6 +586,37 @@
     <button class="btn primary" onclick={async () => importHere(await pickFiles('image/*,.heic,.heif', true, true))}>＋ {t('匯入資料夾', 'Import a folder')}</button>
    </div>
   {/if}
+  {#if groupMenu}
+   <div class="pool-groups" data-testid="pool-groups">
+    <div class="pool-groups-head">
+     <b>{t('智慧分組', 'Smart groups')}</b>
+     <button class="icon-btn" onclick={() => groupMenu = false} aria-label={t('關閉', 'Close')}>✕</button>
+    </div>
+    <p class="hint">{t('依拍攝時間、畫面和資料把照片分堆，只是起點：照片可拖到別堆，標題可改名，也能隨時取消。', 'Sorts the photos into heaps by time, look and data. Only a starting point: drag photos between heaps, rename titles, or remove the groups any time.')}</p>
+    {#if analysis}
+     <p class="pool-groups-busy">{t('正在看照片…', 'Looking at the photos…')} {analysis.done} / {analysis.total}</p>
+     <div class="bar"><i style:width="{analysis.total ? analysis.done / analysis.total * 100 : 0}%"></i></div>
+    {:else if smart}
+     <button class="pool-groups-auto" onclick={() => applyGroups(smart!.auto.by)} data-testid="pool-group-auto">
+      <span>✦ {t('推薦', 'Suggested')}：<b>{groupKindName(smart.auto.by, ui.lang)}</b> · {smart.kinds.find(k => k.by === smart!.auto.by)?.n ?? ''} {t('組', 'heaps')}</span>
+      <small>{smart.auto.why}</small>
+     </button>
+     <div class="pool-groups-list">
+      {#each smart.kinds.filter(k => k.by !== smart!.auto.by) as k (k.by)}
+       <button class="chip" onclick={() => applyGroups(k.by)} data-testid="pool-group-{k.by}">{groupKindName(k.by, ui.lang)} <small>{k.n}</small></button>
+      {/each}
+     </div>
+     {#if heapCount}<button class="btn block" onclick={dissolve} data-testid="pool-group-off">{t('取消分組（照片位置不變）', 'Remove groups (photos stay put)')}</button>{/if}
+    {/if}
+   </div>
+  {/if}
+  {#if renaming}
+   <input class="pool-rename" style:left="{renaming.x}px" style:top="{renaming.y}px" value={renaming.name} data-testid="pool-rename"
+    aria-label={t('分組名稱', 'Group name')}
+    onkeydown={e => {if (e.key === 'Enter') rename(renaming!.id, e.currentTarget.value); else if (e.key === 'Escape') renaming = null;}}
+    onblur={e => {if (renaming) rename(renaming.id, e.currentTarget.value);}}
+    {@attach el => {el.focus(); el.select();}}/>
+  {/if}
   {#if count.sel && store.design}
    <div class="pool-actions">
     <span>{t(`已選 ${count.sel} 張`, `${count.sel} selected`)}</span>
@@ -458,6 +624,6 @@
     <button class="chip primary" onclick={() => toAlbum(true)} title="Shift+Enter">＋ {t('放入新跨頁', 'New spread')}</button>
    </div>
   {/if}
-  <p class="pool-hint">{t('拖曳移動 · 空白處拖曳框選 · 拖到下方跨頁即可放入相簿 · 滾輪捲動 · ⌘／Ctrl＋滾輪縮放 · 空白鍵＋拖曳平移 · 雙擊放大檢視 · 0–5 評分', 'Drag to move · drag on empty space to select · drop on a spread below to place · scroll to pan · ⌘/Ctrl+scroll to zoom · Space+drag to pan · double-click to view · 0–5 to rate')}</p>
+  <p class="pool-hint">{t('拖曳移動 · 空白處拖曳框選 · 拖到下方跨頁即可放入相簿 · 滾輪捲動 · ⌘／Ctrl＋滾輪縮放 · 空白鍵＋拖曳平移 · 雙擊放大檢視 · 點分組標題整組選取、雙擊改名 · 0–5 評分', 'Drag to move · drag on empty space to select · drop on a spread below to place · scroll to pan · ⌘/Ctrl+scroll to zoom · Space+drag to pan · double-click to view · click a group title to take the heap, double-click to rename · 0–5 to rate')}</p>
  </div>
 </div>

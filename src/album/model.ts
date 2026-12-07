@@ -153,7 +153,7 @@ export interface Project {
  id: Id; name: string; created: number; updated: number; photos: Photo[]; tags: string[];
  designs: Design[]; walls: Wall[]; shows: Show[]; assets: Asset[]; storeOriginals: boolean;
  /** Photo pool board: where each photo sits, as slot centres in board units. */
- board?: {pos: Record<Id, [number, number]>};
+ board?: {pos: Record<Id, [number, number]>; groups?: {id: Id; name: string; ids: Id[]}[]; groupBy?: string};
  version: 1;
 }
 

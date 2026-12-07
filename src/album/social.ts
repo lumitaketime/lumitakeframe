@@ -404,6 +404,8 @@ export interface PhotoFeatures {
  color: number;
  /** 64-bit difference hash as 16 hex digits, for spotting near-duplicates. */
  hash: string;
+ /** Mean yellow–blue balance, about −1..1: above zero warm, below cool. */
+ warm?: number;
 }
 /** Measures a small RGBA image (a thumbnail drawn to about 100 px). */
 export function imageFeatures(rgba: ArrayLike<number>, w: number, h: number): PhotoFeatures {
@@ -441,7 +443,7 @@ export function imageFeatures(rgba: ArrayLike<number>, w: number, h: number): Ph
   for (let x = 0; x < 8; x++) byte = (byte << 1) | (row[x] > row[x + 1] ? 1 : 0);
   hash += byte.toString(16).padStart(2, '0');
  }
- return {sharp: Math.log1p(Math.max(0, variance)), light: N ? sum / N / 255 : .5, clip: N ? clip / N : 0, color, hash};
+ return {sharp: Math.log1p(Math.max(0, variance)), light: N ? sum / N / 255 : .5, clip: N ? clip / N : 0, color, hash, warm: myb / 255};
 }
 export function hashDistance(a: string, b: string): number {
  if (!a || !b || a.length !== b.length) return 64;
