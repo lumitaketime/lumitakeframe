@@ -10,12 +10,11 @@
  import {addAsset, assetUrls, closeCache, currentProject, image, images, openCache} from '../cache.svelte.ts';
  import {registerFont} from '../fonts.ts';
  import {closeImage, decodeOriginal, sessionOriginals} from '../images.ts';
- import {geometry} from '../units.ts';
  import {builtinRoomImage, drawPrint, drawWall, outer, roomInfo} from '../wall.ts';
  import {ASPECTS, drawFrame, musicOf, prepareSlides, timeline, type Sources} from '../show.ts';
  import {CHANNEL, actualSize, bounds, gridOf, playhead, rulerLength, type DisplayState, type Scene, type ToClient, type ToPresenter} from '../present.ts';
  import type {Source} from '../render.ts';
- import SpreadCanvas from './SpreadCanvas.svelte';
+ import PageTurn from './PageTurn.svelte';
 
  let st = $state.raw<DisplayState | null>(null);
  let size = $state({w: innerWidth, h: innerHeight});
@@ -37,8 +36,8 @@
   const d = store.project?.designs.find(x => x.id === scene.design);
   const s = d && (d.spreads.find(x => x.id === scene.spread) ?? (d.cover?.id === scene.spread ? d.cover : undefined));
   if (!d || !s) return undefined;
-  const g = geometry(d.spec, s.kind);
-  return {d, s, width: Math.floor(Math.min(size.w * .94, size.h * .94 * g.w / g.h))};
+  const views = d.cover ? [d.cover, ...d.spreads] : d.spreads;
+  return {d, s, views, index: views.indexOf(s)};
  });
 
  onMount(() => {
@@ -241,7 +240,8 @@
  {:else if visible === 'spread'}
   {#if spreadView}
    <div class="display-center">
-    {#key spreadView.s.id}<SpreadCanvas spec={spreadView.d.spec} spread={spreadView.s} width={spreadView.width} quality="proxy" cls="display-spread"/>{/key}
+    <!-- Albums turn their pages as the main window moves on; other designs change straight away. -->
+    {#key spreadView.d.id}<PageTurn spec={spreadView.d.spec} views={spreadView.d.kind === 'album' ? spreadView.views : [spreadView.s]} index={spreadView.d.kind === 'album' ? spreadView.index : 0} margin={.94} cls="display-spread"/>{/key}
    </div>
   {/if}
  {:else if canvasScene}

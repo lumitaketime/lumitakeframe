@@ -1,8 +1,9 @@
 <script lang="ts">
- // Controls for the client screen: open it, choose what the client sees, and calibrate
- // real-size wall art on a projector.
+ // Controls for the preview window: open it, choose what it shows, how album pages change, and
+ // calibrate real-size wall art on a projector.
  import {store} from '../store.svelte.ts';
- import {t} from '../i18n.svelte.ts';
+ import {t, ui} from '../i18n.svelte.ts';
+ import {setTurnStyle, turn, TURN_STYLES, turnName} from '../turn.svelte.ts';
  import {closeDisplay, display, openDisplay, setRuler, setScale, setScreen, setWallView} from '../presenter.svelte.ts';
  import {actualSize, bounds, calibrate, rulerLength, type ScreenMode} from '../present.ts';
  import {outer} from '../wall.ts';
@@ -70,6 +71,10 @@
   <p class="hint">{display.screen === 'hold'
    ? t('定格中：你可以自由瀏覽或修改，預覽視窗不會跟著變。', 'Holding: browse or edit freely; the preview window stays as it is.')
    : t('跟隨時，預覽視窗顯示你目前的跨頁、選片的照片、掛畫或幻燈片。', 'When following, the preview window shows your current spread, the photo in the browser, wall art or slideshow.')}</p>
+  <h4>{t('相簿換頁', 'Album pages')}</h4>
+  <div class="seg" role="group" aria-label={t('相簿換頁', 'Album pages')}>
+   {#each TURN_STYLES as s (s)}<button class:on={turn.style === s} onclick={() => setTurnStyle(s)}>{turnName(s, ui.lang)}</button>{/each}
+  </div>
   {#if !display.fullscreen}<p class="hint warn">{t('預覽視窗還不是全螢幕：在那個視窗雙擊或按 F。', 'The preview window is not full screen yet: double-click it or press F there.')}</p>{/if}
 
   <h4>{t('掛畫顯示', 'Wall art')}</h4>
