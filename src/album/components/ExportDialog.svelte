@@ -111,8 +111,10 @@
    {#if mode === 'social'}
     <label class="field">{t('JPG 品質', 'JPEG quality')} <span>{Math.round(quality * 100)}</span><input type="range" min=".7" max=".95" step=".01" bind:value={quality}/></label>
     {#if design.social && (design.social.caption || design.social.hashtags.length)}
-     <label class="field">{t('文案', 'Caption')}<textarea rows="4" readonly value={captionText(design.social)}></textarea></label>
-     <button class="chip" onclick={copyCaption}><Icon name="copy" size={14}/>{t('複製文案', 'Copy caption')}</button>
+     <div class="export-caption">
+      <label class="field">{t('文案', 'Caption')}<textarea rows="3" readonly value={captionText(design.social)}></textarea></label>
+      <button class="chip" onclick={copyCaption}><Icon name="copy" size={14}/>{t('複製文案', 'Copy caption')}</button>
+     </div>
     {/if}
    {:else if mode === 'print' || mode === 'splits'}
     <label class="field">{t('JPG 品質', 'JPEG quality')} <span>{Math.round(quality * 100)}</span><input type="range" min=".7" max="1" step=".01" bind:value={quality}/></label>
