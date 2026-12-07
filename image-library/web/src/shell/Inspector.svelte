@@ -1,9 +1,13 @@
 <script>
-  /** 資訊欄：目前位置（硬碟或資料夾）的資訊；沒有特定位置時顯示整個資料庫的摘要。內容不透明，不用玻璃。 */
+  /**
+   * 資訊欄：目前位置（硬碟或資料夾）的資訊；沒有特定位置時顯示整個資料庫的摘要。內容不透明，不用玻璃。
+   * 選到照片或影片時，改顯示和看照片畫面同一份的照片資訊（預覽、AI 描述、我的最愛、顏色標籤、關鍵字）。
+   */
   import { t, formatNumber, formatBytes } from "../i18n/index.svelte.js";
   import { catalog, catalogTotals } from "../data/catalog.svelte.js";
   import CategoryCard from "../views/CategoryCard.svelte";
   import DocInsight from "../views/DocInsight.svelte";
+  import PhotoDetails from "../views/PhotoDetails.svelte";
 
   let { info = null } = $props();
   const totals = $derived(catalogTotals());
@@ -31,6 +35,13 @@
   });
 </script>
 
+{#snippet category()}<CategoryCard target={info.category} />{/snippet}
+
+{#if info?.image}
+  {#key info.image}
+    <PhotoDetails id={info.image} preview onopen={info.openImage} extra={info.category ? category : null} />
+  {/key}
+{:else}
 <aside class="inspector" aria-label={t("info.title")}>
   <header>
     <h2 class="mac-headline">{shown.title}</h2>
@@ -71,6 +82,7 @@
     {/if}
   {/if}
 </aside>
+{/if}
 
 <style>
   .inspector { box-sizing: border-box; width: 100%; height: 100%; overflow-y: auto; padding: var(--space-4); background: var(--control-bg); color: var(--label-primary); }

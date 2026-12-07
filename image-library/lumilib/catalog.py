@@ -314,7 +314,8 @@ def items_page(conn: sqlite3.Connection, *, root_id: int | None = None, path: st
                  "(SELECT ok FROM file_covers c WHERE c.file_id = f.id) AS cover")
 
     if kind is not None:
-        kinds = KIND_GROUPS.get(kind)
+        # all＝所有類型（「空間與重複 → 大檔案」：全部硬碟上的檔案依大小排）
+        kinds = tuple(k for ks in KIND_GROUPS.values() for k in ks) if kind == "all" else KIND_GROUPS.get(kind)
         if not kinds:
             return None
         marks = ",".join("?" * len(kinds))

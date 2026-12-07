@@ -317,8 +317,9 @@
       <span class="badge"><Icon name="sparkles" size={20} weight="medium" /></span>
       <div>
         <h1 class="mac-title-2">{t("ai.title")}</h1>
-        <p class="mac-callout sub">{t("ai.lead")} {#if st}<a class="model" href="/settings/assistant" onclick={(e) => { e.preventDefault(); navigate("/settings/assistant"); }}>{st.service ? `${st.service} · ` : ""}{st.model}</a>
-          · <a class="model" href="/settings/assistant" onclick={(e) => { e.preventDefault(); navigate("/settings/assistant"); }}>{t("ai.permChip", { level: t(`set.ai.perm.${st.permission}`) })}</a>{/if}</p>
+        <!-- 模型名稱、權限等級是技術細節：收在「助理設定」裡，這裡只留一個入口 -->
+        <p class="mac-callout sub">{t("ai.lead")} {#if st}<a class="model" href="/settings/assistant" title={`${st.service ? `${st.service} · ` : ""}${st.model}`}
+          onclick={(e) => { e.preventDefault(); navigate("/settings/assistant"); }}>{t("ai.settingsLink")}</a>{/if}</p>
       </div>
     </header>
 

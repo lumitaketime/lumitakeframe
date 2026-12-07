@@ -18,8 +18,6 @@
   import { resolveCat } from "./lib/settings.js";
   import AiSetup from "./components/AiSetup.svelte";
   import Timeline from "./pages/Timeline.svelte";
-  import Explore from "./pages/Explore.svelte";
-  import Search from "./pages/Search.svelte";
   import Find from "./pages/Find.svelte";
   import Assistant from "./pages/Assistant.svelte";
   import Browse from "./pages/Browse.svelte";
@@ -34,8 +32,6 @@
   import Dupes from "./pages/Dupes.svelte";
   import Pending from "./pages/Pending.svelte";
   import Activity from "./pages/Activity.svelte";
-  import Tools from "./pages/Tools.svelte";
-  import Keywords from "./pages/Keywords.svelte";
   import SmartAlbum from "./pages/SmartAlbum.svelte";
   import Person from "./pages/Person.svelte";
   import Settings from "./pages/Settings.svelte";
@@ -43,13 +39,13 @@
   import AppSidebar from "./shell/AppSidebar.svelte";
   import AppToolbar from "./shell/AppToolbar.svelte";
   import PathBar from "./shell/PathBar.svelte";
-  import PhotoTabs from "./shell/PhotoTabs.svelte";
+  import TabBar from "./shell/TabBar.svelte";
   import Inspector from "./shell/Inspector.svelte";
   import StatusBar from "./shell/StatusBar.svelte";
   import { frame, pageFrame, toggleSidebar, toggleInfo, setSidebarWidth, SIDEBAR_MIN, SIDEBAR_MAX, INFO_BREAK, DRAWER_BREAK } from "./shell/frame.svelte.js";
   import { loadCatalog } from "./data/catalog.svelte.js";
   import { setView } from "./views/prefs.svelte.js";
-  import { t } from "./i18n/index.svelte.js";
+  import { t, formatNumber } from "./i18n/index.svelte.js";
   import { api } from "./lib/api.js";
   import { app, selection, viewer, refresh, toast, macOverlayTitleBar } from "./lib/state.svelte.js";
   import { route, navigate, link } from "./lib/router.svelte.js";
@@ -89,9 +85,35 @@
 
   const seg = $derived(route.path.split("/").filter(Boolean));
   const page = $derived(seg[0] || "");
-  // 照片圖庫沿用的頁面：收在「照片」底下，用分頁切換
-  const PHOTO_PAGES = new Set(["", "welcome", "favorites", "videos", "albums", "explore", "people", "keywords", "tools", "similar"]);
+  // 「照片」底下的幾種看法：全部、我的最愛、影片、截圖、相簿、人物（有開人臉辨識才有），用同一排分段按鈕切換
+  const PHOTO_PAGES = new Set(["", "welcome", "favorites", "videos", "screenshots", "albums", "people"]);
   const photoPage = $derived(PHOTO_PAGES.has(page));
+  const photoTabs = $derived([
+    { value: "", label: t("photos.all"), href: "/" },
+    { value: "favorites", label: t("photos.favorites"), href: "/favorites" },
+    { value: "videos", label: t("photos.videos"), href: "/videos" },
+    { value: "screenshots", label: t("photos.screenshots"), href: "/screenshots" },
+    { value: "albums", label: t("photos.albums"), href: "/albums" },
+    ...(app.server?.ui?.face_enabled ? [{ value: "people", label: t("photos.people"), href: "/people" }] : []),
+  ]);
+  // 空間與重複：重複的資料夾、重複的檔案、幾乎一樣的照片、最大的檔案
+  const spaceTab = $derived(["files", "similar", "large"].includes(route.query.tab) ? route.query.tab : "folders");
+  const spaceTabs = $derived([
+    { value: "folders", label: t("dupes.folders"), href: "/duplicates" },
+    { value: "files", label: t("dupes.files"), href: "/duplicates?tab=files" },
+    { value: "similar", label: t("space.similar"), href: "/duplicates?tab=similar" },
+    { value: "large", label: t("space.large"), href: "/duplicates?tab=large" },
+  ]);
+
+  // 舊的網址（照片圖庫的探索、整理工具、檔案分析、照片搜尋）：轉到合併後的新位置，書籤和喜好項目都還能用
+  const MOVED = { explore: "/", keywords: "/", similar: "/duplicates?tab=similar", insights: "/category" };
+  $effect(() => {
+    const to = page === "tools" ? (seg[1] === "screens" ? "/screenshots" : seg[1] === "duplicates" ? "/duplicates?tab=similar" : "/duplicates?tab=large")
+      : page === "search" ? `/find${route.query.q ? `?q=${encodeURIComponent(route.query.q)}` : ""}`
+      : page === "people" && !app.server?.ui?.face_enabled && app.server ? "/"
+      : MOVED[page];
+    if (to) navigate(to, { replace: true });
+  });
   const pf = $derived(pageFrame());
   const crumbs = $derived(pf?.crumbs || []);
   const title = $derived(
@@ -100,11 +122,10 @@
         : page === "duplicates" ? t("nav.duplicates")
           : page === "kind" ? t(`kind.${seg[1]}`)
           : page === "label" ? t(`label.${seg[1]}`)
-          : page === "insights" ? t("nav.insights")
-          : page === "category" ? (seg[1] === "review" ? t("cat.review.title")
+          : page === "category" ? (!seg[1] ? t("nav.categories") : seg[1] === "review" ? t("cat.review.title")
             : categoryName(catalogState.categories.find((c) => c.key === seg[1]) || { key: seg[1] }, t))
           : page === "pending" ? t("nav.pending")
-          : page === "activity" ? t("nav.scanProgress")
+          : page === "activity" ? t("nav.activity")
           : page === "drives" ? t("nav.drives")
           : page === "settings" ? (resolveCat(seg[1] || "") ? t(`set.cat.${resolveCat(seg[1])}`) : t("nav.settings"))
             : page === "search" || page === "find" ? t("nav.search") : page === "assistant" ? t("nav.assistant") : "");
@@ -219,11 +240,11 @@
     }
     for (const j of [...recent].reverse()) {
       if (j.id <= seenJob) continue;
-      if (j.error) toast(`${j.label}失敗：${j.error}`, "error");
+      if (j.error) toast(t("job.failed", { what: j.label, error: j.error }), "error");
       else if (j.kind === "export" && j.result?.dest && app.server?.local) {
         const dest = j.result.dest;
-        toast(j.message, "info", 10000, { label: "在 Finder 中顯示", run: () => api("/api/reveal-path", { body: { path: dest } }).catch((e) => toast(e.message, "error")) });
-      } else if (NOTIFY.has(j.kind)) toast(`${j.label}完成：${j.message}`, "info", 6000);
+        toast(j.message, "info", 10000, { label: t("menu.reveal"), run: () => api("/api/reveal-path", { body: { path: dest } }).catch((e) => toast(e.message, "error")) });
+      } else if (NOTIFY.has(j.kind)) toast(t("job.done", { what: j.label, message: j.message }), "info", 6000);
     }
     seenJob = Math.max(seenJob, ...ids);
   }
@@ -231,7 +252,7 @@
   async function answerConfirm(start) {
     try {
       app.server.jobs = await api("/api/analysis/confirm", { body: { start } });
-      toast(start ? "開始 AI 分析" : "好的，下次掃描到新照片時再問你；也可以在設定按「掃描並分析全部」");
+      toast(start ? t("ask.started") : t("ask.later"));
     } catch (e) {
       toast(e.message, "error");
     }
@@ -343,9 +364,11 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <!-- Mac App：工具列的空白處可以拖曳視窗、按兩下放大（按鈕與輸入框不受影響） -->
       <div class="bar" data-tauri-drag-region={macOverlayTitleBar ? "deep" : undefined}>
-      <AppToolbar {title} {compact} place={pf?.browse || ""} {infoOpen} photoSearch={photoPage || page === "search"} share={pf?.share} ontoggleinfo={onToggleInfo} />
+      <AppToolbar {title} {compact} place={pf?.browse || ""} {infoOpen} share={pf?.share} ontoggleinfo={onToggleInfo} />
       </div>
-      {#if photoPage}<PhotoTabs />{:else if crumbs.length}<PathBar {crumbs} />{/if}
+      {#if photoPage && !seg[1]}<TabBar tabs={photoTabs} value={page === "welcome" ? "" : page} label={t("nav.photos")} />
+      {:else if page === "duplicates"}<TabBar tabs={spaceTabs} value={spaceTab} label={t("nav.duplicates")} />
+      {:else if crumbs.length}<PathBar {crumbs} />{/if}
       <div class="body">
         <main class="scroll-area" use:touchBounce>
           <div class="load-bar" class:on={app.busy} aria-hidden="true"><span></span></div>
@@ -353,17 +376,15 @@
             <HealthBanner alerts={app.server.health_alerts} />
           {/if}
           {#key routeKey}
-            <div class="route" class:fill={page === "folders" || page === "kind" || page === "label" || page === "category" || page === "find" || page === "assistant"}>
+            <div class="route" class:fill={page === "folders" || page === "kind" || page === "label" || (page === "category" && seg[1]) || page === "find" || page === "assistant" || (page === "duplicates" && spaceTab === "large")}>
             {#if page === "" || page === "welcome"}
               <Timeline />
             {:else if page === "favorites"}
-              <Timeline scope={{ fav: "1" }} title="我的最愛" emptyText="點照片右上角的愛心，作品就會出現在這裡。" />
+              <Timeline scope={{ fav: "1" }} memories={false} emptyTitle={t("photos.emptyFavorites")} emptyText={t("photos.emptyFavoritesHint")} />
             {:else if page === "videos"}
-              <Timeline scope={{ type: "video" }} title="影片" emptyText="還沒有影片。" />
-            {:else if page === "explore"}
-              <Explore />
-            {:else if page === "search"}
-              <Search />
+              <Timeline scope={{ type: "video" }} memories={false} emptyTitle={t("photos.emptyVideos")} />
+            {:else if page === "screenshots"}
+              <Timeline scope={{ screens: "1" }} memories={false} emptyTitle={t("photos.emptyScreens")} emptyText={t("photos.emptyScreensHint")} />
             {:else if page === "find"}
               <Find />
             {:else if page === "assistant"}
@@ -372,7 +393,7 @@
               <Browse scope={seg[1] ? { type: "folder", root: Number(seg[1]), path: route.query.path || "" } : { type: "roots" }} />
             {:else if page === "label" && seg[1]}
               <Browse scope={{ type: "label", label: seg[1] }} />
-            {:else if page === "insights"}
+            {:else if page === "category" && !seg[1]}
               <Insights />
             {:else if page === "category" && seg[1] === "review"}
               <CategoryReview />
@@ -390,18 +411,16 @@
               <Browse scope={{ type: "kind", kind: seg[1] }} />
             {:else if page === "albums" && seg[1] === "smart" && seg[2]}
               <SmartAlbum id={Number(seg[2])} />
-            {:else if page === "keywords"}
-              <Keywords />
-            {:else if page === "tools"}
-              <Tools sub={seg[1] || ""} />
+            {:else if page === "duplicates" && spaceTab === "similar"}
+              <Similar />
+            {:else if page === "duplicates" && spaceTab === "large"}
+              <Browse scope={{ type: "kind", kind: "all" }} fixedSort="size" />
             {:else if page === "duplicates"}
-              <Dupes />
+              <Dupes tab={spaceTab} />
             {:else if page === "activity"}
               <Activity />
             {:else if page === "pending"}
               <Pending />
-            {:else if page === "similar"}
-              <Similar />
             {:else if page === "albums" && seg[1]}
               <Album id={Number(seg[1])} />
             {:else if page === "albums"}
@@ -450,10 +469,10 @@
   <WifiShare />
 {/if}
 {#if app.server?.jobs?.confirm && !app.needLogin}
-  <div class="ask" role="alertdialog" aria-label="開始 AI 分析？">
-    <span class="msg">有 {app.server.jobs.confirm.pending.toLocaleString()} 張新照片還沒 AI 分析，要現在開始嗎？</span>
-    <button class="act" onclick={() => answerConfirm(false)}>稍後</button>
-    <button class="act strong" onclick={() => answerConfirm(true)}>開始分析</button>
+  <div class="ask" role="alertdialog" aria-label={t("ask.title")}>
+    <span class="msg">{t("ask.message", { n: formatNumber(app.server.jobs.confirm.pending) })}</span>
+    <button class="act" onclick={() => answerConfirm(false)}>{t("ask.notNow")}</button>
+    <button class="act strong" onclick={() => answerConfirm(true)}>{t("ask.start")}</button>
   </div>
 {/if}
 <Toasts />

@@ -5,6 +5,8 @@
   import { api, thumbUrl } from "../lib/api.js";
   import { dialogs, closeDialog } from "../lib/state.svelte.js";
   import { mdiImageAlbum, mdiPlus } from "../lib/icons.js";
+  import { Alert } from "../ui/index.js";
+  import { t, formatNumber } from "../i18n/index.svelte.js";
 
   const d = $derived(dialogs.current);
 
@@ -30,49 +32,49 @@
 </script>
 
 {#if d?.kind === "confirm"}
-  <Modal title={d.props.title} onclose={() => closeDialog(false)}>
-    <p class="msg">{d.props.message}</p>
-    {#snippet actions()}
-      {#if !d.props.noCancel}<button class="btn ghost" onclick={() => closeDialog(false)}>取消</button>{/if}
-      <button class="btn" class:danger={d.props.danger} onclick={() => closeDialog(true)}>{d.props.ok}</button>
-    {/snippet}
-  </Modal>
+  <!-- 確認視窗用 Mac 的警示樣式；會刪東西的按鈕是紅色，Esc 等於取消 -->
+  <div class="alert-backdrop">
+    <Alert title={d.props.title} message={d.props.message} presented actions={[
+      ...(d.props.noCancel ? [] : [{ label: d.props.cancel || t("common.cancel"), role: "cancel", onPress: () => closeDialog(false) }]),
+      { label: d.props.ok || t("common.ok"), role: d.props.danger ? "destructive" : "default", onPress: () => closeDialog(true) },
+    ]} />
+  </div>
 {:else if d?.kind === "prompt"}
   <Modal title={d.props.title} onclose={() => closeDialog(null)}>
     <!-- svelte-ignore a11y_autofocus -->
     <input class="input" bind:value={d.props.value} placeholder={d.props.placeholder || ""} autofocus
       onkeydown={(e) => submitEnter(e) && closeDialog(d.props.value)} />
     {#snippet actions()}
-      <button class="btn ghost" onclick={() => closeDialog(null)}>取消</button>
-      <button class="btn" onclick={() => closeDialog(d.props.value)}>{d.props.ok || "確定"}</button>
+      <button class="btn ghost" onclick={() => closeDialog(null)}>{t("common.cancel")}</button>
+      <button class="btn" onclick={() => closeDialog(d.props.value)}>{d.props.ok || t("common.ok")}</button>
     {/snippet}
   </Modal>
 {:else if d?.kind === "person"}
-  <Modal title={d.props.title || "選擇人物"} onclose={() => closeDialog(null)}>
-    <input class="input" bind:value={personQuery} placeholder="輸入名字篩選" />
+  <Modal title={d.props.title || t("dlg.pickPerson")} onclose={() => closeDialog(null)}>
+    <input class="input" bind:value={personQuery} placeholder={t("dlg.filterPeople")} />
     {#if d.props.allowNew && personQuery.trim()}
       <button class="item" onclick={() => closeDialog({ name: personQuery.trim() })}>
-        <span class="thumb"><Icon path={mdiPlus} /></span><span class="label"><b>新增「{personQuery.trim()}」</b></span>
+        <span class="thumb"><Icon path={mdiPlus} /></span><span class="label"><b>{t("dlg.newPerson", { name: personQuery.trim() })}</b></span>
       </button>
     {/if}
     <div class="list">
       {#each filteredPeople as p (p.id)}
         <button class="item" onclick={() => closeDialog(p)}>
           <span class="thumb round"><img src={`/api/faces/${p.cover_face_id}/thumb`} alt="" /></span>
-          <span class="label"><b>{p.name || "未命名"}</b><span class="muted small">{p.count} 張</span></span>
+          <span class="label"><b>{p.name || t("dlg.unnamed")}</b><span class="muted small">{t("dlg.photoCount", { n: formatNumber(p.count) })}</span></span>
         </button>
       {:else}
-        <p class="muted small">沒有符合的人物。</p>
+        <p class="muted small">{t("dlg.noPeople")}</p>
       {/each}
     </div>
   </Modal>
 {:else if d?.kind === "album"}
-  <Modal title="加到相簿（{d.props.count} 個項目）" onclose={() => closeDialog(null)}>
+  <Modal title={t("dlg.addToAlbum", { n: formatNumber(d.props.count) })} onclose={() => closeDialog(null)}>
     <div class="new">
-      <input class="input" bind:value={newName} placeholder="新相簿名稱"
+      <input class="input" bind:value={newName} placeholder={t("dlg.newAlbum")}
         onkeydown={(e) => submitEnter(e) && newName.trim() && closeDialog({ name: newName.trim() })} />
       <button class="btn" disabled={!newName.trim()} onclick={() => closeDialog({ name: newName.trim() })}>
-        <Icon path={mdiPlus} size={18} />建立
+        <Icon path={mdiPlus} size={18} />{t("dlg.create")}
       </button>
     </div>
     <div class="list">
@@ -81,17 +83,19 @@
           <span class="thumb">
             {#if a.cover}<img src={thumbUrl({ id: a.cover })} alt="" />{:else}<Icon path={mdiImageAlbum} />{/if}
           </span>
-          <span class="label"><b>{a.name}</b><span class="muted small">{a.count} 個項目</span></span>
+          <span class="label"><b>{a.name}</b><span class="muted small">{t("photos.count", { count: formatNumber(a.count) })}</span></span>
         </button>
       {:else}
-        <p class="muted small">還沒有相簿，輸入名稱建立第一個。</p>
+        <p class="muted small">{t("dlg.noAlbums")}</p>
       {/each}
     </div>
   </Modal>
 {/if}
 
 <style>
-  .msg { margin: 0; white-space: pre-wrap; word-break: break-word; color: var(--on-surface-variant); }
+  /* 警示自己會畫半透明的底（presented），這裡只負責蓋在所有畫面（包括看照片的畫面）上面 */
+  .alert-backdrop { position: fixed; inset: 0; z-index: 320; display: flex; }
+  .alert-backdrop :global(.lg-scrim) { flex: 1; }
   .new { display: flex; gap: 8px; margin: 4px 0 12px; }
   .list { display: flex; flex-direction: column; gap: 2px; max-height: 46vh; overflow-y: auto; }
   .item {

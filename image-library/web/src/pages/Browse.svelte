@@ -21,7 +21,7 @@
   import { nativeQuickLook, followQuickLook, closeNativeQuickLook } from "../lib/quicklook.svelte.js";
   import { shareItems, shareMenuItems, copyKey } from "../lib/share.js";
   import { createSelection } from "../views/selection.svelte.js";
-  import { prefs, viewFor, toggleColumn, COLUMNS, setTreeStyle } from "../views/prefs.svelte.js";
+  import { prefs, viewFor, toggleColumn, COLUMNS, setTreeStyle, suggested } from "../views/prefs.svelte.js";
   import { createItemSource, createStaticSource, loadGroups } from "../data/items.svelte.js";
   import { buildSections } from "../views/sections.js";
   import { catalog, driveOfRoot } from "../data/catalog.svelte.js";
@@ -33,8 +33,12 @@
   import { app, toast, openViewer, refresh } from "../lib/state.svelte.js";
   import { navigate, route } from "../lib/router.svelte.js";
   import { api } from "../lib/api.js";
+  import { viewerList } from "../views/viewerList.js";
 
-  let { scope } = $props();
+  // fixedSort：固定的排序（「空間與重複 → 大檔案」固定由大到小，不跟著工具列的排序）
+  let { scope, fixedSort = "" } = $props();
+  const sortKey = $derived(fixedSort || prefs.sort);
+  const sortDesc = $derived(fixedSort ? true : prefs.desc);
 
   const place = $derived(scope.type === "folder" ? `folder:${scope.root}:${scope.path}` : scope.type === "kind" ? `kind:${scope.kind}`
     : scope.type === "label" ? `label:${scope.label}` : scope.type === "category" ? `category:${scope.category}` : "roots");
@@ -64,10 +68,10 @@
   const engineScope = $derived(scope.type === "kind" ? { kind: scope.kind } : scope.type === "label" ? (rev, { label: scope.label })
     : scope.type === "category" ? (rev, catalogRev, { category: scope.category })
     : scope.type === "folder" ? { root: scope.root, path: scope.path } : null);
-  const grouping = $derived(engineScope && prefs.group !== "none" && (view === "icons" || view === "list") ? prefs.group : "");
+  const grouping = $derived(engineScope && !fixedSort && prefs.group !== "none" && (view === "icons" || view === "list") ? prefs.group : "");
   const source = $derived(
     scope.type === "roots" ? createStaticSource(rootItems)
-      : createItemSource(engineScope, prefs.sort, prefs.desc, grouping));
+      : createItemSource(engineScope, sortKey, sortDesc, grouping));
   // 分組只用在圖像與列表；載入每組的數量，畫出每一段的標題
   let groupData = $state(null);
   $effect(() => {
@@ -112,6 +116,24 @@
   });
   const total = $derived(view === "treemap" && scope.type === "folder" && !usage ? null : active.state.total);
 
+  // 照片多的資料夾：還沒自己選過檢視的話，直接用圖像（看得到縮圖）。只看第一段裡的檔案（資料夾不算）
+  $effect(() => {
+    if (scope.type !== "folder" || prefs.views[place] || suggested[place]) return;
+    source.state.tick;
+    const n = source.state.total;
+    if (!n) return;
+    let files = 0;
+    let media = 0;
+    for (let i = 0; i < Math.min(n, 200); i++) {
+      const it = source.peek(i);
+      if (!it) break;
+      if (it.type !== "file") continue;
+      files++;
+      if (it.kind === "photo" || it.kind === "raw" || it.kind === "video") media++;
+    }
+    if (files >= 6 && media / files >= 0.6) untrack(() => (suggested[place] = "icons"));
+  });
+
   // 超過 300 毫秒還沒讀到才顯示「載入中」，避免一閃而過
   let slow = $state(false);
   $effect(() => {
@@ -137,6 +159,8 @@
   const rootPath = (rootId) => app.server?.roots?.find((r) => r.id === rootId)?.path || "";
   const absPath = (item) => [rootPath(item.root_id), item.path].filter(Boolean).join("/");
   const driveName = (item) => driveOfRoot(item.root_id)?.name || "";
+  // 跨硬碟的清單（類型、標籤、分類、大檔案）：「位置」欄寫出硬碟和資料夾，同名的檔案也分得出來
+  const whereOf = (item) => [driveName(item), item.type === "file" ? item.folder : item.path].filter(Boolean).join(" › ");
   const hrefOf = (rootId, path) => `/folders/${rootId}${path ? `?path=${encodeURIComponent(path)}` : ""}`;
 
   const picked = $derived(sel.size === 1 ? active.get(sel.indexes()[0]) : null);
@@ -170,7 +194,9 @@
           [t("info.drive"), driveName(picked)],
         ],
         category: typeof picked.id === "number" && (picked.type === "folder" || picked.type === "file") ? { [picked.type]: picked.id } : null,
-        doc: picked.type === "file" && typeof picked.id === "number" ? picked.id : null, // 關鍵字、AI 摘要、別顆硬碟上的副本
+        doc: picked.type === "file" && typeof picked.id === "number" && !picked.image_id ? picked.id : null, // 關鍵字、AI 摘要、別顆硬碟上的副本
+        image: picked.image_id || null, // 照片和影片：資訊欄顯示照片的資訊（預覽、AI 描述、標記）
+        openImage: () => open(sel.indexes()[0]),
       };
     } else if (loc) {
       info = {
@@ -225,7 +251,10 @@
       if (scope.type === "folder" && item.path !== scope.path) navigate(hrefOf(item.root_id, item.path));
       return;
     }
-    if (item.image_id) return openViewer([{ id: item.image_id, type: item.kind === "video" ? "video" : "photo", name: item.name }], 0);
+    if (item.image_id) { // 照片、影片：連同資料夾裡前後的照片一起看，方向鍵可以換下一張
+      const v = viewerList((k) => active.peek(k), active.state.total ?? 0, i);
+      return openViewer(v.list, v.index);
+    }
     if (!app.server?.local) return toast(t("open.localOnly"));
     const action = app.server?.ui?.open_action;
     if (action === "open" || action === "reveal") run(item, action);
@@ -438,7 +467,7 @@
   {:else if view === "icons"}
     <ItemGrid {source} {sel} sections={grouping ? sections : null} onopen={open} onpreview={preview} oncontext={itemMenu} ondragitem={dragItem} />
   {:else}
-    <ItemList {source} {sel} sections={grouping ? sections : null} totalBytes={scope.type === "folder" ? loc?.bytes || 0 : 0} showDrive={scope.type === "kind" || scope.type === "label" || scope.type === "category"} ondragitem={dragItem} {driveName} onopen={open} onpreview={preview} oncontext={itemMenu} onheadercontext={headerMenu} />
+    <ItemList {source} {sel} sections={grouping ? sections : null} totalBytes={scope.type === "folder" ? loc?.bytes || 0 : 0} showDrive={scope.type === "kind" || scope.type === "label" || scope.type === "category"} ondragitem={dragItem} driveName={whereOf} onopen={open} onpreview={preview} oncontext={itemMenu} onheadercontext={headerMenu} />
   {/if}
 </div>
 

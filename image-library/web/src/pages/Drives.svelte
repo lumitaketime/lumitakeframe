@@ -258,7 +258,7 @@
   .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
   .legend li { display: inline-flex; align-items: center; gap: var(--space-1); }
   .dot { width: var(--space-2); height: var(--space-2); border-radius: var(--radius-capsule); flex: none; }
-  .actions { display: flex; align-items: center; gap: var(--space-2); margin-top: auto; }
+  .actions { display: flex; align-items: center; gap: var(--space-2); margin-top: auto; flex-wrap: wrap; }
   .grow { flex: 1; }
   .state { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-10) var(--space-6); text-align: center; color: var(--label-secondary); }
   .state h2 { color: var(--label-primary); }

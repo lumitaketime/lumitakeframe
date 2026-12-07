@@ -16,7 +16,8 @@
   import { route, navigate, link } from "../lib/router.svelte.js";
 
   const PAGE = 100;
-  const tab = $derived(route.query.tab === "files" ? "files" : "folders");
+  // 上方的分段按鈕（App 的 TabBar）決定看重複資料夾還是重複檔案
+  let { tab = "folders" } = $props();
   let summary = $state(null);
   let error = $state("");
   let lists = $state({ folders: null, files: null, pending: null }); // 每個清單：{groups, total}
@@ -155,8 +156,6 @@
 
 <div class="dupes">
   <header class="top">
-    <SegmentedControl value={tab} onchange={(v) => navigate(v === "files" ? "/duplicates?tab=files" : "/duplicates", { replace: true })} ariaLabel={t("nav.duplicates")}
-      segments={[{ value: "folders", label: t("dupes.folders") }, { value: "files", label: t("dupes.files") }]} />
     {#if stats}
       <p class="mac-body total">
         <b>{t("dupes.total", { groups: formatNumber(stats.groups), size: formatBytes(stats.releasable) || "0 KB" })}</b>

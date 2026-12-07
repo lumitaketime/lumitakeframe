@@ -37,6 +37,21 @@ const EXTRA = {
   "shield": '<path d="M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6z"/><path d="M9 12.2l2.1 2.1L15.2 10"/>',
   "play": '<path d="M8 5.5v13l10-6.5z"/>',
   "refresh": '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>',
+  "heart": '<path d="M12 19.5s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7.5 2.5c0 5.6-7.5 10-7.5 10z"/>',
+  "heart-fill": '<path d="M12 19.5s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7.5 2.5c0 5.6-7.5 10-7.5 10z" fill="currentColor"/>',
+  "star-fill": '<path d="M12 3.8l2.5 5.2 5.7.7-4.2 3.9 1.1 5.6L12 16.4l-5.1 2.8 1.1-5.6-4.2-3.9 5.7-.7z" fill="currentColor"/>',
+  "reject": '<circle cx="12" cy="12" r="8"/><path d="M6.4 17.6 17.6 6.4"/>',
+  "zoom-in": '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M10.5 8v5M8 10.5h5"/>',
+  "zoom-out": '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5"/>',
+  "fullscreen": '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>',
+  "fullscreen-exit": '<path d="M9 4.5V9H4.5M19.5 9H15V4.5M15 19.5V15h4.5M4.5 15H9v4.5"/>',
+  "stack": '<rect x="4.5" y="8.5" width="15" height="11" rx="2"/><path d="M6.5 6h11M8.5 3.5h7"/>',
+  "people": '<circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="16.5" cy="9.5" r="2.3"/><path d="M15.8 14.6c2.3.1 4 1.5 4.7 4.4"/>',
+  "album": '<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M5.5 5h13M7.5 2.8h9"/><path d="m6.5 17 3.5-3.5 2.5 2.5 2-2 3 3"/>',
+  "download": '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
+  "translate": '<path d="M4 6h9M8.5 4v2M6 6c.6 3 2.6 5.6 5.5 7M11 6c-.7 3.4-3 6.3-6.5 8"/><path d="m12.5 20 3.5-9 3.5 9M13.7 17h4.6"/>',
+  "screenshot": '<path d="M4.5 8.5V6A1.5 1.5 0 0 1 6 4.5h2.5M15.5 4.5H18A1.5 1.5 0 0 1 19.5 6v2.5M19.5 15.5V18a1.5 1.5 0 0 1-1.5 1.5h-2.5M8.5 19.5H6A1.5 1.5 0 0 1 4.5 18v-2.5"/>',
+  "timeline": '<rect x="3.5" y="4.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="4.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="14.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="14.5" width="7" height="5" rx="1.5"/>',
 };
 
 export const ICONS = { ...BASE, ...EXTRA };

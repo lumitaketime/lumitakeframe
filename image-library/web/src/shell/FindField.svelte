@@ -34,6 +34,9 @@
     const seg = route.path.split("/").filter(Boolean);
     if (seg[0] === "folders" && seg[1]) return { root: seg[1], path: route.query.path || "" };
     if (seg[0] === "kind" && seg[1]) return { kind: seg[1] };
+    // 在照片頁開始搜尋：只找照片（影片頁只找影片）；結果頁上可以改成所有類型
+    if (seg[0] === "videos") return { kind: "video" };
+    if (!seg[0] || ["favorites", "screenshots", "albums", "people", "welcome"].includes(seg[0])) return { kind: "photo" };
     return {};
   }
   function go(text) {

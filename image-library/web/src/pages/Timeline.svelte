@@ -10,12 +10,13 @@
   import { api } from "../lib/api.js";
   import { app, selection } from "../lib/state.svelte.js";
   import { link } from "../lib/router.svelte.js";
+  import { t } from "../i18n/index.svelte.js";
   import { dayLabel, fullDayLabel, monthLabel, count } from "../lib/format.js";
   import { estimateHeight, naturalWidth, squareCols } from "../lib/layout.js";
   import { mdiCheckCircle, mdiCheckboxBlankCircleOutline } from "../lib/icons.js";
   import { slide } from "svelte/transition";
 
-  let { scope = {}, title = "", emptyText = "" } = $props();
+  let { scope = {}, title = "", emptyTitle = "", emptyText = "", memories = true } = $props();
 
   let buckets = $state([]);
   let width = $state(0);
@@ -183,22 +184,22 @@
 
 <div class="timeline" bind:this={root}>
   <div class="content"><div class="inner" bind:clientWidth={width}>
-    {#if !title && !filterActive()}<Memories />{/if}
+    {#if memories && !title && !filterActive()}<Memories />{/if}
     {#if title}
-      <div class="tl-head titled"><div class="tl-title"><h1>{title}</h1><span class="muted small">{count(total)} 個項目</span></div></div>
+      <div class="tl-head titled"><div class="tl-title"><h1>{title}</h1><span class="muted small">{t("photos.count", { count: count(total) })}</span></div></div>
     {/if}
 
     {#if !ready}<Loading kind="grid" />{/if}
     {#if ready && !buckets.length}
       <div class="empty">
         {#if filterActive()}
-          <h2>沒有符合篩選條件的項目</h2><p><button class="btn ghost" onclick={clearFilter}>清除篩選</button></p>
-        {:else if emptyText}
-          <h2>{title || "沒有項目"}</h2><p>{emptyText}</p>
+          <h2>{t("photos.noMatch")}</h2><p><button class="btn ghost" onclick={clearFilter}>{t("photos.clearFilter")}</button></p>
+        {:else if emptyTitle}
+          <h2>{emptyTitle}</h2>{#if emptyText}<p>{emptyText}</p>{/if}
         {:else}
-          <h2>歡迎使用 Re'memor</h2>
-          <p>加入電腦或外接硬碟上的資料夾，就會自動掃描：所有檔案記進目錄，照片依時間排列。<br />檔案留在原位，不會被複製或修改。</p>
-          <p><a class="btn" href="/drives" use:link>加入照片資料夾</a></p>
+          <h2>{t("photos.emptyAll")}</h2>
+          <p>{t("photos.emptyAllHint")}</p>
+          <p><a class="btn" href="/drives" use:link>{t("nav.addDrive")}</a></p>
         {/if}
       </div>
     {/if}
@@ -216,7 +217,7 @@
             {@const allSel = d.items.every((a) => selection.has(a.id))}
             <div class="day" style:width={dayWidth(d.items)} data-label={fullDayLabel(d.items[0].at)}>
               <div class="day-head">
-                <button class="day-check" class:on={allSel || selection.size} onclick={() => toggleDay(d.items)} aria-label="選取這一天">
+                <button class="day-check" class:on={allSel || selection.size} onclick={() => toggleDay(d.items)} aria-label={t("photos.selectDay")}>
                   <Icon path={allSel ? mdiCheckCircle : mdiCheckboxBlankCircleOutline} size={20} />
                 </button>
                 <span>{dayLabel(d.items[0].at)}</span>

@@ -5,16 +5,16 @@
    */
   import { Toolbar, SegmentedControl, Slider, PullDownButton } from "../ui/index.js";
   import { prefs, viewFor, viewsFor, setView, setIconSize, chooseSort, setDesc, setGroup, SORTS, GROUPS, ALL_VIEWS, ICON_MIN, ICON_MAX } from "../views/prefs.svelte.js";
-  import SearchBox from "../components/SearchBox.svelte";
   import FindField from "./FindField.svelte";
   import FilterButton from "../components/FilterButton.svelte";
   import { filterUI } from "../lib/filter.svelte.js";
+  import { app } from "../lib/state.svelte.js";
   import { t } from "../i18n/index.svelte.js";
   import { route } from "../lib/router.svelte.js";
   import { frame, toggleSidebar } from "./frame.svelte.js";
   import { canShare, anchorOf } from "../lib/share.js";
 
-  let { title = "", compact = false, place = "", infoOpen = false, photoSearch = false, share = null, ontoggleinfo } = $props();
+  let { title = "", compact = false, place = "", infoOpen = false, share = null, ontoggleinfo } = $props();
   let searchOpen = $state(false);
 
   // 依工具列實際可用的寬度分段（側邊欄、資訊欄、紅綠燈都會吃掉寬度，所以量工具列本身，不看視窗）：
@@ -86,7 +86,7 @@
         <SegmentedControl segments={views} value={view} onchange={(v) => setView(place, v)} ariaLabel={t("toolbar.view")} />
       {/if}
       <!-- 佔比圖與連線圖固定依大小排列，排序對它們沒有作用 -->
-      {#if view !== "treemap" && !(view === "tree" && prefs.treeStyle === "graph") && place !== "roots"}
+      {#if view !== "treemap" && !(view === "tree" && prefs.treeStyle === "graph") && place !== "roots" && place !== "kind:all"}
         <PullDownButton label={grouped ? t("group.button", { by: t(`group.${prefs.group}`) }) : t("sort.button", { by: t(`sort.${prefs.sort}`) })} icon="sort" iconOnly={tier !== "full"} variant="glass" items={sortItems} menuWidth={260} />
       {/if}
       {#if view === "icons" && tier === "full"}
@@ -95,11 +95,12 @@
     {/if}
   {/snippet}
   {#snippet trailingExtra()}
-    <!-- 照片頁沿用照片的搜尋（人物、相簿、關鍵字）；其他頁搜尋所有硬碟上的檔案 -->
+    <!-- 只有一個搜尋：檔名、文件內容、照片描述都在同一份結果（從照片頁開始搜尋時只找照片） -->
     <div class="search" class:narrow={narrowSearch}>
-      {#if photoSearch}<SearchBox narrow={narrowSearch} bind:expanded={searchOpen} />{:else}<FindField narrow={narrowSearch} bind:expanded={searchOpen} />{/if}
+      <FindField narrow={narrowSearch} bind:expanded={searchOpen} />
     </div>
-    {#if filterUI.pages && !(searchOpen && narrowSearch)}<FilterButton />{/if}
+    <!-- 星等與挑片篩選是攝影師工具，設定裡打開才出現 -->
+    {#if filterUI.pages && app.server?.ui?.pro_tools && !(searchOpen && narrowSearch)}<FilterButton />{/if}
   {/snippet}
 </Toolbar>
 </div>

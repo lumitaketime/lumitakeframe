@@ -1,18 +1,20 @@
 <script>
   import { onMount, tick } from "svelte";
   import { findThumb, fly, heroDuration } from "../lib/hero.js";
-  import Icon from "./Icon.svelte";
-  import InfoPanel from "./InfoPanel.svelte";
+  /**
+   * 看照片的畫面（像 Mac 的「照片」）：照片滿版，上面一排浮動的按鈕——返回、檔名與拍攝時間、放大、我的最愛、資訊、全螢幕、更多。
+   * 左右方向鍵換上一張、下一張（清單是打開時那個資料夾或搜尋結果裡的照片）。移到垃圾桶收在「更多」裡，一定先問過本人。
+   * 星等、挑片列與 0–5、X 快捷鍵是攝影師工具，設定裡打開才有。右邊的資訊和資訊欄是同一份（PhotoDetails）。
+   */
+  import { Icon, Menu } from "../ui/index.js";
+  import { dismiss } from "../ui/platform.js";
+  import PhotoDetails from "../views/PhotoDetails.svelte";
   import { api, originalUrl, previewUrl, thumbUrl } from "../lib/api.js";
   import { app, viewer, refresh, toast, isMacApp, macOverlayTitleBar } from "../lib/state.svelte.js";
   import { addToAlbum, analyzeAssets, reveal, setFavorite, trashAssets, copyText } from "../lib/actions.js";
-  import { LABEL_COLORS, LABEL_KEYS, LABEL_NAMES } from "../lib/format.js";
-  import {
-    mdiArrowLeft, mdiChevronLeft, mdiChevronRight, mdiDeleteOutline, mdiDotsVertical, mdiDownload, mdiFolderOpenOutline,
-    mdiHeart, mdiHeartOutline, mdiInformationOutline, mdiImageAlbum, mdiCreation, mdiContentCopy,
-    mdiMagnifyPlusOutline, mdiMagnifyMinusOutline, mdiStar, mdiStarOutline, mdiFlagRemove, mdiLayers,
-    mdiFullscreen, mdiFullscreenExit,
-  } from "../lib/icons.js";
+  import { navigate } from "../lib/router.svelte.js";
+  import { dateTime } from "../lib/format.js";
+  import { t } from "../i18n/index.svelte.js";
 
   let detail = $state(null);
   let showInfo = $state(readPref());
@@ -94,6 +96,10 @@
   let stageEl = $state();
 
   const item = $derived(viewer.list[viewer.index]);
+  const pro = $derived(!!app.server?.ui?.pro_tools);
+  const LABEL_KEYS = ["red", "yellow", "green", "blue", "purple"];
+  const title = $derived(detail?.filename || item?.name || "");
+  const when = $derived(detail && (detail.taken_at || detail.sort_at) ? dateTime(detail.taken_at || detail.sort_at) : "");
   const isVideo = $derived((item?.type || detail?.media_type) === "video");
   const hiRes = $derived(zoom > 1.6);
 
@@ -174,7 +180,13 @@
     menu = false;
     api(`/api/assets/${id}`)
       .then((d) => {
-        if (viewer.list[viewer.index]?.id === id) detail = d;
+        if (viewer.list[viewer.index]?.id !== id) return;
+        detail = d;
+        // 從資料夾或搜尋結果打開的沒有長寬：補上，放大時的導覽縮圖才會是正確的比例
+        if (!it.w && d.width) {
+          it.w = d.width;
+          it.h = d.height;
+        }
       })
       .catch((e) => toast(e.message, "error"));
     // 預先載入前後兩張
@@ -263,13 +275,17 @@
   async function stackAction(action) {
     if (!detail) return;
     detail = await api(`/api/assets/${detail.id}/stack`, { body: { action } });
-    toast(action === "unstack" ? "已解除疊放" : "已設為疊放封面");
+    toast(action === "unstack" ? t("viewer.unstacked") : t("viewer.covered"));
     refresh();
   }
 
   function onkey(e) {
-    if (e.target.closest?.("input:not([type=range]), textarea, select")) return;
-    if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (e.target.closest?.("input:not([type=range]), textarea, select, [role=menu], [role=alertdialog]")) return;
+    if (menu) {
+      if (e.key === "Escape") menu = false;
+      return;
+    }
+    if (pro && !e.metaKey && !e.ctrlKey && !e.altKey) { // 攝影師工具：和 Lightroom 一樣的星等、標籤快捷鍵
       if ("012345".includes(e.key) && e.key.length === 1) return setMarks({ rating: Number(e.key) });
       const labelKey = { 6: "red", 7: "yellow", 8: "green", 9: "blue" }[e.key];
       if (labelKey) return labelOf(labelKey);
@@ -285,6 +301,29 @@
     else if (e.key === "f") toggleFav();
     else if (e.key === "Delete" || e.key === "Backspace") remove();
   }
+
+  // 「更多」選單：不常用的動作都在這裡；移到垃圾桶放最後，一定先問
+  function goFolder() {
+    if (!detail) return;
+    close();
+    navigate(`/folders/${detail.root_id}${detail.folder ? `?path=${encodeURIComponent(detail.folder)}` : ""}`);
+  }
+  function download() {
+    const a = document.createElement("a");
+    a.href = originalUrl(item, true);
+    a.click();
+  }
+  const moreItems = $derived([
+    { label: app.server?.local ? t("menu.reveal") : t("pd.revealOnMac"), disabled: !detail?.exists, onSelect: () => reveal(item.id) },
+    { label: t("pd.goFolder"), disabled: !detail, onSelect: goFolder },
+    { label: t("menu.copyPath"), disabled: !detail, onSelect: () => copyText(detail.path) },
+    ...(isMacApp ? [] : [{ label: app.server?.local ? t("viewer.download") : t("viewer.saveHere"), onSelect: download }]),
+    { separator: true },
+    { label: t("viewer.addToAlbum"), onSelect: () => addToAlbum([item.id]).then(() => api(`/api/assets/${item.id}`).then((d) => (detail = d))) },
+    { label: detail?.analyzed_at ? t("pd.reanalyze") : t("pd.analyze"), onSelect: () => analyzeAssets([item.id]) },
+    { separator: true },
+    { label: t("viewer.trash"), shortcut: "⌫", destructive: true, disabled: !detail, onSelect: remove },
+  ]);
 
   async function onpop() {
     if (pushed) {
@@ -424,45 +463,47 @@
 <svelte:window onkeydown={onkey} onpopstate={onpop} />
 
 <div class="viewer" class:opening={phase === "opening"} class:closing={phase === "closing"} class:idle={!show}
-  class:mac-titlebar={macOverlayTitleBar && !fullscreen} role="dialog" aria-modal="true" aria-label="檢視" tabindex="-1"
+  class:mac-titlebar={macOverlayTitleBar && !fullscreen} role="dialog" aria-modal="true" aria-label={t("viewer.title")} tabindex="-1"
   bind:this={rootEl} onpointermove={onMouseMove} onpointerdown={(e) => e.pointerType !== "touch" && wake()}>
   <div class="stage-wrap">
-    <div class="top" class:hidden={!show} role="toolbar" tabindex="-1" onpointerenter={() => (overChrome = true)} onpointerleave={() => (overChrome = false)}>
-      <button class="icon-btn" onclick={close} aria-label="返回"><Icon path={mdiArrowLeft} /></button>
-      <span class="count">{viewer.index + 1} / {viewer.list.length}</span>
-      {#if item?.raw}<span class="raw-tag" title="RAW 檔">RAW</span>{/if}
-      <span class="spacer"></span>
-      {#if !isVideo}
-        <button class="icon-btn desktop" class:active={zoomOpen || zoom > 1} onclick={toggleZoom} aria-label="縮放" title="縮放">
-          <Icon path={zoom > 1 ? mdiMagnifyMinusOutline : mdiMagnifyPlusOutline} />
-        </button>
-      {/if}
-      <button class="icon-btn" onclick={toggleFav} aria-label="我的最愛" disabled={!detail}>
-        <Icon path={detail?.favorite ? mdiHeart : mdiHeartOutline} />
-      </button>
-      {#if canFullscreen}
-        <button class="icon-btn desktop" onclick={toggleFullscreen} aria-label={fullscreen ? "離開全螢幕" : "全螢幕"} title={fullscreen ? "離開全螢幕" : "全螢幕"}>
-          <Icon path={fullscreen ? mdiFullscreenExit : mdiFullscreen} />
-        </button>
-      {/if}
-      <button class="icon-btn" class:active={showInfo} onclick={toggleInfo} aria-label="資訊"><Icon path={mdiInformationOutline} /></button>
-      {#if !isMacApp}
-        <a class="icon-btn desktop" href={item ? originalUrl(item, true) : "#"} aria-label="下載原檔" title="下載原檔"><Icon path={mdiDownload} /></a>
-      {/if}
-      <button class="icon-btn" onclick={remove} aria-label="移到垃圾桶" disabled={!detail}><Icon path={mdiDeleteOutline} /></button>
-      <div class="menu-wrap">
-        <button class="icon-btn" onclick={() => (menu = !menu)} aria-label="更多"><Icon path={mdiDotsVertical} /></button>
-        {#if menu}
-          <div class="menu" role="menu">
-            <button onclick={() => { menu = false; reveal(item.id); }}><Icon path={mdiFolderOpenOutline} size={20} />{app.server?.local ? "在 Finder 中顯示" : "在 Mac 上顯示"}</button>
-            <button onclick={() => { menu = false; addToAlbum([item.id]).then(() => api(`/api/assets/${item.id}`).then((d) => (detail = d))); }}><Icon path={mdiImageAlbum} size={20} />加到相簿</button>
-            <button onclick={() => { menu = false; analyzeAssets([item.id]); }}><Icon path={mdiCreation} size={20} />重新 AI 分析</button>
-            <button onclick={() => { menu = false; detail && copyText(detail.path); }}><Icon path={mdiContentCopy} size={20} />複製檔案路徑</button>
-            {#if !isMacApp}
-              <a href={item ? originalUrl(item, true) : "#"} onclick={() => (menu = false)}><Icon path={mdiDownload} size={20} />{app.server?.local ? "下載原檔" : "存到這台裝置"}</a>
-            {/if}
-          </div>
+    <div class="top" class:hidden={!show} role="toolbar" aria-label={t("viewer.toolbar")} tabindex="-1" onpointerenter={() => (overChrome = true)} onpointerleave={() => (overChrome = false)}>
+      <div class="cluster">
+        <button class="tb" onclick={close} aria-label={t("viewer.back")} title={t("viewer.back")}><Icon name="chevron-left" size={18} weight="medium" /></button>
+      </div>
+      <div class="titles">
+        <span class="name mac-headline" title={title}>{title}</span>
+        <span class="sub mac-caption-1">
+          {[when, viewer.list.length > 1 ? t("viewer.position", { n: viewer.index + 1, total: viewer.list.length }) : ""].filter(Boolean).join(" · ")}
+          {#if item?.raw || detail?.is_raw}<span class="raw-tag">RAW</span>{/if}
+        </span>
+      </div>
+      <div class="cluster">
+        {#if !isVideo}
+          <button class="tb desktop" class:active={zoomOpen || zoom > 1} onclick={toggleZoom} aria-label={t("viewer.zoom")} title={t("viewer.zoom")}>
+            <Icon name={zoom > 1 ? "zoom-out" : "zoom-in"} size={17} />
+          </button>
         {/if}
+        <button class="tb" class:fav={detail?.favorite} onclick={toggleFav} disabled={!detail} aria-pressed={!!detail?.favorite}
+          aria-label={t(detail?.favorite ? "pd.favorited" : "pd.favorite")} title={t(detail?.favorite ? "pd.favorited" : "pd.favorite")}>
+          <Icon name={detail?.favorite ? "heart-fill" : "heart"} size={17} />
+        </button>
+        <button class="tb" class:active={showInfo} onclick={toggleInfo} aria-pressed={showInfo} aria-label={t("viewer.info")} title={t("viewer.info")}>
+          <Icon name="info" size={17} />
+        </button>
+        {#if canFullscreen}
+          <button class="tb desktop" onclick={toggleFullscreen} aria-label={fullscreen ? t("viewer.exitFullscreen") : t("viewer.fullscreen")}
+            title={fullscreen ? t("viewer.exitFullscreen") : t("viewer.fullscreen")}>
+            <Icon name={fullscreen ? "fullscreen-exit" : "fullscreen"} size={17} />
+          </button>
+        {/if}
+        <span class="lg-dropdown more" use:dismiss={() => menu && (menu = false)}>
+          <button class="tb" class:active={menu} onclick={() => (menu = !menu)} aria-haspopup="menu" aria-expanded={menu} aria-label={t("viewer.more")} title={t("viewer.more")}>
+            <Icon name="ellipsis" size={17} />
+          </button>
+          {#if menu}
+            <Menu items={moreItems} width={240} autofocus onclose={() => (menu = false)} onselect={() => (menu = false)} class="lg-dropdown-menu lg-align-end" />
+          {/if}
+        </span>
       </div>
     </div>
 
@@ -487,8 +528,8 @@
           {:else}
             <img class="media" src={previewUrl(item, 1600)} alt="" />
             <div class="notice">
-              {detail.exists ? "瀏覽器無法直接播放這個影片格式" : "影片檔目前無法存取"}
-              {#if detail.exists}<button class="btn small" onclick={() => reveal(item.id, "open")}>在 Mac 上播放</button>{/if}
+              {detail.exists ? t("viewer.cantPlay") : t("viewer.videoOffline")}
+              {#if detail.exists}<button class="btn small" onclick={() => reveal(item.id, "open")}>{t("viewer.playOnMac")}</button>{/if}
             </div>
           {/if}
         {:else if !isVideo}
@@ -515,7 +556,7 @@
             style:height="{navSize.h}px"
             role="slider"
             tabindex="-1"
-            aria-label="目前看到的範圍"
+            aria-label={t("viewer.visibleArea")}
             aria-valuenow={Math.round(zoom * 100)}
             onpointerdown={navDown}
             onpointermove={navMove}
@@ -528,54 +569,55 @@
             {/if}
           </div>
           <div class="zrow">
-            <button onclick={() => setZoom(zoom / 1.25)} disabled={zoom <= 1} aria-label="縮小（-）" title="縮小（-）">−</button>
-            <input type="range" min="0" max="1000" step="1" value={Math.round((Math.log(zoom) / Math.log(8)) * 1000)} aria-label="縮放比例"
+            <button onclick={() => setZoom(zoom / 1.25)} disabled={zoom <= 1} aria-label={t("viewer.zoomOut")} title={t("viewer.zoomOut")}>−</button>
+            <input type="range" min="0" max="1000" step="1" value={Math.round((Math.log(zoom) / Math.log(8)) * 1000)} aria-label={t("viewer.zoomLevel")}
               oninput={(e) => setZoom(Math.pow(8, Number(e.currentTarget.value) / 1000))} />
-            <button onclick={() => setZoom(zoom * 1.25)} disabled={zoom >= 8} aria-label="放大（+）" title="放大（+）">+</button>
+            <button onclick={() => setZoom(zoom * 1.25)} disabled={zoom >= 8} aria-label={t("viewer.zoomIn")} title={t("viewer.zoomIn")}>+</button>
           </div>
-          <button class="pct" onclick={() => setZoom(1)} title="符合視窗">{Math.round(zoom * 100)}%</button>
+          <button class="pct" onclick={() => setZoom(1)} title={t("viewer.fit")}>{Math.round(zoom * 100)}%</button>
         </div>
       {/if}
-      {#if detail && !isVideo && app.server?.ui?.viewer_rating_bar !== 0}
+      {#if pro && detail && !isVideo && app.server?.ui?.viewer_rating_bar !== 0}
+        <!-- 攝影師工具：挑片用的星等與顏色標籤列 -->
         <div class="rate-bar" class:hidden={!show}>
-          <button class="reject" class:on={detail.rating === -1} title="拒絕（X）" onclick={() => setMarks({ rating: detail.rating === -1 ? 0 : -1 })}>
-            <Icon path={mdiFlagRemove} size={20} />
+          <button class="reject" class:on={detail.rating === -1} title={t("pd.reject")} aria-label={t("pd.reject")} onclick={() => setMarks({ rating: detail.rating === -1 ? 0 : -1 })}>
+            <Icon name="reject" size={18} />
           </button>
           {#each [1, 2, 3, 4, 5] as n (n)}
-            <button class="star" class:on={(detail.rating || 0) >= n} title="{n} 星（{n}）" onclick={() => rate(n)}>
-              <Icon path={(detail.rating || 0) >= n ? mdiStar : mdiStarOutline} size={22} />
+            <button class="star" class:on={(detail.rating || 0) >= n} title={t("pd.stars", { n })} aria-label={t("pd.stars", { n })} onclick={() => rate(n)}>
+              <Icon name={(detail.rating || 0) >= n ? "star-fill" : "star"} size={20} />
             </button>
           {/each}
           <span class="sep"></span>
           {#each LABEL_KEYS as key (key)}
-            <button class="label" class:on={detail.label === key} title="{LABEL_NAMES[key]}色標籤" style:--c={LABEL_COLORS[key]} onclick={() => labelOf(key)}></button>
+            <button class="label" class:on={detail.label === key} title={t(`label.${key}`)} aria-label={t(`label.${key}`)} style:--c="var(--label-{key})" onclick={() => labelOf(key)}></button>
           {/each}
         </div>
       {/if}
       {#if detail?.stack?.length > 1}
         <div class="stack-strip" class:hidden={!show}>
-          <span class="stack-title"><Icon path={mdiLayers} size={16} />疊放 {detail.stack.length} 張</span>
+          <span class="stack-title"><Icon name="stack" size={15} />{t("viewer.stack", { n: detail.stack.length })}</span>
           {#each detail.stack as m (m.id)}
             <button class="member" class:current={m.id === detail.id} onclick={() => showMember(m)} title={m.name}>
               <img src={thumbUrl(m)} alt="" />
               {#if m.raw}<span>RAW</span>{/if}
             </button>
           {/each}
-          <button class="btn small ghost dark" onclick={() => stackAction("cover")}>設為封面</button>
-          <button class="btn small ghost dark" onclick={() => stackAction("unstack")}>解除疊放</button>
+          <button class="btn small ghost dark" onclick={() => stackAction("cover")}>{t("viewer.setCover")}</button>
+          <button class="btn small ghost dark" onclick={() => stackAction("unstack")}>{t("viewer.unstack")}</button>
         </div>
       {/if}
       {#if viewer.index > 0}
-        <button class="nav left" class:hidden={!show} onclick={() => go(-1)} aria-label="上一張"><Icon path={mdiChevronLeft} size={32} /></button>
+        <button class="nav left" class:hidden={!show} onclick={() => go(-1)} aria-label={t("viewer.previous")}><Icon name="chevron-left" size={24} weight="medium" /></button>
       {/if}
       {#if viewer.index < viewer.list.length - 1}
-        <button class="nav right" class:hidden={!show} onclick={() => go(1)} aria-label="下一張"><Icon path={mdiChevronRight} size={32} /></button>
+        <button class="nav right" class:hidden={!show} onclick={() => go(1)} aria-label={t("viewer.next")}><Icon name="chevron-right" size={24} weight="medium" /></button>
       {/if}
     </div>
   </div>
   {#if showInfo}
     <div class="side">
-      <InfoPanel {detail} onclose={toggleInfo} onchange={(d) => { detail = d; refresh(); }} />
+      <PhotoDetails bind:detail onclose={toggleInfo} onchange={() => refresh()} />
     </div>
   {/if}
 </div>
@@ -597,8 +639,8 @@
   /* 照片滿版，工具列浮在上面；只在左上、右上按鈕後面有一點點淡淡的暗角，讓白色圖示在亮的天空上也看得到。
      工具列收起時暗角一起消失，照片上不留任何東西 */
   .top {
-    position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: 2px;
-    padding: max(8px, env(safe-area-inset-top)) 8px 8px; background: none;
+    position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: var(--space-3);
+    padding: max(var(--space-2), env(safe-area-inset-top)) var(--space-3) var(--space-2); background: none;
     transition: opacity var(--dur);
   }
   /* Mac App：視窗左上角的紅黃綠按鈕疊在畫面上，返回鍵和張數要排在它們右邊（全螢幕時按鈕會藏起來，就不用讓） */
@@ -609,10 +651,23 @@
   .top::before { left: 0; width: 260px; background: radial-gradient(farthest-side at 0 0, var(--media-scrim-light), transparent); }
   .top::after { right: 0; width: 380px; background: radial-gradient(farthest-side at 100% 0, var(--media-scrim-light), transparent); }
   .viewer.idle { cursor: none; }
-  .top .icon-btn { color: var(--media-fg); text-decoration: none; }
-  .count { font-size: var(--text-body); opacity: .7; margin-left: 4px; }
-  .raw-tag { margin-left: 8px; font-size: var(--text-caption); line-height: 16px; font-weight: 500; letter-spacing: .06em; border: 1px solid var(--media-line); border-radius: var(--corner-extra-small); padding: 0 5px; opacity: .85; }
-  .spacer { flex: 1; }
+  /* 按鈕收成兩組膠囊（像 Mac 的「照片」）：半透明深色底，亮的天空上也看得到白色圖示 */
+  .cluster { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: var(--radius-capsule);
+    background: var(--media-scrim); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); }
+  .tb { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-capsule);
+    background: none; color: var(--media-fg); cursor: pointer; transition: background var(--dur-fast); }
+  .tb:hover:not(:disabled), .tb.active { background: var(--media-fill); }
+  .tb:disabled { opacity: .4; cursor: default; }
+  .tb:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+  .tb.fav { color: var(--system-pink); }
+  .titles { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; color: var(--media-fg);
+    text-shadow: 0 1px 2px var(--media-scrim-strong); }
+  .titles .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .titles .sub { display: flex; align-items: center; gap: var(--space-2); color: var(--media-fg-dim); font-feature-settings: "tnum"; }
+  .raw-tag { font-size: var(--text-caption-2, var(--text-caption)); line-height: 14px; font-weight: 600; letter-spacing: .06em; border: 1px solid var(--media-line);
+    border-radius: var(--radius-xs); padding: 0 4px; }
+  .more { position: relative; }
+  .more :global(.lg-menu) { color: var(--label-primary); text-shadow: none; }
   .hidden { opacity: 0; pointer-events: none; }
   .stage {
     flex: 1; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center;
@@ -632,13 +687,13 @@
   }
   .nav {
     position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; border: 0; cursor: pointer;
-    width: 48px; height: 48px; border-radius: 50%; background: var(--media-scrim-light); color: var(--media-fg);
+    width: 40px; height: 40px; border-radius: var(--radius-capsule); background: var(--media-scrim); color: var(--media-fg);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
     display: flex; align-items: center; justify-content: center; transition: opacity var(--dur-quick), background var(--dur-quick);
   }
   .nav:hover { background: var(--media-fill); }
   .nav.left { left: 16px; }
   .nav.right { right: 16px; }
-  .top .icon-btn.active { background: var(--media-fill); }
   .zoom-panel {
     position: absolute; top: 72px; right: 16px; z-index: 4; width: 176px; padding: 8px; border-radius: var(--corner-medium);
     background: var(--media-scrim-strong); color: var(--media-fg); display: flex; flex-direction: column; gap: 6px;
@@ -674,23 +729,13 @@
   .member img { width: 52px; height: 52px; object-fit: cover; border-radius: var(--corner-small); display: block; }
   .member span { position: absolute; left: 2px; bottom: 2px; font-size: var(--text-caption); background: var(--media-scrim); color: var(--media-fg); padding: 0 3px; border-radius: var(--radius-xs); }
   .btn.dark { color: var(--media-fg); border-color: var(--media-line); }
-  .menu-wrap { position: relative; }
-  .menu {
-    position: absolute; right: 0; top: 44px; background: var(--surface-container); color: var(--on-surface); border-radius: var(--corner-large);
-    border: 1px solid var(--outline-variant); padding: 6px; min-width: 220px; display: flex; flex-direction: column; z-index: 5;
-  }
-  .menu button, .menu a {
-    display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; background: none;
-    border-radius: var(--corner-medium); cursor: pointer; text-align: left; color: inherit; text-decoration: none; font-size: var(--text-body);
-  }
-  .menu button:hover, .menu a:hover { background: var(--surface-container); }
-  .side { height: 100%; animation: side-in var(--dur-move) var(--ease-out); }
+  .side { width: 340px; flex: none; height: 100%; border-left: 1px solid var(--separator); animation: side-in var(--dur-move) var(--ease-out); }
   @keyframes side-in { from { transform: translateX(24px); opacity: 0; } }
   @media (max-width: 900px) {
     .rate-bar { bottom: calc(10px + env(safe-area-inset-bottom)); }
     .stack-strip { bottom: calc(62px + env(safe-area-inset-bottom)); }
     .viewer { flex-direction: column; }
-    .side { position: absolute; left: 0; right: 0; bottom: 0; height: auto; z-index: 4; }
+    .side { position: absolute; left: 0; right: 0; bottom: 0; width: auto; height: auto; max-height: 60vh; z-index: 4; border-left: 0; border-top: 1px solid var(--separator); }
     .desktop { display: none !important; }
     .nav { display: none; }
   }

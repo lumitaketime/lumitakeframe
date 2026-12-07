@@ -10,6 +10,25 @@ SCENE_WORDS = ["螢幕截圖", "截圖", "screenshot", "文件", "document", "�
 TAG_WORDS = ["螢幕截圖", "screenshot", "收據", "receipt", "發票", "invoice"]
 
 
+def screens_where(alias: str = "i", png_rule: bool = True) -> tuple[str, list]:
+    """照片時間軸的「截圖」：和 screens_and_documents 同樣的判斷，寫成 SQL 讓資料庫篩選（十萬張也不用逐張讀進來）。
+    檔名的判斷包含所在資料夾（例如整個「Screenshots」資料夾）。"""
+    a = alias
+    conds, args = [], []
+    for w in FILENAME_WORDS:
+        conds.append(f"lower({a}.rel_path) LIKE ?")
+        args.append(f"%{w.lower()}%")
+    for w in SCENE_WORDS:
+        conds.append(f"lower(COALESCE({a}.scene, '')) LIKE ?")
+        args.append(f"%{w.lower()}%")
+    for w in TAG_WORDS:
+        conds.append(f"({a}.analyzed_at IS NOT NULL AND lower(COALESCE({a}.search_text, '')) LIKE ?)")
+        args.append(f"%{w.lower()}%")
+    if png_rule:
+        conds.append(f"(lower({a}.rel_path) LIKE '%.png' AND trim(COALESCE({a}.camera, '')) = '' AND {a}.is_raw = 0)")
+    return f"({a}.media_type = 'photo' AND ({' OR '.join(conds)}))", args
+
+
 def screens_and_documents(conn: sqlite3.Connection, limit: int = 3000, png_rule: bool = True) -> list[tuple[sqlite3.Row, str]]:
     """可能是螢幕截圖、文件、收據的照片，附上判斷理由。"""
     rows = conn.execute(

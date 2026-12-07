@@ -74,7 +74,7 @@ SETTING_KEYS = {
     "query_rewrite", "clip_enabled", "clip_model",
     "keep_awake", "stack_enabled", "burst_seconds",
     "auto_analyze", "dup_threshold", "screen_png_rule", "large_files_limit", "album_sort", "folder_sort", "open_action", "ocr_scope", "ocr_languages", "start_page", "auto_extract", "assistant_model", "assistant_provider", "assistant_api_url", "assistant_api_model", "assistant_api_key", "assistant_claude_model", "assistant_claude_key", "assistant_gemini_model", "assistant_gemini_key", "assistant_openai_model", "assistant_openai_key", "assistant_permission", "assistant_cloud_content", "assistant_think", "auto_understand", "doc_semantic", "doc_embed_model", "spotlight", "spotlight_internal", "scan_parallel", "auto_continue", "lang_packs", "backup_auto", "backup_keep", "model_check",
-    "classify_rules_auto", "classify_ai_auto", "classify_read_text", "classify_cloud", "analysis_detail", "analyze_schedule", "night_start", "night_end", "schedule_days", "schedule_start", "schedule_end", "schedule_ac", "schedule_idle", "schedule_battery", "viewer_rating_bar", "nav_hidden", "pinned_tools", "grid_style", "onboarded",
+    "classify_rules_auto", "classify_ai_auto", "classify_read_text", "classify_cloud", "analysis_detail", "analyze_schedule", "night_start", "night_end", "schedule_days", "schedule_start", "schedule_end", "schedule_ac", "schedule_idle", "schedule_battery", "viewer_rating_bar", "pro_tools", "nav_hidden", "pinned_tools", "grid_style", "onboarded",
     "text_model", "analysis_prompt", "clip_custom_repo", "face_custom_url", "face_custom_det", "face_custom_rec",
 }
 SECRET_KEYS = ("assistant_api_key", "assistant_claude_key", "assistant_gemini_key", "assistant_openai_key")
@@ -368,7 +368,8 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
                 "tools": tool_status(),
                 "ssl_ca": bool(ca_file()),
                 "ai": cached_ai_status(),
-                "ui": {"viewer_rating_bar": cfg.viewer_rating_bar, "nav_hidden": cfg.nav_hidden, "pinned_tools": cfg.pinned_tools,
+                "ui": {"viewer_rating_bar": cfg.viewer_rating_bar, "pro_tools": cfg.pro_tools, "face_enabled": cfg.face_enabled,
+                       "nav_hidden": cfg.nav_hidden, "pinned_tools": cfg.pinned_tools,
                        "grid_style": cfg.grid_style, "onboarded": cfg.onboarded,
                        "album_sort": cfg.album_sort, "folder_sort": cfg.folder_sort, "open_action": cfg.open_action,
                        "start_page": cfg.start_page, "classify_asked": cfg.classify_asked},
@@ -493,6 +494,12 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
             where.append("i.stack_top = 1")  # 疊放只顯示封面
         if params.get("fav") == "1":
             where.append("i.favorite = 1")
+        if params.get("screens") == "1":
+            from .tools import screens_where
+
+            sql, extra = screens_where("i", png_rule=bool(cfg.screen_png_rule))
+            where.append(sql)
+            args += extra
         if params.get("type") in ("photo", "video"):
             where.append("i.media_type = ?")
             args.append(params["type"])
@@ -1973,7 +1980,8 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
                        "root_id": r["root_id"], "folder": r["folder"], "image_id": r["image_id"], "cover": bool(r["cover"])}
                       for r in c.execute("SELECT f.id, f.name, f.kind, f.size, f.mtime, f.root_id, f.image_id, d.path AS folder, "
                                          "(SELECT ok FROM file_covers v WHERE v.file_id = f.id) AS cover FROM files f JOIN folders d ON d.id = f.folder_id "
-                                         "WHERE f.status = 'ok' AND f.first_seen >= ? ORDER BY f.id DESC LIMIT 12", (week,))]
+                                         "WHERE f.status = 'ok' AND f.first_seen >= ? ORDER BY (f.image_id IS NOT NULL) DESC, f.id DESC LIMIT 12", (week,))]
+            # 照片排前面（有縮圖，一眼看得出是什麼）；其他新檔案接在後面
             # 要你決定的事（硬碟狀況、計畫卡、請你確認、待刪除）都在「待辦」；這裡只列硬碟的掃描狀況
             attention = []
             old = (datetime.now(timezone.utc) - timedelta(days=180)).isoformat(timespec="seconds")
@@ -2000,8 +2008,13 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
                 retire.append(item)
             from .insight import week_report
 
+            # 每年的檔案（依修改日期）：原本在「檔案分析」，併進總覽
+            years = [dict(r) for r in c.execute(
+                "SELECT CAST(strftime('%Y', mtime, 'unixepoch', 'localtime') AS INTEGER) AS year, COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes "
+                "FROM files WHERE status = 'ok' AND mtime > 0 GROUP BY year ORDER BY year")]
+            years = [y for y in years if y["year"] and 1980 <= y["year"] <= 2100]
             return {"recent": {"files": recent["n"], "bytes": recent["b"], "items": newest}, "attention": attention, "retire": retire,
-                    "week": week_report(c), "inbox": waiting}
+                    "week": week_report(c), "inbox": waiting, "years": years}
         finally:
             c.close()
 

@@ -2,12 +2,13 @@
   /**
    * 搜尋結果清單：每一筆三行——檔名（命中的字加粗）與命中的地方、命中的段落、所在位置。
    * 右邊是大小與修改日期。和列表檢視一樣只畫出看得到的列，列高固定，捲動時重複利用 DOM 節點。
-   * 命中的字用粗體標示，不只靠顏色（手冊：全文檢索的結果）。
+   * 命中的字用粗體標示，不只靠顏色（手冊：全文檢索的結果）。照片和影片顯示縮圖，一眼就認得出來。
    */
   import { Icon } from "../ui/index.js";
   import KindIcon from "./KindIcon.svelte";
   import { handleViewKey } from "./keys.js";
   import { t, formatBytes, formatDate } from "../i18n/index.svelte.js";
+  import { thumbUrl } from "../lib/api.js";
 
   let { source, sel, onopen, onpreview, oncontext } = $props();
 
@@ -22,6 +23,7 @@
   const first = $derived(Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN));
   const last = $derived(Math.min(total, Math.ceil((scrollTop + height) / ROW) + OVERSCAN));
   const slots = $derived(Math.ceil(height / ROW) + OVERSCAN * 2 + 2);
+  let broken = $state({}); // 縮圖讀不到（還沒產生、硬碟沒接）的照片改用類型圖示
   const rows = $derived.by(() => {
     const out = [];
     for (let i = first; i < last; i++) out.push({ i, item: source.get(i) });
@@ -64,7 +66,14 @@
         onclick={(e) => sel.click(i, e)} ondblclick={() => onopen?.(i)}
         oncontextmenu={(e) => { e.preventDefault(); sel.context(i); oncontext?.(e, i); }}>
         {#if item}
-          <span class="icon"><KindIcon kind={item.kind} size={22} /></span>
+          <span class="icon">
+            {#if item.image_id && !broken[item.image_id]}
+              <img class="thumb" src={thumbUrl({ id: item.image_id })} alt="" loading="lazy" draggable="false"
+                onerror={() => (broken = { ...broken, [item.image_id]: true })} />
+            {:else}
+              <KindIcon kind={item.kind} size={22} />
+            {/if}
+          </span>
           <span class="main">
             <span class="line name" title={item.name}>
               <span class="text">{#each item.name_parts as p, k (k)}{#if p.hit}<b>{p.text}</b>{:else}{p.text}{/if}{/each}</span>
@@ -97,7 +106,8 @@
     padding: 0 var(--space-3); border-radius: var(--radius-md); cursor: default; user-select: none; -webkit-user-select: none; }
   .row:hover { background: var(--row-alt); }
   .row.on { background: var(--selection); color: var(--on-accent); }
-  .icon { flex: none; display: flex; width: 28px; justify-content: center; }
+  .icon { flex: none; display: flex; width: 44px; height: 44px; align-items: center; justify-content: center; }
+  .thumb { width: 44px; height: 44px; object-fit: cover; border-radius: var(--radius-sm); background: var(--fill-quaternary); box-shadow: 0 0 0 1px var(--separator); }
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; white-space: nowrap; overflow: hidden; }
   .text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }

@@ -1,7 +1,7 @@
 <script>
   /**
-   * App 的側邊欄（像 Finder）：最上面是「喜好項目」，下面是資料庫、類型、硬碟（不論是否接上都列出）、智慧資料夾、標籤；
-   * 底部固定「掃描進度」與「設定」。
+   * App 的側邊欄（像 Finder）：最上面是「喜好項目」（有釘選才出現），下面是資料庫、整理、類型、分類、硬碟（不論是否接上都列出）、
+   * 智慧資料夾、標籤；底部固定「活動」與「設定」。
    * - 喜好項目：把資料夾、檔案，或側邊欄的其他項目拖進來就釘選；在裡面拖曳排順序；按右鍵移除。只記在目錄裡，不動硬碟上的檔案。
    * - 每一組都可以收起來（不一定每一組都會用到）；收起來的記在這台電腦的瀏覽器裡，下次打開還是一樣。
    */
@@ -21,8 +21,8 @@
 
   let { width = 240 } = $props();
 
-  // 照片圖庫沿用的頁面，都算在「照片」底下
-  const PHOTO_PAGES = new Set(["", "welcome", "favorites", "videos", "albums", "explore", "people", "keywords", "tools", "similar"]);
+  // 照片底下的頁面（時間軸、相簿、人物），都算在「照片」
+  const PHOTO_PAGES = new Set(["", "welcome", "favorites", "videos", "albums", "people"]);
   const page = $derived(route.path.split("/").filter(Boolean)[0] || "");
   const rootId = $derived(page === "folders" ? Number(route.path.split("/")[2]) || null : null);
   const hereKey = $derived(route.path + (route.query.path ? `?path=${encodeURIComponent(route.query.path)}` : ""));
@@ -79,12 +79,14 @@
 
   const LABELS = ["red", "yellow", "green", "blue", "purple"];
   const libraryItems = $derived([
-    { value: "inbox", label: t("nav.inbox"), icon: "checkmark", href: "/inbox", badge: catalog.inbox ? formatNumber(catalog.inbox) : undefined, draggable: true },
     { value: "overview", label: t("nav.overview"), icon: "house", href: "/overview", draggable: true },
+    { value: "inbox", label: t("nav.inbox"), icon: "checkmark", href: "/inbox", badge: catalog.inbox ? formatNumber(catalog.inbox) : undefined, draggable: true },
     { value: "files", label: t("nav.allFiles"), icon: "files", href: "/folders", draggable: true },
-    { value: "assistant", label: t("nav.assistant"), icon: "sparkles", href: "/assistant", draggable: true, progress: liveCount() ? true : null },
     { value: "photos", label: t("nav.photos"), icon: "photo", href: "/", draggable: true },
-    { value: "insights", label: t("nav.insights"), icon: "chart", href: "/insights", draggable: true },
+    { value: "assistant", label: t("nav.assistant"), icon: "sparkles", href: "/assistant", draggable: true, progress: liveCount() ? true : null },
+  ]);
+  // 整理：省空間（重複、相似照片、大檔案）與等本人確認刪除的
+  const organizeItems = $derived([
     { value: "duplicates", label: t("nav.duplicates"), icon: "duplicate", href: "/duplicates", draggable: true },
     { value: "pending", label: t("nav.pending"), icon: "trash", href: "/pending", badge: catalog.pending ? formatNumber(catalog.pending) : undefined, draggable: true },
   ]);
@@ -107,7 +109,7 @@
   ]);
 
   // 喜好項目裡的捷徑：名稱與圖示跟著原本那一項（換語言、智慧資料夾改名都跟著變）
-  const linkSource = $derived(new Map([...libraryItems, ...kindItems, ...categoryItems, ...smartItems, ...labelItems].map((it) => [it.value, it])));
+  const linkSource = $derived(new Map([...libraryItems, ...organizeItems, ...kindItems, ...categoryItems, ...smartItems, ...labelItems].map((it) => [it.value, it])));
   const favorites = $derived(app.server?.favorites || []);
   const pins = $derived(favorites.filter((f) => f.kind !== "album")); // 可以排順序的：資料夾、檔案、捷徑
   const pinKey = (f) => f.href;
@@ -126,12 +128,16 @@
   let menu = $state(null);
 
   const job = $derived(app.server?.jobs?.current);
+  // 喜好項目：有釘選的東西、或正在拖東西進來時才出現（空的時候不佔位置）
   const sections = $derived([
-    { id: "favorites", title: t("nav.favorites"), collapsible: true, open: dropping, droppable: true, items: favorites.map(favItem),
-      note: dropping ? t("fav.dropHere") : !favorites.length ? t("fav.empty") : "" },
+    ...(favorites.length || dropping ? [{ id: "favorites", title: t("nav.favorites"), collapsible: true, open: dropping, droppable: true,
+      items: favorites.map(favItem), note: dropping ? t("fav.dropHere") : "" }] : []),
     { id: "library", title: t("nav.library"), collapsible: true, items: libraryItems },
+    ...(catalog.drives.length ? [{ id: "organize", title: t("nav.organize"), collapsible: true, items: organizeItems }] : []),
     ...(catalog.drives.length ? [{ id: "kinds", title: t("nav.kinds"), collapsible: true, items: kindItems }] : []),
-    ...(categoryItems.length ? [{ id: "categories", title: t("nav.categories"), collapsible: true, items: categoryItems }] : []),
+    // 分類：按標題打開「用關鍵字分類」（原本的檔案分析）
+    ...(categoryItems.length ? [{ id: "categories", title: t("nav.categories"), collapsible: true, href: "/category",
+      current: page === "category" && !route.path.split("/")[2], items: categoryItems }] : []),
     { id: "drives", title: t("nav.drives"), collapsible: true, href: "/drives", current: page === "drives", items: catalog.drives.map(driveItem),
       note: catalog.loaded && !catalog.drives.length ? t("drive.noDrives") : "" },
     // 智慧資料夾：儲存起來的搜尋；按一下重新搜尋，按右鍵移除（只移除搜尋，不影響檔案）
@@ -223,7 +229,7 @@
 
   const bottom = $derived([
     {
-      value: "scan", label: t("nav.scanProgress"), icon: "clock", href: "/activity",
+      value: "scan", label: t("nav.activity"), icon: "clock", href: "/activity",
       progress: job ? (job.total ? job.done / job.total : true) : null,
       trailing: job?.total ? `${Math.round((job.done / job.total) * 100)}%` : "",
     },
@@ -238,7 +244,6 @@
     if (page === "assistant") return "assistant";
     if (page === "settings") return "settings";
     if (page === "duplicates") return "duplicates";
-    if (page === "insights") return "insights";
     if (page === "pending") return "pending";
     if (page === "activity") return "scan";
     if (page === "kind") return `kind:${route.path.split("/")[2]}`;

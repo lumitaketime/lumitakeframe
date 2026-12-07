@@ -386,6 +386,14 @@
 
     {:else if shown === "photos"}
       <p class="lead mac-body">{t("set.photos.lead")}</p>
+      {#if settings}
+        <!-- 攝影師工具：星等、挑片、篩選按鈕與 Lightroom 快捷鍵。一般人用不到，預設關掉讓畫面簡單 -->
+        <List header={t("set.photos.show")}>
+          <ListRow title={t("set.photos.pro")} subtitle={t("set.photos.proHint")}>
+            {#snippet trailing()}<Toggle checked={!!settings.pro_tools} onchange={(v) => set("pro_tools", v ? 1 : 0)} aria-label={t("set.photos.pro")} />{/snippet}
+          </ListRow>
+        </List>
+      {/if}
       <SegmentedControl value={photoTab} onchange={(v) => navigate(`/settings/photos/${v}`, { replace: true })} ariaLabel={t("set.cat.photos")}
         segments={["ai", "recog", "search", "organize", "library"].map((v) => ({ value: v, label: t(`set.photos.${v}`) }))} />
       {#if photoTab === "ai"}

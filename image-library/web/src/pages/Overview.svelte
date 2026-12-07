@@ -54,6 +54,10 @@
     }
     return Object.values(sums).filter((k) => k.bytes > 0).sort((a, b) => b.bytes - a.bytes);
   });
+  // 每年的檔案（原本在「檔案分析」）：頭尾和每五年標一次年份
+  const years = $derived(ov?.years || []);
+  const maxYear = $derived(Math.max(1, ...years.map((y) => y.files)));
+  const yearLabel = (i) => i === 0 || i === years.length - 1 || years[i].year % 5 === 0;
   const cats = $derived(catalog.categories.filter((c) => c.top > 0).sort((a, b) => b.bytes - a.bytes).slice(0, 8));
   const releasable = $derived(dupes ? (dupes.files?.releasable || 0) : 0);
   const unchecked = $derived(dupes ? (dupes.plan?.small?.files || 0) + (dupes.plan?.large?.files || 0) : 0);
@@ -200,6 +204,20 @@
           </ul>
         </section>
       {/if}
+      {#if years.length > 1}
+        <section class="card">
+          <h2 class="mac-headline">{t("insight.years")}</h2>
+          <div class="years" role="img" aria-label={t("insight.years")}>
+            {#each years as y, i (y.year)}
+              <div class="ycol" title={t("insight.yearTip", { year: y.year, files: formatNumber(y.files), size: formatBytes(y.bytes) })}>
+                <span class="ybar" style:height="{Math.max(2, (y.files / maxYear) * 100)}%"></span>
+                <span class="ylab mac-caption-2">{yearLabel(i) ? y.year : ""}</span>
+              </div>
+            {/each}
+          </div>
+          <p class="mac-caption-1 sub">{t("insight.yearsHint")}</p>
+        </section>
+      {/if}
     </div>
 
     {#if ov?.recent.items.length}
@@ -271,6 +289,11 @@
   .s-maybe { background: var(--system-yellow); }
   .s-only { background: var(--system-red); }
   .retire li .sub { flex: none; }
+  .years { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 120px; padding-bottom: 18px; margin-top: var(--space-2); }
+  .ycol { flex: 1; min-width: 4px; max-width: 40px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
+  .ybar { width: 100%; border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: var(--accent); }
+  .ycol:hover .ybar { opacity: .75; }
+  .ylab { position: absolute; bottom: -18px; color: var(--label-secondary); white-space: nowrap; }
   .tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--space-3); }
   .tiles a { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); color: var(--label-primary); text-decoration: none; min-width: 0; }
   .pic { width: 96px; height: 96px; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-sm); overflow: hidden; background: var(--fill-quaternary); }

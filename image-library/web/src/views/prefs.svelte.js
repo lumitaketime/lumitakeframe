@@ -25,7 +25,7 @@ export const ALL_VIEWS = VIEWS;
 export const ICON_MIN = 64;
 export const ICON_MAX = 256;
 export const COLUMNS = ["name", "size", "kind", "mtime", "drive"];
-const WIDTHS = { size: 90, kind: 110, mtime: 120, drive: 150 };
+const WIDTHS = { size: 90, kind: 110, mtime: 120, drive: 220 };
 
 export const prefs = $state({
   views: read("view.byPlace", {}), // 位置 → 檢視模式
@@ -43,9 +43,16 @@ export const prefs = $state({
 
 const allowed = (place) => (place.startsWith("folder:") ? VIEWS : FLAT_VIEWS);
 export const viewsFor = allowed;
+/** 還沒自己選過檢視的位置：照片多的資料夾建議用圖像（Browse 讀到第一段後填進來；只放在記憶體） */
+export const suggested = $state({});
+/** 幾個固定位置的預設：照片、影片直接看縮圖；「大檔案」看列表（看得到大小） */
+const DEFAULT_VIEW = { "kind:photo": "icons", "kind:video": "icons", "kind:all": "list" };
 export function viewFor(place) {
   const ok = allowed(place);
-  return ok.includes(prefs.views[place]) ? prefs.views[place] : ok.includes(prefs.last) ? prefs.last : "list";
+  if (ok.includes(prefs.views[place])) return prefs.views[place];
+  if (ok.includes(suggested[place])) return suggested[place];
+  if (ok.includes(DEFAULT_VIEW[place])) return DEFAULT_VIEW[place];
+  return ok.includes(prefs.last) ? prefs.last : "list";
 }
 export function setView(place, view) {
   if (!allowed(place).includes(view)) return;

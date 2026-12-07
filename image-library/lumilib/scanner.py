@@ -41,6 +41,10 @@ SKIP_DIRS = {
 USER_LIBRARY_KEEP = {"cloudstorage", "mobile documents"}
 
 
+# 目錄裡的檔案對到圖庫裡的照片：照片和檔案的顏色標籤是同一個，檔案還沒有標籤就帶上照片的
+LINK_IMAGE_SQL = "UPDATE files SET image_id = ?, label = COALESCE(label, (SELECT label FROM images WHERE id = ?)) WHERE id = ?"
+
+
 def is_user_library(path: str) -> bool:
     """這個資料夾是不是某個使用者的 ~/Library（裡面有 Preferences 與 Application Support）。"""
     return (os.path.basename(path) == "Library" and os.path.isdir(os.path.join(path, "Preferences"))
@@ -236,7 +240,7 @@ def _process_batch(conn: sqlite3.Connection, cfg: Config, root: sqlite3.Row, bat
             conn.execute("UPDATE images SET error = ? WHERE id = ?", (err, image_id))
             result.errors.append(f"{item.rel}: {err}")
         if item.file_id is not None:
-            conn.execute("UPDATE files SET image_id = ? WHERE id = ?", (image_id, item.file_id))
+            conn.execute(LINK_IMAGE_SQL, (image_id, image_id, item.file_id))
         db.refresh_search_text(conn, image_id)
 
 
@@ -613,7 +617,7 @@ class _Scan:
                     result.updated += 1
                 else:
                     result.unchanged += 1
-                conn.execute("UPDATE files SET image_id = ? WHERE id = ? AND image_id IS NOT ?", (row["id"], file_id, row["id"]))
+                conn.execute(LINK_IMAGE_SQL + " AND image_id IS NOT ?", (row["id"], row["id"], file_id, row["id"]))
                 continue
             if not self.read_media:
                 result.photos_later += 1  # 先建目錄：不讀內容，之後再做縮圖
@@ -627,7 +631,7 @@ class _Scan:
             self.pending += 1
             if row is not None and row["fingerprint"] == fp:
                 conn.execute("UPDATE images SET mtime = ?, status = 'ok', last_seen = ? WHERE id = ?", (mtime, now, row["id"]))
-                conn.execute("UPDATE files SET image_id = ? WHERE id = ?", (row["id"], file_id))
+                conn.execute(LINK_IMAGE_SQL, (row["id"], row["id"], file_id))
                 result.unchanged += 1
             elif row is not None:
                 self.batch.append(_Pending(path, item_rel, size, mtime, fp, kind, row, file_id))
@@ -638,7 +642,7 @@ class _Scan:
                         "UPDATE images SET root_id = ?, rel_path = ?, folder = ?, mtime = ?, status = 'ok', last_seen = ? WHERE id = ?",
                         (root["id"], item_rel, rel, mtime, now, moved["id"]),
                     )
-                    conn.execute("UPDATE files SET image_id = ? WHERE id = ?", (moved["id"], file_id))
+                    conn.execute(LINK_IMAGE_SQL, (moved["id"], moved["id"], file_id))
                     db.refresh_search_text(conn, moved["id"])
                     result.moved += 1
                     if moved["id"] in self.missing_ids:  # 剛才算成遺失，其實是搬家

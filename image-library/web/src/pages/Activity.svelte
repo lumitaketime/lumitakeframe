@@ -1,12 +1,12 @@
 <script>
   /**
-   * 掃描進度：每個工作一列（階段、進度條、已處理與總數、預估剩餘時間），可以停止；
+   * 活動（原本的「掃描進度」）：正在做的工作每個一列（階段、進度條、已處理與總數、預估剩餘時間），可以停止；
    * 硬碟被拔掉顯示「已中斷，接上後可繼續」，不當成錯誤。紀錄存在資料庫裡，關掉 App 再開仍然在。
    */
   import { Button, Icon, ProgressIndicator } from "../ui/index.js";
   import { loadActivity, stopJob, resumeJob, pauseJob } from "../data/activity.js";
   import { setFrame } from "../shell/frame.svelte.js";
-  import { t, formatNumber, formatBytes, formatDuration, formatDateTime } from "../i18n/index.svelte.js";
+  import { t, formatNumber, formatBytes, formatDuration, formatDateTime, formatDate } from "../i18n/index.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
 
   let data = $state(null);
@@ -59,6 +59,49 @@
     : t("activity.amount", { done: formatNumber(j.done), total: formatNumber(j.total) }));
   const STATE_ICON = { done: "checkmark", stopped: "minus", interrupted: "exclamation-triangle", error: "exclamation-triangle", replaced: "minus", paused: "pause" };
   const idle = $derived(!data?.active.length && !data?.queued.length && !data?.paused?.length);
+
+  // 過去的紀錄：一天一段摘要（同一種工作合併成「幾次」），細節收起來；中斷了可以接著做的一直列在外面
+  const dayKey = (iso) => {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  };
+  const dayName = (iso) => {
+    const d = new Date(iso);
+    const today = new Date();
+    const y = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    if (dayKey(iso) === dayKey(today)) return t("activity.today");
+    if (dayKey(iso) === dayKey(y)) return t("activity.yesterday");
+    return formatDate(d);
+  };
+  const resumable = $derived((data?.history || []).filter((h) => h.resumable));
+  const days = $derived.by(() => {
+    const out = [];
+    const byDay = new Map();
+    for (const h of data?.history || []) {
+      if (h.resumable || !h.finished_at) continue;
+      const k = dayKey(h.finished_at);
+      let d = byDay.get(k);
+      if (!d) {
+        d = { key: k, name: dayName(h.finished_at), items: [], kinds: new Map(), problems: 0 };
+        byDay.set(k, d);
+        out.push(d);
+      }
+      d.items.push(h);
+      if (h.state === "error") d.problems += 1;
+      const label = stageOnly(h.kind, h.label);
+      const g = d.kinds.get(label) || { label, n: 0, drives: new Set() };
+      g.n += 1;
+      if (h.target) g.drives.add(h.target);
+      d.kinds.set(label, g);
+    }
+    return out.map((d) => ({ ...d, kinds: [...d.kinds.values()] }));
+  });
+  let openDays = $state(new Set());
+  function toggleDay(k) {
+    const next = new Set(openDays);
+    next.has(k) ? next.delete(k) : next.add(k);
+    openDays = next;
+  }
 </script>
 
 <div class="activity">
@@ -111,22 +154,53 @@
       <p class="mac-callout sub hint">{t("activity.stopHint")}</p>
     {/if}
 
-    <h2 class="mac-headline section">{t("activity.history")}</h2>
-    {#if !data.history.length}
-      <p class="mac-body sub idle">{t("activity.noHistory")}</p>
-    {:else}
+    {#if resumable.length}
+      <h2 class="mac-headline section">{t("activity.unfinished")}</h2>
       <ul class="jobs">
-        {#each data.history as h (h.id)}
-          <li class="job past">
+        {#each resumable as h (h.id)}
+          <li class="job">
             <div class="head">
               <Icon name={STATE_ICON[h.state] || "clock"} size={15} weight="bold" class="st-{h.state}" />
               <div class="titles">
-                <b class="mac-body">{stage(h.kind, h.label, h.target)} <span class="tag mac-callout" class:warn={h.state === "error"}>{t(`activity.state.${h.state}`)}</span></b>
-                <p class="mac-callout sub">{h.finished_at ? formatDateTime(new Date(h.finished_at)) : ""}</p>
+                <b class="mac-body">{stage(h.kind, h.label, h.target)}</b>
+                <p class="mac-callout sub">{t("activity.unfinishedHint")}</p>
               </div>
-              {#if h.resumable}<Button variant="bordered" loading={busy === -h.id} disabled={!!busy} onclick={() => act(-h.id, () => resumeJob(h.id))}>{t("activity.resume")}</Button>{/if}
+              <Button variant="bordered" loading={busy === -h.id} disabled={!!busy} onclick={() => act(-h.id, () => resumeJob(h.id))}>{t("activity.resume")}</Button>
             </div>
-            {#if h.message}<p class="mac-callout sub msg wrap">{h.message}</p>{/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    <h2 class="mac-headline section">{t("activity.history")}</h2>
+    {#if !days.length}
+      <p class="mac-body sub idle">{t("activity.noHistory")}</p>
+    {:else}
+      <ul class="days">
+        {#each days as d (d.key)}
+          {@const open = openDays.has(d.key)}
+          <li class="day">
+            <button class="dayhead" onclick={() => toggleDay(d.key)} aria-expanded={open}>
+              <span class="disc" class:open aria-hidden="true"><Icon name="chevron-right" size={12} weight="semibold" /></span>
+              <span class="dtitle">
+                <b class="mac-body">{d.name}</b>
+                <span class="mac-callout sub">{d.kinds.map((g) => (g.n > 1 ? t("activity.times", { what: g.label, n: formatNumber(g.n) }) : g.label)).join("、")}</span>
+              </span>
+              {#if d.problems}<span class="tag warn mac-callout">{t("activity.problems", { n: formatNumber(d.problems) })}</span>{/if}
+            </button>
+            {#if open}
+              <ul class="detail">
+                {#each d.items as h (h.id)}
+                  <li>
+                    <Icon name={STATE_ICON[h.state] || "clock"} size={13} weight="bold" class="st-{h.state}" />
+                    <div class="titles">
+                      <span class="mac-callout">{stage(h.kind, h.label, h.target)} <span class="sub">· {h.finished_at ? formatDateTime(new Date(h.finished_at)) : ""}{h.state !== "done" ? ` · ${t(`activity.state.${h.state}`)}` : ""}</span></span>
+                      {#if h.message}<p class="mac-caption-1 sub msg wrap">{h.message}</p>{/if}
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -154,6 +228,21 @@
   .job :global(.wait), .job :global(.st-stopped), .job :global(.st-interrupted) { color: var(--label-secondary); flex: none; }
   .job :global(.st-done) { color: var(--accent); flex: none; }
   .job :global(.st-error) { color: var(--destructive); flex: none; }
+  .days { list-style: none; margin: 0; padding: 0; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--separator); overflow: hidden; }
+  .day + .day { border-top: 1px solid var(--separator); }
+  .dayhead { width: 100%; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 0; background: none; color: inherit;
+    font: inherit; text-align: left; cursor: pointer; }
+  .dayhead:hover { background: var(--fill-quaternary); }
+  .dayhead:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
+  .disc { display: inline-flex; color: var(--label-secondary); transition: transform var(--dur-quick) var(--ease); }
+  .disc.open { transform: rotate(90deg); }
+  .dtitle { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .dtitle .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .detail { list-style: none; margin: 0; padding: 0 var(--space-3) var(--space-3) calc(var(--space-3) + 20px); display: flex; flex-direction: column; gap: var(--space-2); }
+  .detail li { display: flex; align-items: flex-start; gap: var(--space-2); }
+  .detail li > :global(svg) { margin-top: 3px; flex: none; color: var(--label-secondary); }
+  .detail li > :global(.st-done) { color: var(--accent); }
+  .detail li > :global(.st-error) { color: var(--destructive); }
   .state { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-10) var(--space-6); text-align: center; color: var(--label-secondary); }
   .state h2 { color: var(--label-primary); }
 </style>

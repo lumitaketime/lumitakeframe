@@ -1,6 +1,7 @@
 <script>
   /**
-   * 檔案分析：類型、年份分布、關鍵字雲（資料夾名稱與檔名裡最常出現的詞）。
+   * 分類 → 用關鍵字分類：關鍵字雲（資料夾名稱與檔名裡最常出現的詞）。按側邊欄「分類」的標題打開。
+   * （類型與年份分布原本也在這裡，已經併進「總覽」。）
    * 按一個詞：出現在哪些資料夾與檔案、現在分在哪些類；可以「分到某分類」，先看影響範圍、確認才套用，可以復原。
    * 只讀目錄資料庫，不讀硬碟、不上傳；規則只改目錄裡的分類。
    */
@@ -52,11 +53,6 @@
     setFrame({ crumbs: [], location: null, info: null, status: data ? t("insight.status", { files: formatNumber(data.total.files), size: formatBytes(data.total.bytes) }) : "" });
   });
 
-  // ---- 類型與年份 ----
-  const maxKind = $derived(Math.max(1, ...(data?.kinds || []).map((k) => k.bytes)));
-  const years = $derived(data?.years || []);
-  const maxYear = $derived(Math.max(1, ...years.map((y) => y.files)));
-  const yearLabel = (i) => i === 0 || i === years.length - 1 || years[i].year % 5 === 0;
 
   // ---- 關鍵字雲 ----
   const PALETTE = ["--system-blue", "--system-orange", "--system-green", "--system-purple", "--system-pink", "--system-teal", "--system-indigo", "--system-brown", "--system-mint", "--system-red"];
@@ -139,37 +135,6 @@
     <div class="state"><h2 class="mac-title-3">{t("insight.empty")}</h2><p class="mac-body sub">{t("insight.emptyHint")}</p>
       <Button variant="borderedProminent" onclick={() => navigate("/drives")}>{t("nav.addDrive")}</Button></div>
   {:else}
-    <div class="row">
-      <section class="card">
-        <h2 class="mac-headline">{t("insight.kinds")}</h2>
-        <ul class="bars">
-          {#each data.kinds as k (k.kind)}
-            <li>
-              <KindIcon kind={k.kind} size={15} />
-              <span class="bl">{t(`kind.${k.kind}`)}</span>
-              <span class="track"><i style:width="{(k.bytes / maxKind) * 100}%" style:background="var(--kind-{k.kind === 'package' ? 'other' : k.kind})"></i></span>
-              <span class="num sub">{formatNumber(k.files)}</span>
-              <span class="num">{formatBytes(k.bytes)}</span>
-            </li>
-          {/each}
-        </ul>
-      </section>
-      <section class="card">
-        <h2 class="mac-headline">{t("insight.years")}</h2>
-        {#if years.length}
-          <div class="years" role="img" aria-label={t("insight.years")}>
-            {#each years as y, i (y.year)}
-              <div class="ycol" title={t("insight.yearTip", { year: y.year, files: formatNumber(y.files), size: formatBytes(y.bytes) })}>
-                <span class="ybar" style:height="{Math.max(2, (y.files / maxYear) * 100)}%"></span>
-                <span class="ylab mac-caption-2">{yearLabel(i) ? y.year : ""}</span>
-              </div>
-            {/each}
-          </div>
-          <p class="mac-caption-1 sub">{t("insight.yearsHint")}</p>
-        {:else}<p class="mac-callout sub">{t("insight.noYears")}</p>{/if}
-      </section>
-    </div>
-
     <section class="card cloudcard">
       <div class="cloudhead">
         <h2 class="mac-headline">{t("insight.cloud")}</h2>
@@ -256,19 +221,8 @@
   .busy { display: inline-flex; align-items: center; gap: var(--space-2); }
   .sub { color: var(--label-secondary); }
   .state { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-8) 0; text-align: center; }
-  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-4); }
   .card { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--fill-quaternary); min-width: 0; }
-  .bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-  .bars li { display: grid; grid-template-columns: auto 64px 1fr auto 72px; align-items: center; gap: var(--space-2); }
-  .bl { white-space: nowrap; }
-  .track { height: 8px; border-radius: var(--radius-capsule); background: var(--fill-tertiary); overflow: hidden; }
-  .track i { display: block; height: 100%; border-radius: inherit; }
   .num { text-align: right; font-feature-settings: "tnum"; white-space: nowrap; }
-  .years { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 160px; padding-bottom: 18px; position: relative; }
-  .ycol { flex: 1; min-width: 4px; max-width: 56px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
-  .ybar { width: 100%; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: var(--accent); }
-  .ycol:hover .ybar { opacity: .75; }
-  .ylab { position: absolute; bottom: -18px; color: var(--label-secondary); white-space: nowrap; }
   .cloudhead { display: flex; align-items: baseline; gap: var(--space-3); }
   .split { display: flex; gap: var(--space-4); align-items: flex-start; }
   .cloud { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); line-height: 1.2; }

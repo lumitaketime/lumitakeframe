@@ -49,8 +49,10 @@ DEFAULTS = {
     "schedule_ac": 1,  # 只在接上電源時
     "schedule_idle": 0,  # 電腦閒置幾分鐘以上（0＝不限）
     "schedule_battery": 0,  # 電量高於幾 %（0＝不限）
-    # 檢視照片時，下方顯示星等與顏色標籤列
+    # 檢視照片時，下方顯示星等與顏色標籤列（要先開「攝影師工具」）
     "viewer_rating_bar": 1,
+    # 攝影師工具：星等、拒絕、照片的篩選按鈕。一般人用不到，預設關；關掉時已經標過的資料都保留
+    "pro_tools": 0,
     # 左側選單隱藏的功能（逗號分隔的路徑，例如 /map,/duplicates）
     "nav_hidden": "",
     "pinned_tools": "",
@@ -164,6 +166,7 @@ class Config:
     schedule_idle: int = DEFAULTS["schedule_idle"]
     schedule_battery: int = DEFAULTS["schedule_battery"]
     viewer_rating_bar: int = DEFAULTS["viewer_rating_bar"]
+    pro_tools: int = DEFAULTS["pro_tools"]
     nav_hidden: str = DEFAULTS["nav_hidden"]
     pinned_tools: str = DEFAULTS["pinned_tools"]
     grid_style: str = DEFAULTS["grid_style"]

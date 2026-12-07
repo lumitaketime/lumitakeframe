@@ -7,6 +7,7 @@
   import { untrack } from "svelte";
   import { Alert, Button, Icon, ProgressIndicator, PullDownButton, SegmentedControl } from "../ui/index.js";
   import ResultList from "../views/ResultList.svelte";
+  import { viewerList } from "../views/viewerList.js";
   import ContextMenu from "../views/ContextMenu.svelte";
   import QuickLook from "../views/QuickLook.svelte";
   import { nativeQuickLook, followQuickLook, closeNativeQuickLook } from "../lib/quicklook.svelte.js";
@@ -190,7 +191,8 @@
         [t("info.modified"), picked.mtime ? formatDate(picked.mtime) : ""],
         [t("info.drive"), picked.drive],
         [t("find.matchIn"), t(`find.match.${picked.match}`)],
-      ], doc: picked.type === "file" && typeof picked.id === "number" ? picked.id : null } : null, // AI 讀懂的摘要，可以修正
+      ], doc: picked.type === "file" && typeof picked.id === "number" && !picked.image_id ? picked.id : null, // AI 讀懂的摘要，可以修正
+        image: picked.image_id || null, openImage: () => open(sel.indexes()[0]) } : null,
       share: { count: () => sel.size, run: (at) => shareItems(chosen(), at) }, // 工具列的「分享」鈕
     });
   });
@@ -209,7 +211,10 @@
   function open(i) {
     const item = source.get(i);
     if (!item) return;
-    if (item.image_id) return openViewer([{ id: item.image_id, type: item.kind === "video" ? "video" : "photo", name: item.name }], 0);
+    if (item.image_id) { // 照片、影片：搜尋結果裡前後的照片一起看
+      const v = viewerList((k) => source.peek(k), total ?? 0, i);
+      return openViewer(v.list, v.index);
+    }
     if (!app.server?.local) return toast(t("open.localOnly"));
     if (!rootOnline(item.root_id)) return toast(t("find.connect", { drive: item.drive }));
     const action = app.server?.ui?.open_action;
