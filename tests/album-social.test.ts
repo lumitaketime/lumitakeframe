@@ -2,7 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {baseDefaults, type Photo} from '../src/album/model.ts';
 import {pxAt} from '../src/album/units.ts';
-import {autoLayout, buildSlides, hashDistance, imageFeatures, pickLocal, planSlides, scorePhotos, similarGroups, slideBlocks, slideVariations, socialSpec,
+import {spreadPhotos} from '../src/album/autodesign.ts';
+import {spread as newSpread} from '../src/album/model.ts';
+import {applySlide, autoLayout, buildSlides, hashDistance, imageFeatures, pickLocal, planSlides, scorePhotos, similarGroups, slideBlocks, slideVariations, socialSpec,
  sourcePhotos, targetCount, type PhotoFeatures} from '../src/album/social.ts';
 
 // Landscape, landscape, portrait, repeating; one shot a minute.
@@ -110,6 +112,21 @@ function gradient(w: number, h: number, f: (x: number, y: number) => [number, nu
  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {const [r, g, b] = f(x, y); out.set([r, g, b, 255], (y * w + x) * 4);}
  return out;
 }
+
+test('a slide keeps its photos in story order, also when mirrored', () => {
+ const list = photos(4), aspectOf = aspectFor(list), spec = socialSpec('4:5');
+ for (const layout of [{template: 'stagger', mirror: true}, {template: 'trio', mirror: true}, {template: 'duo', offset: true}] as const) {
+  const ids = layout.template === 'trio' ? ['p0', 'p1', 'p2'] : ['p1', 'p0'];
+  const sp = newSpread('single');
+  applySlide(sp, layout, ids, spec, aspectOf, baseDefaults());
+  assert.deepEqual(spreadPhotos(sp), ids, layout.template);
+  // Laying it out again from its own photos changes nothing.
+  const before = JSON.stringify(sp.items.map(i => [i.x, i.y, i.w, i.h]));
+  applySlide(sp, layout, spreadPhotos(sp), spec, aspectOf, baseDefaults());
+  assert.equal(JSON.stringify(sp.items.map(i => [i.x, i.y, i.w, i.h])), before, layout.template);
+  assert.deepEqual(spreadPhotos(sp), ids, layout.template);
+ }
+});
 
 test('image features: sharp edges, exposure and near-duplicate hashes', () => {
  const w = 64, h = 48;

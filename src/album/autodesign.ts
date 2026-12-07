@@ -357,7 +357,10 @@ const sigNode = (n: Node): string => n.t === 'leaf' ? 'L' : n.dir[0] + '(' + n.k
 
 /** Photos on a spread in reading order. */
 export function spreadPhotos(s: Spread): string[] {
- return s.items.filter((i): i is Block => i.t === 'block').slice().sort((a, b) => a.x - b.x || a.y - b.y).flatMap(b => leaves(b.root).map(l => l.photo));
+ const blocks = s.items.filter((i): i is Block => i.t === 'block');
+ // A post slide keeps its photos in story order (the order it was laid out in); a mirrored
+ // slide puts the first photo on the right, so reading left to right would swap them.
+ return (s.slide ? blocks : blocks.slice().sort((a, b) => a.x - b.x || a.y - b.y)).flatMap(b => leaves(b.root).map(l => l.photo));
 }
 /** Randomly reassigns photos among the spread's frames and refits each block. */
 export function shuffleImages(s: Spread, aspectOf: AspectOf, rng: Rng) {
