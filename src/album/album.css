@@ -92,6 +92,12 @@ kbd{display:inline-block;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospa
 .project-info small{color:var(--muted)}
 .project-actions{display:flex;gap:6px;padding:8px 12px 12px}
 .empty-projects{color:var(--muted)}
+.first-run{grid-column:1/-1;padding:22px 24px;border:1px dashed var(--line);border-radius:14px;background:var(--panel);display:flex;flex-direction:column;gap:14px;align-items:flex-start}
+.first-run h2{margin:0;font-size:18px}
+.first-run ol{margin:0;padding:0;list-style:none;counter-reset:fr;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;width:100%}
+.first-run li{counter-increment:fr;display:flex;flex-direction:column;gap:4px;padding-left:38px;position:relative}
+.first-run li::before{content:counter(fr);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent-text);display:grid;place-items:center;font-weight:600}
+.first-run li span{color:var(--muted);font-size:13px;line-height:1.5}
 .home-settings{max-width:640px;border-top:1px solid var(--line);padding-top:20px}
 .home-settings h2{margin-bottom:8px}
 .storage{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin:10px 0}
@@ -291,7 +297,7 @@ kbd{display:inline-block;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospa
 .well-filters select{min-height:30px!important;padding:3px 6px!important;font-size:12px!important}
 .well-filters .chip{align-self:end;justify-content:center}
 .relink-bar,.import-progress{display:flex;align-items:center;gap:8px;margin:2px 10px 6px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 16%,transparent);font-size:12px;line-height:1.5;flex-wrap:wrap;flex:none}
-.relink-bar span{flex:1;min-width:0}
+.relink-bar span{flex:1 1 170px;min-width:0}
 .relink-bar .row-buttons{margin:0}
 .relink-bar.subtle{background:var(--control);color:var(--muted)}
 .import-progress progress{flex:1;min-width:80px}
@@ -839,3 +845,12 @@ button.picker-item:hover,.picker-item.pinned>button:hover{border-color:var(--blu
  .handles .handle.t,.handles .handle.b{width:28px;height:12px;margin-left:-14px}
  .handles .handle.l,.handles .handle.r{width:12px;height:28px;margin-top:-14px}
 }
+
+/* Guided tour: a ring around the thing a tip points at, and the tip beside it. The page stays usable. */
+.coach-ring{position:fixed;z-index:180;border-radius:10px;box-shadow:0 0 0 2px var(--accent),0 0 0 6px color-mix(in srgb,var(--accent) 25%,transparent);pointer-events:none;transition:left .25s,top .25s,width .25s,height .25s}
+.coach-note{position:fixed;z-index:181;width:min(320px,calc(100vw - 24px));padding:14px 14px 10px;border-radius:12px;background:var(--panel);border:1px solid var(--line);box-shadow:0 12px 40px rgba(0,0,0,.22);transition:left .25s,top .25s;display:flex;flex-direction:column;gap:6px}
+.coach-note b{font-size:15px}
+.coach-note p{margin:0;font-size:13px;line-height:1.55;color:var(--muted)}
+.coach-count{color:var(--muted);font-size:11px;letter-spacing:.04em}
+.coach-actions{display:flex;align-items:center;gap:6px;margin-top:4px}
+@media (prefers-reduced-motion: reduce){.coach-ring,.coach-note{transition:none}}

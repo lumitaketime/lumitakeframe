@@ -23,6 +23,7 @@
  import {setBackground, setRatio} from '../post.ts';
  import {alignIn, bounds, distribute, dropBlocks, fitToPhoto, markFree, onStrip, ownerOf, rehome, slideMargin, slideView, snapGuides, snapSpan, type Align} from '../strip.ts';
  import Icon from './Icon.svelte';
+ import {coach, hasSeen, startTour} from '../coach.svelte.ts';
 
  let {onoverview, onpreview, oneditnote}: {onoverview?: () => void; onpreview?: () => void; oneditnote?: (id: string) => void} = $props();
 
@@ -862,6 +863,13 @@
   void tick().then(() => {if (pop !== 'presets') openSheet('replace');});
  });
 
+ // The first time a post is open (and nothing else is showing), a short tour of the strip.
+ $effect(() => {
+  if (coach.tour || hasSeen('strip') || pop || store.modal) return;
+  const timer = setTimeout(() => startTour('strip'), 900);
+  return () => clearTimeout(timer);
+ });
+
  // ---- Keys ----
  function key(e: KeyboardEvent) {
   const el = e.target as HTMLElement;
@@ -928,7 +936,7 @@
    <button class="chip ghost" class:on={pop === 'ratio'} onclick={() => togglePop('ratio')}><Icon name="layout" size={15}/>{t('比例', 'Ratio')} <small>{design.social?.ratio ?? '4:5'}</small></button>
    <button class="chip ghost" class:on={magnet} aria-pressed={magnet} onclick={toggleMagnet} title={t('拖曳時對齊每一張的邊、中線和留白，以及其他照片（拖曳時按住 ⌥ 暫時關閉）', 'Snap to slide edges, centres, margins and other items while dragging (hold ⌥ to skip)')}><Icon name="magnet" size={15}/>{t('對齊', 'Snap')}</button>
    <button class="chip ghost" class:on={multiMode} aria-pressed={multiMode} onclick={() => {multiMode = !multiMode; if (!multiMode && multi.length > 1) clearSelection();}} title={t('點選多個一起移動、對齊（也可以按住 ⇧ 點）', 'Pick several to move and align together (or ⇧-click)')} data-testid="strip-multi"><Icon name="select" size={15}/>{t('選擇多個', 'Select several')}</button>
-   {#if onpreview}<button class="chip ghost" onclick={onpreview} title={t('用手機畫面滑滑看', 'Swipe through it as on a phone')}><Icon name="eye" size={15}/>{t('預覽', 'Preview')}</button>{/if}
+   {#if onpreview}<button class="chip ghost" onclick={onpreview} data-coach="preview" title={t('用手機畫面滑滑看', 'Swipe through it as on a phone')}><Icon name="eye" size={15}/>{t('預覽', 'Preview')}</button>{/if}
   </div>
   <span class="tabs-fill"></span>
   <div class="view-toggles" role="group" aria-label={t('縮放', 'Zoom')}>

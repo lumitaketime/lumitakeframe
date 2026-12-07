@@ -3,7 +3,7 @@
  import {t} from '../i18n.svelte.ts';
  import Icon from './Icon.svelte';
 
- let {onclose}: {onclose: () => void} = $props();
+ let {onclose, ontour}: {onclose: () => void; ontour?: () => void} = $props();
  const mac = typeof navigator !== 'undefined' && /Mac|iPad|iPhone/.test(navigator.platform || navigator.userAgent);
  const mod = mac ? '⌘' : 'Ctrl';
  const keys: [string[], string, string][] = [
@@ -33,7 +33,9 @@
 
 <div class="modal-back" role="presentation" onclick={e => {if (e.target === e.currentTarget) onclose();}}>
  <div class="modal wide help-sheet" role="dialog" aria-modal="true" aria-labelledby="help-title">
-  <div class="modal-head"><h2 id="help-title">{t('說明與快捷鍵', 'Help and shortcuts')}</h2><button class="icon-btn" onclick={onclose} aria-label={t('關閉', 'Close')}><Icon name="close"/></button></div>
+  <div class="modal-head"><h2 id="help-title">{t('說明與快捷鍵', 'Help and shortcuts')}</h2>
+   {#if ontour}<button class="chip" onclick={ontour} data-testid="help-tour"><Icon name="play" size={14}/>{t('重新看導覽', 'Watch the tour again')}</button>{/if}
+   <button class="icon-btn" onclick={onclose} aria-label={t('關閉', 'Close')}><Icon name="close"/></button></div>
   <div class="help-grid">
    <section>
     <h3>{t('做一本相簿的四個步驟', 'Four steps to an album')}</h3>
@@ -43,6 +45,13 @@
      <li><b>{t('客戶校稿', 'Proofing')}</b>{t('開啟客戶螢幕逐頁確認，在跨頁上留下修改備註。', 'Open the client screen, go through page by page and leave notes on spreads.')}</li>
      <li><b>{t('輸出', 'Export')}</b>{t('輸出印刷檔，或依相簿順序重新編號輸出 JPEG。', 'Export print files, or the JPEGs renumbered in album order.')}</li>
     </ol>
+    <h3>{t('IG 貼文', 'Instagram posts')}</h3>
+    <ul class="help-list">
+     <li>{t('「新增作品 → IG 貼文」：自動挑照片排好整篇，或選「空白開始」自己挑版型。', 'New item → Instagram post: let it pick and lay out photos, or Start blank and choose layouts yourself.')}</li>
+     <li>{t('下方「加一張」從版型庫挑一個加在後面；「版型」換掉選取這張的排法。跨兩張的版型會讓照片接過接縫。', 'Slide (bottom bar) adds a slide from the layout library; Layout changes the selected slide. Two-slide layouts carry photos across the seam.')}</li>
+     <li>{t('空框裡點 ＋ 挑照片，或按「自動放照片」一次填滿；選好的照片會先放。', 'Tap + in an empty frame to choose its photo, or Auto fill to fill them all; selected photos go first.')}</li>
+     <li>{t('排好的一張可以從 ⋯ 存成「我的版型」，下次在版型庫最上面。', 'Save a slide you like from ⋯ as your own layout; it appears first in the library.')}</li>
+    </ul>
     <h3>{t('在畫布上', 'On the canvas')}</h3>
     <ul class="help-list">
      <li>{t('把照片拖到另一張照片中央＝替換或交換；拖到邊緣＝插在那一側；拖到空白處＝加入並重新排版。', 'Drop a photo on the middle of another to replace or swap, on an edge to insert on that side, on empty space to add and lay out again.')}</li>

@@ -2,7 +2,7 @@
  // Editing workspace. Top: the item being edited and the four steps of the work (sort photos,
  // design, client proofing, export). Left: photos. Middle: the spread. Right: layout variations
  // and properties. Bottom: the album's timeline (or the pool's strip of spreads).
- import {onMount} from 'svelte';
+ import {onMount, untrack} from 'svelte';
  import type {Wall} from '../model.ts';
  import {show as makeShow, uid} from '../model.ts';
  import {store} from '../store.svelte.ts';
@@ -28,6 +28,8 @@
  import Suggest from './Suggest.svelte';
  import Timeline from './Timeline.svelte';
  import HelpSheet from './HelpSheet.svelte';
+ import Coach from './Coach.svelte';
+ import {resetTours, startTour} from '../coach.svelte.ts';
  import SocialDialog from './SocialDialog.svelte';
  import SocialPanel from './SocialPanel.svelte';
  import SocialPreview from './SocialPreview.svelte';
@@ -61,6 +63,9 @@
  let strip: StripEditor | undefined = $state();
  const project = $derived(store.project!);
  const design = $derived(store.design);
+ // On iPad-sized windows the photos panel covers the page; once something is being made, put it away.
+ let narrowNow = false;
+ $effect(() => {if (design?.id && narrowNow) untrack(() => {photosOpen = false;});});
  const editor = $derived(design?.kind === 'social' ? strip : designer);
  const wall = $derived(store.wall);
  const show = $derived(store.show);
@@ -72,9 +77,12 @@
  $effect(() => {if (focusNote) {sideTab = 'props'; sideOpen = true;}});
  onMount(() => {
   void loadProjectFonts();
+  // First visit: a short tour of the four steps, once the screen has settled.
+  const tour = setTimeout(() => startTour('start'), 700);
   // Side panels become overlays on iPad-sized windows; follow rotation and window resizes.
   const narrow = matchMedia('(max-width: 1100px)'), tiny = matchMedia('(max-width: 860px)');
-  const fit = () => {photosOpen = !narrow.matches; sideOpen = !tiny.matches;};
+  // A project with no photos yet keeps the photos panel open, since importing is the first thing to do.
+  const fit = () => {narrowNow = narrow.matches; photosOpen = !narrow.matches || !store.project?.photos.length; sideOpen = !tiny.matches;};
   fit();
   narrow.addEventListener('change', fit); tiny.addEventListener('change', fit);
   const key = (e: KeyboardEvent) => {
@@ -85,10 +93,15 @@
    if (e.key === '?' && !e.metaKey && !e.ctrlKey) {e.preventDefault(); help = true;}
   };
   addEventListener('keydown', key);
-  return () => {removeEventListener('keydown', key); narrow.removeEventListener('change', fit); tiny.removeEventListener('change', fit);};
+  return () => {clearTimeout(tour); removeEventListener('keydown', key); narrow.removeEventListener('change', fit); tiny.removeEventListener('change', fit);};
  });
 
- function select(id: string) { store.currentId = id; store.selection = null; store.spreadIndex = 0; store.picked = []; items = false; presenting = false; }
+ function select(id: string) {
+  store.currentId = id; store.selection = null; store.spreadIndex = 0; store.picked = []; items = false; presenting = false;
+  // Posts are edited on their strip; go straight there.
+  const d = store.project?.designs.find(x => x.id === id);
+  if (d?.kind === 'social' && d.spreads.length) store.view = 'designer';
+ }
  function startRename(id: string, name: string) { renaming = id; draft = name; }
  function finishRename(item: {name: string}) {
   const n = draft.trim(); renaming = null;
@@ -145,7 +158,7 @@
  <header class="topbar">
   <button class="icon-btn" onclick={home} title={t('回到專案清單', 'Back to projects')} aria-label={t('回到專案清單', 'Back to projects')}><Icon name="home"/></button>
   <div class="title-wrap">
-   <button class="title-btn" onclick={() => {items = !items; more = false;}} aria-expanded={items} aria-haspopup="true">
+   <button class="title-btn" onclick={() => {items = !items; more = false;}} aria-expanded={items} aria-haspopup="true" data-coach="items">
     <span class="title-project">{project.name}</span>
     <span class="title-item">{current?.name ?? t('選擇作品', 'Choose an item')}<Icon name="down" size={14}/></span>
    </button>
@@ -192,7 +205,7 @@
   {#if current}<span class="title-meta">{pagesLabel}{#if openNotes} · <span class="notes-badge">{openNotes} {t('則備註', 'notes')}</span>{/if}</span>{/if}
 
   {#if design}
-   <nav class="steps" aria-label={t('流程', 'Steps')}>
+   <nav class="steps" aria-label={t('流程', 'Steps')} data-coach="steps">
     {#each steps as s (s.n)}
      <button class="step" class:on={step === s.n} class:done={s.n < step} aria-current={step === s.n ? 'step' : undefined} onclick={s.go}>
       <span class="step-n">{#if s.n < step}<Icon name="check" size={12} stroke={3}/>{:else}{s.n}{/if}</span><span class="step-label">{t(s.zh, s.en)}</span>
@@ -208,7 +221,7 @@
    {#if display.connected}<button class="chip present-btn on" onclick={() => presenting = !presenting} title={t('客戶螢幕', 'Client screen')}><Icon name="screen" size={15}/><span class="label">{screenLabel}</span><i class="present-dot {display.screen}" aria-hidden="true"></i></button>{/if}
    <button class="icon-btn" class:on={photosOpen && !store.pool} onclick={() => photosOpen = !photosOpen} disabled={store.pool} title={t('照片面板', 'Photos panel')} aria-label={t('照片面板', 'Photos panel')} aria-pressed={photosOpen}><Icon name="images"/></button>
    {#if designing}<button class="icon-btn" class:on={sideOpen} onclick={() => sideOpen = !sideOpen} title={t('版型與屬性面板', 'Layouts and properties panel')} aria-label={t('版型與屬性面板', 'Layouts and properties panel')} aria-pressed={sideOpen}><Icon name="layout"/></button>{/if}
-   <button class="icon-btn" onclick={() => help = true} title={t('說明與快捷鍵 (?)', 'Help and shortcuts (?)')} aria-label={t('說明與快捷鍵', 'Help and shortcuts')}><Icon name="help"/></button>
+   <button class="icon-btn" onclick={() => help = true} title={t('說明與快捷鍵 (?)', 'Help and shortcuts (?)')} aria-label={t('說明與快捷鍵', 'Help and shortcuts')} data-coach="help"><Icon name="help"/></button>
    <div class="more-wrap">
     <button class="icon-btn" onclick={() => {more = !more; items = false;}} aria-expanded={more} aria-label={t('更多', 'More')}><Icon name="more"/></button>
     {#if more}
@@ -238,7 +251,7 @@
  </header>
 
  {#if !store.pool && photosOpen}
-  <aside class="photos-panel" aria-label={t('照片', 'Photos')}><ImageWell/></aside>
+  <aside class="photos-panel" aria-label={t('照片', 'Photos')} data-coach="photos"><ImageWell/></aside>
  {/if}
 
  <main class="main">
@@ -271,8 +284,8 @@
   {:else}
    <div class="welcome">
     <h2>{t('開始第一個作品', 'Start your first item')}</h2>
-    <p>{t('先在左側匯入照片，再選擇要做的作品。相簿最常用；卡片、掛畫和幻燈片也可以用同一批照片。', 'Import photos on the left, then choose what to make. Albums are the most common; cards, wall art and slideshows can use the same photos.')}</p>
-    <div class="card-grid">
+    <p>{t('先在左側匯入照片，再選擇要做的作品。同一批照片可以做相簿、IG 貼文、卡片、掛畫和幻燈片。', 'Import photos on the left, then choose what to make. The same photos can make albums, Instagram posts, cards, wall art and slideshows.')}</p>
+    <div class="card-grid" data-coach="make">
      <button class="choice" onclick={() => spec = 'album'}><Icon name="album" size={22}/><strong>{t('相簿', 'Album')}</strong><small>{t('跨頁相簿、雜誌冊、父母本', 'Albums, magazines and parent albums')}</small></button>
      <button class="choice" onclick={() => spec = 'card'}><Icon name="card" size={22}/><strong>{t('卡片', 'Card')}</strong><small>{t('謝卡、喜帖、明信片', 'Thank-you cards, invitations, postcards')}</small></button>
      <button class="choice" onclick={() => social = true}><Icon name="social" size={22}/><strong>{t('IG 貼文', 'Instagram post')}</strong><small>{t('輪播貼文，自動選圖與排版', 'Carousel posts, photos picked and laid out for you')}</small></button>
@@ -284,7 +297,7 @@
  </main>
 
  {#if designing && sideOpen}
-  <aside class="side-panel" aria-label={t('版型與屬性', 'Layouts and properties')}>
+  <aside class="side-panel" aria-label={t('版型與屬性', 'Layouts and properties')} data-coach="post-panel">
    <div class="side-tabs" role="tablist">
     <button role="tab" aria-selected={sideTab === 'layouts'} class:on={sideTab === 'layouts'} onclick={() => sideTab = 'layouts'}>{design?.kind === 'social' ? t('IG 版面', 'Post') : t('版型變化', 'Layouts')}</button>
     <button role="tab" aria-selected={sideTab === 'props'} class:on={sideTab === 'props'} onclick={() => sideTab = 'props'}>{t('屬性', 'Properties')}</button>
@@ -326,4 +339,5 @@
 {#if store.browser.open}<ImageBrowser/>{/if}
 {#if store.theater && design}<Theater/>{/if}
 {#if presenting}<PresentPanel onclose={() => presenting = false}/>{/if}
-{#if help}<HelpSheet onclose={() => help = false}/>{/if}
+{#if help}<HelpSheet onclose={() => help = false} ontour={() => {help = false; resetTours(); startTour('start', true);}}/>{/if}
+{#if !store.modal}<Coach/>{/if}

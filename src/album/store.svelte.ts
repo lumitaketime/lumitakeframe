@@ -92,7 +92,10 @@ class Store {
   await findOnDisk(p);
   this.project = p;
   this.currentId = p.designs[0]?.id ?? p.walls[0]?.id ?? p.shows[0]?.id ?? '';
-  this.view = 'planner'; this.pool = false; this.spreadIndex = 0; this.selection = null; this.picked = []; this.photoSel = [];
+  // A post opens on its strip, where it is edited; albums open on the spread overview.
+  const first = p.designs.find(d => d.id === this.currentId);
+  this.view = first?.kind === 'social' && first.spreads.length ? 'designer' : 'planner';
+  this.pool = false; this.spreadIndex = 0; this.selection = null; this.picked = []; this.photoSel = [];
   this.past = []; this.pastSize = 0; this.future = []; this.last = JSON.stringify(p); this.sync();
  }
  async create(name: string, storeOriginals: boolean): Promise<string> {

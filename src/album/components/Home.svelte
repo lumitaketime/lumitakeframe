@@ -133,7 +133,7 @@
  </header>
  <main class="home-main">
   <section class="home-hero">
-   <h1>{t('相簿、掛畫、卡片與幻燈片，一個專案完成', 'Albums, wall art, cards and slideshows in one project')}</h1>
+   <h1>{t('相簿、IG 貼文、掛畫、卡片與幻燈片，一個專案完成', 'Albums, Instagram posts, wall art, cards and slideshows in one project')}</h1>
    <p>{t('照片只在你的瀏覽器裡處理，不會上傳。匯入照片 → 自動排版 → 微調 → 匯出 300 DPI 印刷檔。', 'Photos are processed in your browser and never uploaded. Import → auto design → refine → export 300 DPI print files.')}</p>
    <div class="row-buttons">
     <button class="btn primary" onclick={() => creating = true}>＋ {t('新增專案', 'New project')}</button>
@@ -170,7 +170,17 @@
      </div>
     </article>
    {:else}
-    {#if !creating}<p class="empty-projects">{t('還沒有專案。按「新增專案」開始。', 'No projects yet. Choose New project to start.')}</p>{/if}
+    {#if !creating}
+     <div class="first-run" data-testid="first-run">
+      <h2>{t('第一次使用？三步就能做好', 'New here? Three steps')}</h2>
+      <ol>
+       <li><b>{t('新增專案', 'New project')}</b><span>{t('一位客戶或一次拍攝一個專案，名稱寫客戶和日期就好。', 'One per client or shoot; name it with the client and date.')}</span></li>
+       <li><b>{t('匯入照片', 'Import photos')}</b><span>{t('選整個資料夾，照片只在這台裝置處理，不會上傳。', 'Choose the whole folder; photos stay on this device.')}</span></li>
+       <li><b>{t('選要做什麼', 'Choose what to make')}</b><span>{t('相簿、IG 貼文、卡片、掛畫或幻燈片，自動排好再微調。', 'An album, Instagram post, card, wall art or slideshow: laid out for you, then refine.')}</span></li>
+      </ol>
+      <button class="btn primary" onclick={() => creating = true}>＋ {t('新增第一個專案', 'Start the first project')}</button>
+     </div>
+    {/if}
    {/each}
   </section>
   <section class="home-settings">
