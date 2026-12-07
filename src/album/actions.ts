@@ -4,6 +4,7 @@ import {designSpread, flipSpread, random, shuffleImages, spreadPhotos} from './a
 import {store} from './store.svelte.ts';
 import {geometry} from './units.ts';
 import {leaves, rebalance} from './layout.ts';
+import type {LayoutContext} from './timeline.ts';
 
 function opts(s: Spread) {
  const first = s.items.find((i): i is Block => i.t === 'block');
@@ -22,6 +23,11 @@ export function relayout(s: Spread, ids: string[], style?: 'clean' | 'bold', see
 }
 export function shuffleLayout(s: Spread) { relayout(s, spreadPhotos(s)); }
 export function shuffleSpread(s: Spread) { shuffleImages(s, store.aspectOf, random(Math.floor(Math.random() * 1e9))); }
+/** What the timeline helpers need to lay out a spread of the design being edited. */
+export function layoutContext(): LayoutContext {
+ const d = store.design!;
+ return {spec: d.spec, ratio: 'original', spacing: d.spec.spacing, defaults: store.user.defaults, aspectOf: store.aspectOf, photo: id => store.photo(id)};
+}
 export function flip(s: Spread) { flipSpread(s, geometry(store.design!.spec, s.kind).w); }
 export function addPhotos(s: Spread, ids: string[]) {
  const current = spreadPhotos(s);

@@ -5,6 +5,8 @@ export interface DragPayload {
  from?: {spread: string; block: string; leaf: string};
  /** Assets (backgrounds, elements, rooms, music) dragged from a well tab. */
  asset?: {id: string; kind: string};
+ /** Photos taken from the album's timeline: placing them elsewhere moves them rather than copying. */
+ origin?: 'timeline';
 }
 export interface DropTarget {
  el: () => HTMLElement | undefined;
@@ -33,14 +35,14 @@ function targetAt(x: number, y: number): DropTarget | undefined {
  * Arms a drag on pointerdown. With touch, the drag starts after a long press or a mostly
  * vertical move, so horizontal swipes keep scrolling the image well.
  */
-export function armDrag(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string} = {}, opts: {touchAxis?: 'vertical' | 'any'} = {}) {
+export function armDrag(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string} = {}, opts: {touchAxis?: 'vertical' | 'horizontal' | 'any'} = {}) {
  if (e.button !== 0) return;
  track(e, make, look, opts, false);
 }
 /** Starts a drag at once from a pointer that is already moving, such as photos dragged off the pool board. */
 export function startDrag(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string} = {}) { track(e, make, look, {}, true); }
 
-function track(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string}, opts: {touchAxis?: 'vertical' | 'any'}, now: boolean) {
+function track(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string}, opts: {touchAxis?: 'vertical' | 'horizontal' | 'any'}, now: boolean) {
  const sx = e.clientX, sy = e.clientY, touch = e.pointerType === 'touch', id = e.pointerId;
  let started = false;
  const longPress = touch ? setTimeout(() => start(sx, sy), 380) : undefined;
@@ -57,7 +59,9 @@ function track(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; 
   if (!started) {
    const dx = ev.clientX - sx, dy = ev.clientY - sy, dist = Math.hypot(dx, dy);
    if (touch) {
-    if (dist > 10 && opts.touchAxis !== 'any' && Math.abs(dx) > Math.abs(dy)) {stop(); return;}
+    // A swipe along the list's own scrolling direction scrolls; across it, it drags.
+    const along = opts.touchAxis === 'horizontal' ? Math.abs(dy) > Math.abs(dx) : Math.abs(dx) > Math.abs(dy);
+    if (dist > 10 && opts.touchAxis !== 'any' && along) {stop(); return;}
     if (dist > 12) start(ev.clientX, ev.clientY);
    } else if (dist > 5) start(ev.clientX, ev.clientY);
    if (!started) return;

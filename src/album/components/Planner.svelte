@@ -8,6 +8,7 @@
  import {addPhotos, photoCount, shuffleLayout, shuffleSpread} from '../actions.ts';
  import {cardSideNames} from '../cards.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
+ import Icon from './Icon.svelte';
 
  let {onpicker}: {onpicker: (index: number) => void} = $props();
  let host: HTMLDivElement | undefined = $state();
@@ -94,8 +95,10 @@
  <div class="planner-bar">
   <span class="muted">{design.spreads.length} {t('個跨頁', 'spreads')} · {store.pages(design)} {t('頁', 'pages')}</span>
   <label class="zoom">{t('每列', 'Per row')} <input type="range" min="1" max="4" step="1" bind:value={perRow}/> {perRow}</label>
-  <button class="chip" onclick={() => add(design.spreads.length)}>＋ {t('新增跨頁', 'Add spread')}</button>
-  {#if store.picked.length > 1}<button class="chip danger" onclick={() => remove(store.picked)}>✕ {t(`刪除 ${store.picked.length} 個`, `Delete ${store.picked.length}`)}</button>{/if}
+  <button class="chip ghost" onclick={() => add(design.spreads.length)}><Icon name="plus" size={15}/>{t('新增跨頁', 'Add spread')}</button>
+  {#if store.picked.length > 1}<button class="chip ghost danger" onclick={() => remove(store.picked)}><Icon name="trash" size={15}/>{t(`刪除 ${store.picked.length} 個`, `Delete ${store.picked.length}`)}</button>{/if}
+  <span class="tabs-fill"></span>
+  {#if design.spreads.length}<button class="chip primary" onclick={() => open(Math.max(design.cover ? -1 : 0, Math.min(store.spreadIndex, design.spreads.length - 1)))}><Icon name="back" size={15}/>{t('回到排版', 'Back to the spread')}</button>{/if}
  </div>
  <div class="planner-grid" bind:this={host} style:--card="{cardW}px">
   {#if design.cover}

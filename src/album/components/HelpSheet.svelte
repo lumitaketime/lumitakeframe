@@ -1,0 +1,61 @@
+<script lang="ts">
+ // Help: the workflow in four steps, every shortcut, and the print words people trip over.
+ import {t} from '../i18n.svelte.ts';
+ import Icon from './Icon.svelte';
+
+ let {onclose}: {onclose: () => void} = $props();
+ const mac = typeof navigator !== 'undefined' && /Mac|iPad|iPhone/.test(navigator.platform || navigator.userAgent);
+ const mod = mac ? '⌘' : 'Ctrl';
+ const keys: [string[], string, string][] = [
+  [['←', '→'], '上／下一個跨頁', 'Previous / next spread'],
+  [['↑', '↓'], '切換版型變化', 'Step through layout variations'],
+  [['M'], '鏡像目前跨頁', 'Mirror the spread'],
+  [['T'], '新增文字', 'Add text'],
+  [['Tab'], '劇院模式（全螢幕預覽）', 'Theater (full-screen preview)'],
+  [[mod, 'Z'], '復原', 'Undo'],
+  [['⇧', mod, 'Z'], '重做', 'Redo'],
+  [['⌫'], '移除選取的照片或物件', 'Remove the selected photo or item'],
+  [['Esc'], '取消選取、結束裁切', 'Deselect, finish cropping'],
+  [['?'], '開啟這份說明', 'Open this help'],
+ ];
+ const words: [string, string, string, string][] = [
+  ['出血', 'Bleed', '印刷後會被裁掉的外圍。滿版照片要延伸到這裡，裁切後才不會露白邊。', 'The outer band cut off after printing. Full-bleed photos must reach it so no white edge shows.'],
+  ['安全邊界', 'Safe area', '文字和人臉放在這條線以內，就不會被裁到或太靠近邊緣。', 'Keep text and faces inside this line so nothing gets trimmed or crowds the edge.'],
+  ['裝訂線', 'Gutter', '跨頁中間被書背吃掉的區域，避免把人臉或重點放在這裡。', 'The band at the fold that the binding swallows; keep faces and key details out of it.'],
+  ['跨頁', 'Spread', '翻開相簿時左右兩頁一起看的畫面。', 'The two facing pages seen together when the album lies open.'],
+  ['時間軸切點', 'Timeline cut', '時間軸上的橘色分隔線，決定哪些照片放在同一個跨頁。', 'The orange marks on the timeline that decide which photos share a spread.'],
+ ];
+</script>
+
+<div class="modal-back" role="presentation" onclick={e => {if (e.target === e.currentTarget) onclose();}}>
+ <div class="modal wide help-sheet" role="dialog" aria-modal="true" aria-labelledby="help-title">
+  <div class="modal-head"><h2 id="help-title">{t('說明與快捷鍵', 'Help and shortcuts')}</h2><button class="icon-btn" onclick={onclose} aria-label={t('關閉', 'Close')}><Icon name="close"/></button></div>
+  <div class="help-grid">
+   <section>
+    <h3>{t('做一本相簿的四個步驟', 'Four steps to an album')}</h3>
+    <ol class="help-steps">
+     <li><b>{t('整理照片', 'Photos')}</b>{t('匯入整個資料夾，在圖池或選片裡挑選、評分、排順序。', 'Import the whole folder, then pick, rate and order photos on the pool board or in Cull.')}</li>
+     <li><b>{t('排版設計', 'Design')}</b>{t('用自動排版產生整本，再用時間軸切分跨頁、右側挑版型、在畫布上拖拉微調。', 'Auto design the book, then cut spreads on the timeline, pick layouts on the right and fine-tune on the canvas.')}</li>
+     <li><b>{t('客戶校稿', 'Proofing')}</b>{t('開啟客戶螢幕逐頁確認，在跨頁上留下修改備註。', 'Open the client screen, go through page by page and leave notes on spreads.')}</li>
+     <li><b>{t('輸出', 'Export')}</b>{t('輸出印刷檔，或依相簿順序重新編號輸出 JPEG。', 'Export print files, or the JPEGs renumbered in album order.')}</li>
+    </ol>
+    <h3>{t('在畫布上', 'On the canvas')}</h3>
+    <ul class="help-list">
+     <li>{t('把照片拖到另一張照片中央＝替換或交換；拖到邊緣＝插在那一側；拖到空白處＝加入並重新排版。', 'Drop a photo on the middle of another to replace or swap, on an edge to insert on that side, on empty space to add and lay out again.')}</li>
+     <li>{t('拖曳照片之間的縫隙＝兩邊一起調整大小；選取照片後拖四個角＝縮放這張。', 'Drag the gap between photos to resize both; select a photo and drag its corners to resize it.')}</li>
+     <li>{t('雙擊照片＝裁切構圖，拖曳移動、滑桿或滾輪縮放。', 'Double-click a photo to crop: drag to move, use the slider or scroll to zoom.')}</li>
+    </ul>
+   </section>
+   <section>
+    <h3>{t('快捷鍵', 'Shortcuts')}</h3>
+    <dl class="help-keys">
+     {#each keys as [k, zh, en] (zh)}<dt>{#each k as part (part)}<kbd>{part}</kbd>{/each}</dt><dd>{t(zh, en)}</dd>{/each}
+    </dl>
+    <h3>{t('名詞解釋', 'Glossary')}</h3>
+    <dl class="help-words">
+     {#each words as [zh, en, dz, de] (zh)}<dt>{t(zh, en)}</dt><dd>{t(dz, de)}</dd>{/each}
+    </dl>
+   </section>
+  </div>
+ </div>
+</div>

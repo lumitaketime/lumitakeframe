@@ -1,11 +1,12 @@
 <script lang="ts">
- // Editing workspace: top bar, list of albums, cards, wall art and slideshows, the planner or
- // designer in the middle, the inspector on the right and the image well at the bottom.
+ // Editing workspace. Top: the item being edited and the four steps of the work (sort photos,
+ // design, client proofing, export). Left: photos. Middle: the spread. Right: layout variations
+ // and properties. Bottom: the album's timeline (or the pool's strip of spreads).
  import {onMount} from 'svelte';
  import type {Wall} from '../model.ts';
  import {show as makeShow, uid} from '../model.ts';
  import {store} from '../store.svelte.ts';
- import {t, ui, toggleLang, toggleTheme} from '../i18n.svelte.ts';
+ import {t, ui, toggleLang, setTheme} from '../i18n.svelte.ts';
  import {loadProjectFonts} from '../assets.ts';
  import Planner from './Planner.svelte';
  import Designer from './Designer.svelte';
@@ -23,6 +24,10 @@
  import RenumberDialog from './RenumberDialog.svelte';
  import Pool from './Pool.svelte';
  import PoolStrip from './PoolStrip.svelte';
+ import Suggest from './Suggest.svelte';
+ import Timeline from './Timeline.svelte';
+ import HelpSheet from './HelpSheet.svelte';
+ import Icon from './Icon.svelte';
  import {display} from '../presenter.svelte.ts';
 
  let spec = $state<null | 'album' | 'card' | 'resize'>(null);
@@ -32,8 +37,13 @@
  let adding = $state(false);
  let renaming = $state<string | null>(null);
  let draft = $state('');
- let sidebar = $state(true);
- let inspector = $state(true);
+ /** The list of albums, cards, wall art and slideshows, opened from the title. */
+ let items = $state(false);
+ let more = $state(false);
+ let help = $state(false);
+ let photosOpen = $state(true);
+ let sideOpen = $state(true);
+ let sideTab = $state<'layouts' | 'props'>('layouts');
  let focusNote = $state('');
  let presenting = $state(false);
  /** Item whose photos are being exported in order. */
@@ -44,25 +54,30 @@
  const wall = $derived(store.wall);
  const show = $derived(store.show);
  const current = $derived(design ?? wall ?? show);
+ const designing = $derived(!!design && store.view === 'designer' && !store.pool && (design.spreads.length > 0 || !!design.cover));
+ const step = $derived(store.pool ? 1 : presenting ? 3 : 2);
 
- $effect(() => {store.modal = !!(spec || wizard || picker !== null || exporting || adding || renumbering);});
+ $effect(() => {store.modal = !!(spec || wizard || picker !== null || exporting || adding || renumbering || help);});
+ $effect(() => {if (focusNote) {sideTab = 'props'; sideOpen = true;}});
  onMount(() => {
   void loadProjectFonts();
   // Side panels become overlays on iPad-sized windows; follow rotation and window resizes.
   const narrow = matchMedia('(max-width: 1100px)'), tiny = matchMedia('(max-width: 860px)');
-  const fit = () => {sidebar = !narrow.matches; inspector = !tiny.matches;};
+  const fit = () => {photosOpen = !narrow.matches; sideOpen = !tiny.matches;};
   fit();
   narrow.addEventListener('change', fit); tiny.addEventListener('change', fit);
   const key = (e: KeyboardEvent) => {
    const el = e.target as HTMLElement;
+   if (e.key === 'Escape' && (items || more)) {items = false; more = false; return;}
    if (el?.closest?.('input, textarea, select') || store.browser.open || store.modal || store.theater) return;
    if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && store.design && store.view === 'designer') {e.preventDefault(); designer?.addText();}
+   if (e.key === '?' && !e.metaKey && !e.ctrlKey) {e.preventDefault(); help = true;}
   };
   addEventListener('keydown', key);
   return () => {removeEventListener('keydown', key); narrow.removeEventListener('change', fit); tiny.removeEventListener('change', fit);};
  });
 
- function select(id: string) { store.currentId = id; store.selection = null; store.spreadIndex = 0; store.picked = []; if (innerWidth < 1100) sidebar = false; }
+ function select(id: string) { store.currentId = id; store.selection = null; store.spreadIndex = 0; store.picked = []; items = false; presenting = false; }
  function startRename(id: string, name: string) { renaming = id; draft = name; }
  function finishRename(item: {name: string}) {
   const n = draft.trim(); renaming = null;
@@ -75,103 +90,160 @@
  }
  function revision(id: string) {
   store.edit(() => store.duplicateDesign(id, undefined, true));
-  store.notify(t('已建立修訂版本；原版本保留不變，可在左側切換比較。', 'Revision created; the previous version is kept unchanged in the list.'));
+  store.notify(t('已建立修訂版本；原版本保留不變，可在作品清單切換比較。', 'Revision created; the previous version is kept unchanged in the item list.'));
  }
  function addWall() {
   const w: Wall = {id: uid(), name: t('掛畫', 'Wall art') + ` ${project.walls.length + 1}`, room: 'builtin:living', wallColor: '#e9e4dc', prints: []};
   store.edit(() => {project.walls.push(w); store.currentId = w.id;});
-  adding = false;
+  adding = false; items = false;
  }
  function addShow() {
   const s = makeShow(t('幻燈片', 'Slideshow') + ` ${project.shows.length + 1}`);
   store.edit(() => {project.shows.push(s); store.currentId = s.id;});
-  adding = false;
+  adding = false; items = false;
  }
  function openPicker(index: number) { store.spreadIndex = index; picker = index; }
  async function home() { await store.close(); }
+
+ // The four steps.
+ function toPhotos() { presenting = false; store.pool = true; }
+ function toDesign() {
+  presenting = false; store.pool = false;
+  if (!design) return;
+  store.view = design.spreads.length || design.cover ? 'designer' : 'planner';
+  if (store.spreadIndex < 0 && !design.cover) store.spreadIndex = 0;
+ }
+ function toProof() { store.pool = false; if (design && (design.spreads.length || design.cover)) store.view = 'designer'; presenting = true; }
+ function next() { if (step === 1) toDesign(); else if (step === 2) toProof(); else exporting = true; }
+ const nextLabel = $derived(step === 1 ? t('下一步：排版', 'Next: Design') : step === 2 ? t('下一步：客戶校稿', 'Next: Proofing') : t('輸出', 'Export'));
+ const steps = $derived([
+  {n: 1, zh: '整理照片', en: 'Photos', go: toPhotos},
+  {n: 2, zh: '排版設計', en: 'Design', go: toDesign},
+  {n: 3, zh: '客戶校稿', en: 'Proofing', go: toProof},
+  {n: 4, zh: '輸出', en: 'Export', go: () => {exporting = true;}},
+ ]);
+
  const savedLabel = $derived(store.saving ? t('儲存中…', 'Saving…') : store.savedAt ? t('已儲存', 'Saved') : '');
- const pagesLabel = $derived(design ? `${design.spreads.length} ${t('跨頁', 'spreads')} · ${store.pages(design)} ${t('頁', 'pages')}` : '');
+ const pagesLabel = $derived(design ? `${design.spec.name ?? ''}${design.spec.name ? ' · ' : ''}${design.spreads.length} ${t('跨頁', 'spreads')} · ${store.pages(design)} ${t('頁', 'pages')}` : wall ? t('掛畫', 'Wall art') : show ? t('幻燈片', 'Slideshow') : '');
  const screenLabel = $derived({follow: t('客戶：跟隨', 'Client: following'), hold: t('客戶：定格', 'Client: holding'), black: t('客戶：黑畫面', 'Client: black'), logo: t('客戶：工作室', 'Client: studio')}[display.screen]);
  const openNotes = $derived(design ? design.spreads.reduce((n, s) => n + s.notes.filter(x => !x.done).length, 0) : 0);
+ const kindIcon = (kind: 'design' | 'card' | 'wall' | 'show', revision?: number) => kind === 'card' ? 'card' : kind === 'wall' ? 'wall' : kind === 'show' ? 'film' : revision ? 'redo' : 'album';
 </script>
 
-<div class="workspace" class:no-sidebar={!sidebar} class:no-inspector={!inspector || !design || store.view !== 'designer' || store.pool} class:pool-mode={store.pool}>
+<div class="workspace" class:no-photos={!photosOpen || store.pool} class:no-side={!sideOpen || !designing} class:pool-mode={store.pool} class:has-timeline={!!design && design.kind === 'album' && !store.pool}>
  <header class="topbar">
-  <button class="icon-btn" onclick={() => sidebar = !sidebar} aria-label={t('作品清單', 'Items')} aria-expanded={sidebar}>☰</button>
-  <button class="crumb" onclick={home} title={t('回到專案清單', 'Back to projects')}>‹ {project.name}</button>
-  {#if current}<span class="crumb-current">{current.name}{#if pagesLabel}<small> · {pagesLabel}</small>{/if}{#if openNotes}<small class="notes-badge"> · ✎ {openNotes}</small>{/if}</span>{/if}
+  <button class="icon-btn" onclick={home} title={t('回到專案清單', 'Back to projects')} aria-label={t('回到專案清單', 'Back to projects')}><Icon name="home"/></button>
+  <div class="title-wrap">
+   <button class="title-btn" onclick={() => {items = !items; more = false;}} aria-expanded={items} aria-haspopup="true">
+    <span class="title-project">{project.name}</span>
+    <span class="title-item">{current?.name ?? t('選擇作品', 'Choose an item')}<Icon name="down" size={14}/></span>
+   </button>
+   {#if items}
+    <div class="pop-back" role="presentation" onclick={() => items = false}></div>
+    <nav class="items-pop" aria-label={t('作品', 'Items')}>
+     {#snippet entry(id: string, item: {name: string}, icon: string, kind: 'design' | 'wall' | 'show')}
+      <div class="side-item" class:on={store.currentId === id}>
+       {#if renaming === id}
+        <input bind:value={draft} onkeydown={e => {if (e.key === 'Enter') finishRename(item); if (e.key === 'Escape') renaming = null;}} onblur={() => finishRename(item)} {@attach el => el.focus()}/>
+       {:else}
+        <button class="side-name" onclick={() => select(id)} ondblclick={() => startRename(id, item.name)}><Icon name={icon} size={16}/>{item.name}</button>
+        <details class="side-menu">
+         <summary aria-label={t('更多', 'More')}><Icon name="more" size={16}/></summary>
+         <div class="menu">
+          <button onclick={() => startRename(id, item.name)}>{t('重新命名', 'Rename')}</button>
+          {#if kind === 'design'}
+           <button onclick={() => revision(id)}>{t('建立修訂版本', 'New revision')}</button>
+           <button onclick={() => store.edit(() => store.duplicateDesign(id))}>{t('複製', 'Duplicate')}</button>
+           <button onclick={() => {select(id); spec = 'resize';}}>{t('調整尺寸／換印廠', 'Resize / change lab')}</button>
+          {/if}
+          {#if kind !== 'wall'}<button onclick={e => {(e.currentTarget as HTMLElement).closest('details')?.removeAttribute('open'); items = false; renumbering = id;}}>{t('依此順序輸出照片…', 'Export photos in this order…')}</button>{/if}
+          <button class="danger" onclick={() => remove(id, item.name)}>{t('刪除', 'Delete')}</button>
+         </div>
+        </details>
+       {/if}
+      </div>
+     {/snippet}
+     {#if project.designs.some(d => d.kind === 'album')}<h4>{t('相簿', 'Albums')}</h4>{/if}
+     {#each project.designs.filter(d => d.kind === 'album') as d (d.id)}{@render entry(d.id, d, kindIcon('design', d.revision), 'design')}{/each}
+     {#if project.designs.some(d => d.kind === 'card')}<h4>{t('卡片', 'Cards')}</h4>{/if}
+     {#each project.designs.filter(d => d.kind === 'card') as d (d.id)}{@render entry(d.id, d, 'card', 'design')}{/each}
+     {#if project.walls.length}<h4>{t('掛畫', 'Wall art')}</h4>{/if}
+     {#each project.walls as w (w.id)}{@render entry(w.id, w, 'wall', 'wall')}{/each}
+     {#if project.shows.length}<h4>{t('幻燈片', 'Slideshows')}</h4>{/if}
+     {#each project.shows as s (s.id)}{@render entry(s.id, s, 'film', 'show')}{/each}
+     <button class="btn primary block" onclick={() => {items = false; adding = true;}}><Icon name="plus" size={16}/>{t('新增作品', 'New item')}</button>
+     <p class="hint">{t('雙擊名稱可重新命名。客戶要求修改時，用「建立修訂版本」保留上一版。', 'Double-click a name to rename. When a client asks for changes, use New revision to keep the previous version.')}</p>
+    </nav>
+   {/if}
+  </div>
+  {#if current}<span class="title-meta">{pagesLabel}{#if openNotes} · <span class="notes-badge">{openNotes} {t('則備註', 'notes')}</span>{/if}</span>{/if}
+
   {#if design}
-   <div class="seg view-seg">
-    <button class:on={!store.pool && store.view === 'planner'} onclick={() => {store.pool = false; store.view = 'planner';}}>▦ {t('規劃', 'Planner')}</button>
-    <button class:on={!store.pool && store.view === 'designer'} onclick={() => {store.pool = false; store.view = 'designer'; if (store.spreadIndex < 0 && !design.cover) store.spreadIndex = 0;}} disabled={!design.spreads.length && !design.cover}>✎ {t('設計', 'Designer')}</button>
+   <nav class="steps" aria-label={t('流程', 'Steps')}>
+    {#each steps as s (s.n)}
+     <button class="step" class:on={step === s.n} class:done={s.n < step} aria-current={step === s.n ? 'step' : undefined} onclick={s.go}>
+      <span class="step-n">{#if s.n < step}<Icon name="check" size={12} stroke={3}/>{:else}{s.n}{/if}</span><span class="step-label">{t(s.zh, s.en)}</span>
+     </button>
+    {/each}
+   </nav>
+  {:else}<span class="tabs-fill"></span>{/if}
+
+  <div class="top-actions">
+   <button class="icon-btn" onclick={() => store.undo()} disabled={!store.canUndo} title={t('復原 (⌘Z)', 'Undo (⌘Z)')} aria-label={t('復原', 'Undo')}><Icon name="undo"/></button>
+   <button class="icon-btn" onclick={() => store.redo()} disabled={!store.canRedo} title={t('重做 (⇧⌘Z)', 'Redo (⇧⌘Z)')} aria-label={t('重做', 'Redo')}><Icon name="redo"/></button>
+   <span class="bar-sep"></span>
+   {#if display.connected}<button class="chip present-btn on" onclick={() => presenting = !presenting} title={t('客戶螢幕', 'Client screen')}><Icon name="screen" size={15}/><span class="label">{screenLabel}</span><i class="present-dot {display.screen}" aria-hidden="true"></i></button>{/if}
+   <button class="icon-btn" class:on={photosOpen && !store.pool} onclick={() => photosOpen = !photosOpen} disabled={store.pool} title={t('照片面板', 'Photos panel')} aria-label={t('照片面板', 'Photos panel')} aria-pressed={photosOpen}><Icon name="images"/></button>
+   {#if designing}<button class="icon-btn" class:on={sideOpen} onclick={() => sideOpen = !sideOpen} title={t('版型與屬性面板', 'Layouts and properties panel')} aria-label={t('版型與屬性面板', 'Layouts and properties panel')} aria-pressed={sideOpen}><Icon name="layout"/></button>{/if}
+   <button class="icon-btn" onclick={() => help = true} title={t('說明與快捷鍵 (?)', 'Help and shortcuts (?)')} aria-label={t('說明與快捷鍵', 'Help and shortcuts')}><Icon name="help"/></button>
+   <div class="more-wrap">
+    <button class="icon-btn" onclick={() => {more = !more; items = false;}} aria-expanded={more} aria-label={t('更多', 'More')}><Icon name="more"/></button>
+    {#if more}
+     <div class="pop-back" role="presentation" onclick={() => more = false}></div>
+     <div class="menu-pop" role="menu">
+      <button role="menuitem" onclick={() => {more = false; store.browser = {open: true};}}><Icon name="cull" size={16}/>{t('選片：評分與標籤', 'Cull: rate and tag')}</button>
+      {#if design?.kind === 'album'}<button role="menuitem" onclick={() => {more = false; wizard = true;}}><Icon name="wand" size={16}/>{t('自動排版整本', 'Auto design the album')}</button>{/if}
+      {#if design}<button role="menuitem" disabled={!design.spreads.length} onclick={() => {more = false; store.theater = true;}}><Icon name="play" size={16}/>{t('劇院模式 (Tab)', 'Theater (Tab)')}</button>{/if}
+      <button role="menuitem" onclick={() => {more = false; presenting = true;}}><Icon name="screen" size={16}/>{t('客戶螢幕', 'Client screen')}</button>
+      <hr/>
+      <button role="menuitem" onclick={toggleLang}><Icon name="globe" size={16}/>{ui.lang === 'zh' ? 'English' : '中文'}</button>
+      <div class="menu-row"><Icon name={ui.dark ? 'moon' : 'sun'} size={16}/>{t('外觀', 'Appearance')}
+       <div class="seg small">
+        <button class:on={ui.theme === 'auto'} onclick={() => setTheme('auto')}>{t('自動', 'Auto')}</button>
+        <button class:on={ui.theme === 'dark'} onclick={() => setTheme('dark')}>{t('深色', 'Dark')}</button>
+        <button class:on={ui.theme === 'light'} onclick={() => setTheme('light')}>{t('淺色', 'Light')}</button>
+       </div>
+      </div>
+      <p class="hint">{t('自動：排版時用深色，首頁跟隨系統。', 'Auto: dark while designing, the home screen follows the system.')}</p>
+     </div>
+    {/if}
    </div>
-  {/if}
-  <span class="tabs-fill"></span>
-  <button class="icon-btn" onclick={() => store.undo()} disabled={!store.canUndo} title={t('復原 (⌘Z)', 'Undo (⌘Z)')} aria-label={t('復原', 'Undo')}>↶</button>
-  <button class="icon-btn" onclick={() => store.redo()} disabled={!store.canRedo} title={t('重做 (⇧⌘Z)', 'Redo (⇧⌘Z)')} aria-label={t('重做', 'Redo')}>↷</button>
-  <button class="chip present-btn" class:on={presenting} onclick={() => presenting = !presenting} title={t('客戶螢幕：投影機、電視或第二螢幕', 'Client screen: projector, TV or second monitor')} aria-expanded={presenting}>⧉<span class="label"> {display.connected ? screenLabel : t('客戶螢幕', 'Client screen')}</span>{#if display.connected}<i class="present-dot {display.screen}" aria-hidden="true"></i>{/if}</button>
-  <button class="chip pool-btn" class:on={store.pool} onclick={() => store.pool = !store.pool} title={t('圖池：所有照片像桌面一樣自由擺放，再拖進相簿', 'Photo pool: arrange every photo freely, then drag them into the album')} aria-pressed={store.pool}>⧇<span class="label"> {t('圖池', 'Pool')}</span></button>
-  <button class="chip" onclick={() => store.browser = {open: true}} title={t('影像瀏覽器：評分與標籤', 'Image browser: rate and tag')}>◉ {t('選片', 'Cull')}</button>
-  {#if design?.kind === 'album'}<button class="chip" onclick={() => wizard = true}>✦ {t('自動排版', 'Auto design')}</button>{/if}
-  {#if design}
-   <button class="chip" onclick={() => store.theater = true} title={t('劇院模式 (Tab)', 'Theater (Tab)')} disabled={!design.spreads.length}>▶ {t('劇院', 'Theater')}</button>
-   <button class="chip primary" onclick={() => exporting = true} disabled={!design.spreads.length}>⇩ {t('匯出', 'Export')}</button>
-  {/if}
-  <span class="saved" aria-live="polite">{savedLabel}</span>
-  <button class="icon-btn" onclick={toggleLang} aria-label="Language">{ui.lang === 'zh' ? 'EN' : '中'}</button>
-  <button class="icon-btn" onclick={toggleTheme} aria-label={t('深色模式', 'Dark mode')}>{ui.dark ? '☀' : '☾'}</button>
-  {#if design && store.view === 'designer'}<button class="icon-btn" onclick={() => inspector = !inspector} aria-label={t('屬性面板', 'Inspector')} aria-expanded={inspector}>⚙</button>{/if}
+   <span class="saved" aria-live="polite">{savedLabel}</span>
+   {#if design}<button class="btn primary next-btn" onclick={next} disabled={step === 3 && !design.spreads.length}>{nextLabel}</button>{/if}
+  </div>
  </header>
 
- {#if sidebar}
-  <div class="side-backdrop" role="presentation" onclick={() => sidebar = false}></div>
-  <nav class="sidebar" aria-label={t('作品', 'Items')}>
-   <button class="btn primary block" onclick={() => adding = true}>＋ {t('新增', 'New')}</button>
-   {#snippet entry(id: string, item: {name: string}, icon: string, kind: 'design' | 'wall' | 'show')}
-    <div class="side-item" class:on={store.currentId === id}>
-     {#if renaming === id}
-      <input bind:value={draft} onkeydown={e => {if (e.key === 'Enter') finishRename(item); if (e.key === 'Escape') renaming = null;}} onblur={() => finishRename(item)} {@attach el => el.focus()}/>
-     {:else}
-      <button class="side-name" onclick={() => select(id)} ondblclick={() => startRename(id, item.name)}><span>{icon}</span>{item.name}</button>
-      <details class="side-menu">
-       <summary aria-label={t('更多', 'More')}>⋯</summary>
-       <div class="menu">
-        <button onclick={() => startRename(id, item.name)}>{t('重新命名', 'Rename')}</button>
-        {#if kind === 'design'}
-         <button onclick={() => revision(id)}>{t('建立修訂版本', 'New revision')}</button>
-         <button onclick={() => store.edit(() => store.duplicateDesign(id))}>{t('複製', 'Duplicate')}</button>
-         <button onclick={() => {select(id); spec = 'resize';}}>{t('調整尺寸／換印廠', 'Resize / change lab')}</button>
-        {/if}
-        {#if kind !== 'wall'}<button onclick={e => {(e.currentTarget as HTMLElement).closest('details')?.removeAttribute('open'); renumbering = id;}}>{t('依此順序輸出照片…', 'Export photos in this order…')}</button>{/if}
-        <button class="danger" onclick={() => remove(id, item.name)}>{t('刪除', 'Delete')}</button>
-       </div>
-      </details>
-     {/if}
-    </div>
-   {/snippet}
-   {#if project.designs.some(d => d.kind === 'album')}<h4>{t('相簿', 'Albums')}</h4>{/if}
-   {#each project.designs.filter(d => d.kind === 'album') as d (d.id)}{@render entry(d.id, d, d.revision ? '↻' : '▤', 'design')}{/each}
-   {#if project.designs.some(d => d.kind === 'card')}<h4>{t('卡片', 'Cards')}</h4>{/if}
-   {#each project.designs.filter(d => d.kind === 'card') as d (d.id)}{@render entry(d.id, d, '✉', 'design')}{/each}
-   {#if project.walls.length}<h4>{t('掛畫', 'Wall art')}</h4>{/if}
-   {#each project.walls as w (w.id)}{@render entry(w.id, w, '▣', 'wall')}{/each}
-   {#if project.shows.length}<h4>{t('幻燈片', 'Slideshows')}</h4>{/if}
-   {#each project.shows as s (s.id)}{@render entry(s.id, s, '▶', 'show')}{/each}
-   <p class="hint side-hint">{t('雙擊名稱可重新命名。客戶要求修改時，用「建立修訂版本」保留上一版。', 'Double-click a name to rename. When a client asks for changes, use New revision to keep the previous version.')}</p>
-  </nav>
+ {#if !store.pool && photosOpen}
+  <aside class="photos-panel" aria-label={t('照片', 'Photos')}><ImageWell/></aside>
  {/if}
 
  <main class="main">
   {#if store.pool}
    <Pool/>
-  {:else if design && store.view === 'designer' && (design.spreads.length || design.cover)}
-   <Designer bind:this={designer} onpicker={() => openPicker(store.spreadIndex)} oneditnote={id => {focusNote = id; inspector = true;}}/>
+  {:else if designing}
+   <Designer bind:this={designer} onpicker={() => openPicker(store.spreadIndex)} oneditnote={id => {focusNote = id;}} onoverview={() => store.view = 'planner'}/>
   {:else if design}
    <Planner onpicker={openPicker}/>
    {#if design.kind === 'album' && !design.spreads.length}
     <div class="planner-start">
-     <button class="btn primary" onclick={() => wizard = true} disabled={!project.photos.length}>✦ {t('用自動排版產生整本', 'Build the whole album with Auto design')}</button>
-     {#if !project.photos.length}<p class="hint">{t('先在下方匯入照片。', 'Import photos below first.')}</p>{/if}
+     <h2>{t('開始排這本相簿', 'Start this album')}</h2>
+     <p class="hint">{project.photos.length
+      ? t('讓自動排版依拍攝時間排好整本，再慢慢調整；或新增空白跨頁，把左側照片拖進來。', 'Let Auto design lay out the whole book by capture time, then refine; or add a blank spread and drag photos in from the left.')
+      : t('先在左側匯入這次拍攝的照片。', 'First import this shoot\'s photos on the left.')}</p>
+     <div class="row-buttons">
+      <button class="btn primary" onclick={() => wizard = true} disabled={!project.photos.length}><Icon name="wand" size={16}/>{t('自動排版整本', 'Auto design the album')}</button>
+      <button class="btn" onclick={() => {store.edit(() => store.addSpread(0)); store.spreadIndex = 0; store.view = 'designer';}}><Icon name="plus" size={16}/>{t('空白跨頁', 'Blank spread')}</button>
+     </div>
     </div>
    {/if}
   {:else if wall}
@@ -181,33 +253,45 @@
   {:else}
    <div class="welcome">
     <h2>{t('開始第一個作品', 'Start your first item')}</h2>
-    <p>{t('1. 在下方匯入照片　2. 按 ◉ 選片評分　3. 新增相簿並用自動排版', '1. Import photos below  2. Rate them with ◉ Cull  3. Create an album and use Auto design')}</p>
-    <div class="row-buttons">
-     <button class="btn primary" onclick={() => spec = 'album'}>▤ {t('新增相簿', 'New album')}</button>
-     <button class="btn" onclick={() => spec = 'card'}>✉ {t('新增卡片', 'New card')}</button>
-     <button class="btn" onclick={addWall}>▣ {t('新增掛畫', 'New wall art')}</button>
-     <button class="btn" onclick={addShow}>▶ {t('新增幻燈片', 'New slideshow')}</button>
+    <p>{t('先在左側匯入照片，再選擇要做的作品。相簿最常用；卡片、掛畫和幻燈片也可以用同一批照片。', 'Import photos on the left, then choose what to make. Albums are the most common; cards, wall art and slideshows can use the same photos.')}</p>
+    <div class="card-grid">
+     <button class="choice" onclick={() => spec = 'album'}><Icon name="album" size={22}/><strong>{t('相簿', 'Album')}</strong><small>{t('跨頁相簿、雜誌冊、父母本', 'Albums, magazines and parent albums')}</small></button>
+     <button class="choice" onclick={() => spec = 'card'}><Icon name="card" size={22}/><strong>{t('卡片', 'Card')}</strong><small>{t('謝卡、喜帖、明信片', 'Thank-you cards, invitations, postcards')}</small></button>
+     <button class="choice" onclick={addWall}><Icon name="wall" size={22}/><strong>{t('掛畫', 'Wall art')}</strong><small>{t('客廳情境模擬、組合牆', 'Room previews and clusters')}</small></button>
+     <button class="choice" onclick={addShow}><Icon name="film" size={22}/><strong>{t('幻燈片', 'Slideshow')}</strong><small>{t('配樂與節拍同步，輸出 MP4', 'Beat-synced music, MP4 export')}</small></button>
     </div>
    </div>
   {/if}
  </main>
 
- {#if design && store.view === 'designer' && inspector && !store.pool}
-  <Inspector oncrop={id => designer?.startCrop(id)} bind:focusNote/>
+ {#if designing && sideOpen}
+  <aside class="side-panel" aria-label={t('版型與屬性', 'Layouts and properties')}>
+   <div class="side-tabs" role="tablist">
+    <button role="tab" aria-selected={sideTab === 'layouts'} class:on={sideTab === 'layouts'} onclick={() => sideTab = 'layouts'}>{t('版型變化', 'Layouts')}</button>
+    <button role="tab" aria-selected={sideTab === 'props'} class:on={sideTab === 'props'} onclick={() => sideTab = 'props'}>{t('屬性', 'Properties')}</button>
+   </div>
+   <div class="side-body">
+    {#if sideTab === 'layouts'}<Suggest/>{:else}<Inspector oncrop={id => designer?.startCrop(id)} bind:focusNote/>{/if}
+   </div>
+  </aside>
  {/if}
 
- <div class="bottom">{#if store.pool}<PoolStrip/>{:else}<ImageWell/>{/if}</div>
+ {#if store.pool}
+  <div class="bottom"><PoolStrip/></div>
+ {:else if design?.kind === 'album'}
+  <div class="bottom timeline-host"><Timeline onauto={() => wizard = true}/></div>
+ {/if}
 </div>
 
 {#if adding}
  <div class="modal-back" role="presentation" onclick={e => {if (e.target === e.currentTarget) adding = false;}}>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-title">
-   <div class="modal-head"><h2 id="new-title">{t('新增作品', 'New item')}</h2><button class="icon-btn" onclick={() => adding = false} aria-label={t('關閉', 'Close')}>✕</button></div>
+   <div class="modal-head"><h2 id="new-title">{t('新增作品', 'New item')}</h2><button class="icon-btn" onclick={() => adding = false} aria-label={t('關閉', 'Close')}><Icon name="close"/></button></div>
    <div class="card-grid">
-    <button class="choice" onclick={() => {adding = false; spec = 'album';}}><strong>▤ {t('相簿', 'Album')}</strong><small>{t('跨頁相簿、雜誌冊、父母本', 'Albums, magazines and parent albums')}</small></button>
-    <button class="choice" onclick={() => {adding = false; spec = 'card';}}><strong>✉ {t('卡片', 'Card')}</strong><small>{t('謝卡、喜帖、明信片', 'Thank-you cards, invitations, postcards')}</small></button>
-    <button class="choice" onclick={addWall}><strong>▣ {t('掛畫', 'Wall art')}</strong><small>{t('客廳情境模擬、組合牆、框與畫布', 'Room previews, clusters, frames and canvas')}</small></button>
-    <button class="choice" onclick={addShow}><strong>▶ {t('幻燈片', 'Slideshow')}</strong><small>{t('配樂與節拍同步，輸出 MP4', 'Beat-synced music, MP4 export')}</small></button>
+    <button class="choice" onclick={() => {adding = false; spec = 'album';}}><Icon name="album" size={22}/><strong>{t('相簿', 'Album')}</strong><small>{t('跨頁相簿、雜誌冊、父母本', 'Albums, magazines and parent albums')}</small></button>
+    <button class="choice" onclick={() => {adding = false; spec = 'card';}}><Icon name="card" size={22}/><strong>{t('卡片', 'Card')}</strong><small>{t('謝卡、喜帖、明信片', 'Thank-you cards, invitations, postcards')}</small></button>
+    <button class="choice" onclick={addWall}><Icon name="wall" size={22}/><strong>{t('掛畫', 'Wall art')}</strong><small>{t('客廳情境模擬、組合牆、框與畫布', 'Room previews, clusters, frames and canvas')}</small></button>
+    <button class="choice" onclick={addShow}><Icon name="film" size={22}/><strong>{t('幻燈片', 'Slideshow')}</strong><small>{t('配樂與節拍同步，輸出 MP4', 'Beat-synced music, MP4 export')}</small></button>
    </div>
   </div>
  </div>
@@ -220,3 +304,4 @@
 {#if store.browser.open}<ImageBrowser/>{/if}
 {#if store.theater && design}<Theater/>{/if}
 {#if presenting}<PresentPanel onclose={() => presenting = false}/>{/if}
+{#if help}<HelpSheet onclose={() => help = false}/>{/if}

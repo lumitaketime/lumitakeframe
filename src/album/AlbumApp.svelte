@@ -1,13 +1,14 @@
 <script lang="ts">
  import {onMount} from 'svelte';
  import {store} from './store.svelte.ts';
- import {t, ui, loadPrefs} from './i18n.svelte.ts';
+ import {t, ui, loadPrefs, setWorkspace} from './i18n.svelte.ts';
  import {desktop} from './desktop.ts';
  import {drag} from './drag.svelte.ts';
  import {tagKey} from './tags.ts';
  import {initPresenter} from './presenter.svelte.ts';
  import Home from './components/Home.svelte';
  import Workspace from './components/Workspace.svelte';
+ import Icon from './components/Icon.svelte';
 
  let ready = $state(false);
  onMount(() => {
@@ -35,6 +36,8 @@
   const stopMenu = desktop ? menu(desktop) : undefined;
   return () => {stopPresenter(); stopMenu?.(); removeEventListener('keydown', key); document.removeEventListener('visibilitychange', hide); removeEventListener('pagehide', hide);};
  });
+ // Automatic appearance: dark while a project is open, the system's choice on the home screen.
+ $effect(() => {setWorkspace(!!store.project);});
  // The Mac app's menu follows the app's language.
  $effect(() => {desktop?.setLang(ui.lang);});
 
@@ -71,7 +74,7 @@
  <div class="toast" role="status">
   <span>{store.message.text}</span>
   {#if store.message.undo && store.canUndo}<button class="chip" onclick={() => {store.undo(); store.message = null;}}>{t('復原', 'Undo')}</button>{/if}
-  <button class="icon-btn" onclick={() => store.message = null} aria-label={t('關閉', 'Close')}>✕</button>
+  <button class="icon-btn" onclick={() => store.message = null} aria-label={t('關閉', 'Close')}><Icon name="close" size={16}/></button>
  </div>
 {/if}
 

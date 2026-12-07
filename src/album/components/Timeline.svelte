@@ -1,0 +1,144 @@
+<script lang="ts">
+ // The album's photos in story order, grouped into spreads. Click between two photos to cut a new
+ // spread there, click a cut to join the spreads again, drop photos anywhere on the line to place
+ // them. Every spread that changes is laid out again on the spot.
+ import {onMount} from 'svelte';
+ import type {Block} from '../model.ts';
+ import {store} from '../store.svelte.ts';
+ import {t} from '../i18n.svelte.ts';
+ import {thumbUrls} from '../cache.svelte.ts';
+ import {armDrag, dropTarget, type DragPayload} from '../drag.svelte.ts';
+ import {spreadPhotos} from '../autodesign.ts';
+ import {leaves} from '../layout.ts';
+ import {joinSpreads, placePhotos, splitSpread} from '../timeline.ts';
+ import {layoutContext as ctx} from '../actions.ts';
+ import Icon from './Icon.svelte';
+
+ let {onauto}: {onauto?: () => void} = $props();
+ const KEY = 'album-timeline';
+ let open = $state((() => {try {return localStorage.getItem(KEY) !== 'closed';} catch {return true;}})());
+ $effect(() => {try {localStorage.setItem(KEY, open ? 'open' : 'closed');} catch {/* optional */}});
+
+ const design = $derived(store.design!);
+ const groups = $derived(design.spreads.map(s => spreadPhotos(s)));
+ const total = $derived(groups.reduce((n, g) => n + g.length, 0));
+ let strip: HTMLDivElement | undefined = $state();
+ let marker = $state<{i: number; at: number} | null>(null);
+
+ const width = (id: string) => Math.round(Math.max(30, Math.min(100, 56 * (store.aspectOf(id) || 1.5))));
+
+ function where(i: number, photo: string): {block: string; leaf: string} | undefined {
+  for (const it of design.spreads[i]?.items ?? []) if (it.t === 'block') {
+   const l = leaves((it as Block).root).find(x => x.photo === photo);
+   if (l) return {block: it.id, leaf: l.id};
+  }
+  return undefined;
+ }
+ function go(i: number, photo?: string) {
+  store.pool = false;
+  store.view = 'designer';
+  store.spreadIndex = i;
+  const w = photo ? where(i, photo) : undefined;
+  store.selection = w ? {t: 'leaf', ...w} : null;
+ }
+ function cut(i: number, at: number) {
+  store.morphSeq++;
+  store.edit(() => {splitSpread(design, i, at, ctx()); store.spreadIndex = i; store.selection = null;});
+  store.notify(t('已切成兩個跨頁，兩邊都重新排版了。', 'Cut into two spreads; both were laid out again.'), true);
+ }
+ function join(i: number) {
+  store.morphSeq++;
+  store.edit(() => {joinSpreads(design, i, ctx()); store.spreadIndex = i; store.selection = null;});
+  store.notify(t('已合併成一個跨頁。', 'Joined into one spread.'), true);
+ }
+ function addSpread() {
+  store.edit(() => {store.addSpread(design.spreads.length); store.spreadIndex = design.spreads.length - 1; store.selection = null;});
+  store.pool = false; store.view = 'designer';
+ }
+ function down(e: PointerEvent, i: number, id: string) {
+  armDrag(e, () => ({photos: [id], from: i === store.spreadIndex ? (() => {const w = where(i, id); return w ? {spread: design.spreads[i].id, ...w} : undefined;})() : undefined, origin: 'timeline'}),
+   {thumb: thumbUrls[id], label: store.photo(id)?.name}, {touchAxis: 'vertical'});
+ }
+
+ // Dropping on the line: the spread under the pointer, before the first photo whose middle is right of it.
+ function locate(x: number): {i: number; at: number} | null {
+  if (!strip) return null;
+  const els = [...strip.querySelectorAll<HTMLElement>('[data-group]')];
+  if (!els.length) return null;
+  for (const el of els) {
+   const r = el.getBoundingClientRect();
+   if (x < r.left - 6 || x > r.right + 6) continue;
+   const thumbs = [...el.querySelectorAll<HTMLElement>('[data-thumb]')];
+   const at = thumbs.filter(th => {const b = th.getBoundingClientRect(); return b.left + b.width / 2 < x;}).length;
+   return {i: Number(el.dataset.group), at};
+  }
+  const last = els[els.length - 1], r = last.getBoundingClientRect();
+  if (x > r.right) {const i = Number(last.dataset.group); return {i, at: groups[i]?.length ?? 0};}
+  return null;
+ }
+ function over(x: number, _y: number, p: DragPayload) {
+  if (p.asset || !p.photos.length) return false;
+  marker = locate(x);
+  // Near the edges the line scrolls by itself.
+  if (strip) {const r = strip.getBoundingClientRect(); if (x < r.left + 40) strip.scrollLeft -= 14; else if (x > r.right - 40) strip.scrollLeft += 14;}
+  return !!marker;
+ }
+ function drop(x: number, _y: number, p: DragPayload) {
+  const m = locate(x);
+  marker = null;
+  if (!m || p.asset || !p.photos.length) return;
+  store.morphSeq++;
+  store.edit(() => {placePhotos(design, m.i, m.at, p.photos, ctx()); store.spreadIndex = m.i; store.selection = null;});
+  store.pool = false; store.view = 'designer';
+ }
+ onMount(() => dropTarget({el: () => (open ? strip : undefined), over, leave: () => {marker = null;}, drop}));
+
+ // Keep the spread being edited in view.
+ $effect(() => {
+  const i = store.spreadIndex;
+  if (!open || !strip) return;
+  strip.querySelector<HTMLElement>(`[data-group="${i}"]`)?.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'smooth'});
+ });
+ const label = (i: number) => design.spreads[i].kind === 'single' ? t('單頁', 'Page') : `${t('跨頁', 'Spread')} ${i + 1}`;
+</script>
+
+<section class="timeline" class:closed={!open} aria-label={t('時間軸', 'Timeline')}>
+ <div class="tl-head">
+  <button class="tl-toggle" onclick={() => open = !open} aria-expanded={open}><Icon name={open ? 'down' : 'up'} size={14}/>{t('時間軸', 'Timeline')}</button>
+  <span class="tl-stats">{design.spreads.length} {t('個跨頁', 'spreads')} · {total} {t('張', 'photos')}</span>
+  {#if open}<span class="tl-hint">{t('在兩張照片之間點一下可切出新跨頁；點橘色切點合併；照片可直接拖進來。', 'Click between two photos to cut a new spread, click an orange cut to join, drag photos in.')}</span>{/if}
+  <span class="tabs-fill"></span>
+  {#if onauto}<button class="chip ghost" onclick={onauto}><Icon name="wand" size={15}/>{t('自動排版整本', 'Auto design')}</button>{/if}
+  <button class="chip ghost" onclick={addSpread}><Icon name="plus" size={15}/>{t('空白跨頁', 'Blank spread')}</button>
+ </div>
+ {#if open}
+  <div class="tl-strip" bind:this={strip}>
+   {#if design.cover}
+    <button class="tl-cover" class:on={store.spreadIndex === -1} onclick={() => go(-1)}>{t('封面', 'Cover')}</button>
+   {/if}
+   {#each design.spreads as s, i (s.id)}
+    {#if i > 0}
+     <button class="tl-cut" onclick={() => join(i - 1)} aria-label={t(`合併跨頁 ${i} 和 ${i + 1}`, `Join spreads ${i} and ${i + 1}`)} title={t('點一下合併這兩個跨頁', 'Click to join these spreads')}><span></span></button>
+    {/if}
+    <div class="tl-group" class:on={i === store.spreadIndex} data-group={i}>
+     <button class="tl-label" onclick={() => go(i)}>{label(i)}{#if s.notes.some(n => !n.done)}<i class="tl-note" aria-label={t('有修改備註', 'Has notes')}></i>{/if}</button>
+     <div class="tl-photos">
+      {#each groups[i] as id, j (id + j)}
+       {#if j > 0}
+        {#if marker && marker.i === i && marker.at === j}<span class="tl-marker"></span>{/if}
+        <button class="tl-gap" onclick={() => cut(i, j)} aria-label={t('在這裡切出新跨頁', 'Cut a new spread here')} title={t('在這裡切出新跨頁', 'Cut a new spread here')}><span>+</span></button>
+       {:else if marker && marker.i === i && marker.at === 0}<span class="tl-marker"></span>{/if}
+       <button class="tl-thumb" data-thumb style:width="{width(id)}px" onclick={() => go(i, id)} onpointerdown={e => down(e, i, id)} title={store.photo(id)?.name}>
+        {#if thumbUrls[id]}<img src={thumbUrls[id]} alt={store.photo(id)?.name ?? ''} draggable="false"/>{/if}
+       </button>
+      {:else}
+       <button class="tl-empty" onclick={() => go(i)}>{t('拖照片進來', 'Drop photos')}</button>
+      {/each}
+      {#if marker && marker.i === i && marker.at === groups[i].length && groups[i].length}<span class="tl-marker"></span>{/if}
+     </div>
+    </div>
+   {/each}
+   <button class="tl-add" onclick={addSpread} aria-label={t('新增空白跨頁', 'Add a blank spread')}><Icon name="plus" size={18}/></button>
+  </div>
+ {/if}
+</section>

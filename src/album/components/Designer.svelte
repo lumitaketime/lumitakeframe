@@ -10,9 +10,25 @@
  import {dropTarget, armDrag, type DragPayload} from '../drag.svelte.ts';
  import {t, ui} from '../i18n.svelte.ts';
  import {cardSideNames} from '../cards.ts';
- import Suggest from './Suggest.svelte';
+ import {spreadPhotos} from '../autodesign.ts';
+ import {flip, layoutContext} from '../actions.ts';
+ import {relayout, takeOut} from '../timeline.ts';
+ import Icon from './Icon.svelte';
 
- let {onpicker, oneditnote}: {onpicker: () => void; oneditnote?: (id: string) => void} = $props();
+ let {onpicker, oneditnote, onoverview}: {onpicker: () => void; oneditnote?: (id: string) => void; onoverview?: () => void} = $props();
+ /**
+  * Free placement: photo groups can be dragged anywhere and their frames resized. Off by default;
+  * then photos stay in the layout grid, the corners of a photo move its neighbours' edges and
+  * photos dropped on empty space join the layout.
+  */
+ const FREE = 'album-free';
+ let free = $state((() => {try {return localStorage.getItem(FREE) === 'on';} catch {return false;}})());
+ function toggleFree() {
+  free = !free;
+  try {localStorage.setItem(FREE, free ? 'on' : 'off');} catch {/* optional */}
+  store.notify(free ? t('自由擺放已開啟：可以拖曳整組照片、拉外框四角縮放，拖到空白處會新增一組。', 'Free placement on: drag photo groups anywhere, resize their frames, drop on empty space for a new group.')
+   : t('自由擺放已關閉：照片維持在版型格線裡，拖到空白處會加入並重新排版。', 'Free placement off: photos stay in the layout grid; dropping on empty space adds them and lays the spread out again.'));
+ }
  let host: HTMLDivElement | undefined = $state();
  let canvas: HTMLCanvasElement | undefined = $state();
  let box = $state({w: 900, h: 560});
@@ -23,12 +39,13 @@
  const cw = $derived(g.w * k), ch = $derived(g.h * k);
  const pagesOf = $derived(pageMap(design));
 
- let feedback = $state<{bar?: Rect; swap?: Rect; ghost?: Rect; whole?: boolean} | null>(null);
+ type Feedback = {bar?: Rect; swap?: Rect; ghost?: Rect; whole?: boolean; relay?: boolean; label?: string; at?: Rect};
+ let feedback = $state<Feedback | null>(null);
  let cropping = $state<string | null>(null);
  let editing = $state<string | null>(null);
  let placingNote = $state(false);
  let snaps = $state<{x: number[]; y: number[]}>({x: [], y: []});
- let hoverGap = $state<Rect | null>(null);
+ let hoverGap = $state<Gap | null>(null);
  let hoverNote = $state<string | null>(null);
 
  interface BlockInfo { b: Block; content: Rect; cells: Cell[]; gaps: Gap[] }
@@ -152,27 +169,35 @@
  }
 
  // Drop handling.
+ const sideWord = (side: Side) => ({left: t('插在左邊', 'Insert on the left'), right: t('插在右邊', 'Insert on the right'), top: t('插在上方', 'Insert above'), bottom: t('插在下方', 'Insert below')})[side];
+ /** What a drop at x, y would do, with the outline and the words to show while hovering. */
  function analyse(x: number, y: number, p: DragPayload) {
-  if (p.asset?.kind === 'background') return {whole: true};
-  if (p.asset) return {ghost: {x: x - 25, y: y - 25, w: 50, h: 50}};
+  if (p.asset?.kind === 'background') return {whole: true, label: t('設為背景', 'Set as background')};
+  if (p.asset) {const r = {x: x - 25, y: y - 25, w: 50, h: 50}; return {ghost: r, label: t('放上裝飾', 'Place element'), at: r};}
   const hit = hitCell(x, y);
   if (hit) {
    if (p.from?.leaf === hit.cell.leaf.id) return {};
    const side = dropSide(hit.cell, x, y), c = hit.cell, s = hit.bi.b.spacing, bw = Math.max(1.4, 5 / k);
-   if (side === 'center') return {swap: {x: c.x, y: c.y, w: c.w, h: c.h}, target: hit, side};
+   const cell = {x: c.x, y: c.y, w: c.w, h: c.h};
+   if (side === 'center') return {swap: cell, target: hit, side, at: cell, label: p.from ? t('交換位置', 'Swap places') : t('替換這張', 'Replace this photo')};
    const bar = side === 'left' ? {x: c.x - s / 2 - bw / 2, y: c.y, w: bw, h: c.h} : side === 'right' ? {x: c.x + c.w + s / 2 - bw / 2, y: c.y, w: bw, h: c.h}
     : side === 'top' ? {x: c.x, y: c.y - s / 2 - bw / 2, w: c.w, h: bw} : {x: c.x, y: c.y + c.h + s / 2 - bw / 2, w: c.w, h: bw};
-   return {bar, target: hit, side};
+   return {bar, target: hit, side, at: cell, label: sideWord(side)};
   }
   const inBlock = info.slice().reverse().find(bi => contains(bi.b, x, y));
   if (inBlock) {
    const c = inBlock.content, bw = Math.max(1.4, 5 / k);
    const side: Side = x < c.x ? 'left' : x > c.x + c.w ? 'right' : y < c.y ? 'top' : 'bottom';
    const bar = side === 'left' ? {x: c.x - bw, y: c.y, w: bw, h: c.h} : side === 'right' ? {x: c.x + c.w, y: c.y, w: bw, h: c.h} : side === 'top' ? {x: c.x, y: c.y - bw, w: c.w, h: bw} : {x: c.x, y: c.y + c.h, w: c.w, h: bw};
-   return {bar, append: inBlock, side};
+   return {bar, append: inBlock, side, at: c, label: sideWord(side)};
+  }
+  if (!free) {
+   // In the grid a photo already on this spread stays where it is; new photos join the layout.
+   if (p.from) return {};
+   return {relay: true, label: spread.items.some(i => i.t === 'block') ? t('加入並重新排版', 'Add and lay out again') : t('放進這個跨頁', 'Lay out on this spread')};
   }
   const r = newRect(x, y, p.photos.length);
-  return {ghost: r};
+  return {ghost: r, at: r, label: t('新增一組照片', 'New photo group')};
  }
  function newRect(x: number, y: number, n: number): Rect {
   const page = g.pages.find(pg => x >= pg.x && x <= pg.x + pg.w) ?? g.pages[0];
@@ -182,16 +207,30 @@
  }
  function over(cx: number, cy: number, p: DragPayload) {
   const {x, y} = mm({clientX: cx, clientY: cy});
-  const a = analyse(x, y, p) as {bar?: Rect; swap?: Rect; ghost?: Rect; whole?: boolean};
-  feedback = {bar: a.bar, swap: a.swap, ghost: a.ghost, whole: a.whole};
+  const a = analyse(x, y, p) as Feedback;
+  feedback = {bar: a.bar, swap: a.swap, ghost: a.ghost, whole: a.whole, relay: a.relay, label: a.label, at: a.at};
   return true;
  }
  function drop(cx: number, cy: number, p: DragPayload) {
   feedback = null;
   const {x, y} = mm({clientX: cx, clientY: cy});
-  const a = analyse(x, y, p) as {target?: {bi: BlockInfo; cell: Cell}; side?: Side | 'center'; append?: BlockInfo; ghost?: Rect; whole?: boolean};
-  if (!p.asset && !a.target && !a.append && !a.ghost) return;
+  const a = analyse(x, y, p) as {target?: {bi: BlockInfo; cell: Cell}; side?: Side | 'center'; append?: BlockInfo; ghost?: Rect; whole?: boolean; relay?: boolean};
+  if (!p.asset && !a.target && !a.append && !a.ghost && !a.relay) return;
+  const index = design.spreads.indexOf(spread);
+  // A photo dragged from another spread on the timeline moves here rather than appearing twice.
+  const moveFromTimeline = () => {if (p.origin === 'timeline' && !p.from) takeOut(design, index, p.photos, layoutContext());};
+  if (a.relay) {
+   store.morphSeq++;
+   store.edit(() => {
+    const ids = [...spreadPhotos(spread).filter(id => !p.photos.includes(id)), ...p.photos];
+    moveFromTimeline();
+    relayout(spread, ids, layoutContext(), index + 1);
+    store.selection = null;
+   });
+   return;
+  }
   store.edit(() => {
+   if (!p.asset) moveFromTimeline();
    if (p.asset) {
     if (a.whole) spread.bg.asset = p.asset.id;
     else if (p.asset.kind === 'decor') {
@@ -246,8 +285,9 @@
   | {type: 'move'; item: Item; sx: number; sy: number; x0: number; y0: number; moved: boolean}
   | {type: 'resize'; item: Item; corner: string; sx: number; sy: number; r0: Rect}
   | {type: 'gap'; b: Block; gap: Gap; last: number; span: number; alt: boolean; cell?: Cell}
-  | {type: 'pan'; leaf: Leaf; overflowX: number; overflowY: number; last: {x: number; y: number}};
- let action: Action | null = null;
+  | {type: 'pan'; leaf: Leaf; overflowX: number; overflowY: number; last: {x: number; y: number}}
+  | {type: 'corner'; parts: {gap: {split: Gap['split']; index: number}; span: number; axis: 'x' | 'y'}[]; last: {x: number; y: number}};
+ let action = $state.raw<Action | null>(null);
 
  function pointerdown(e: PointerEvent) {
   if (e.button !== 0 || !canvas) return;
@@ -296,6 +336,7 @@
   }
   if (top && top.t === 'block') {
    store.selection = {t: 'block', id: top.id};
+   if (!free) return;
    action = {type: 'move', item: top, sx: x, sy: y, x0: top.x, y0: top.y, moved: false};
    capture(e); return;
   }
@@ -320,6 +361,8 @@
  function pointermove(e: PointerEvent) {
   const {x, y} = mm(e);
   if (!action) {
+   // Over a handle or the photo toolbar nothing on the canvas is hovered.
+   if (e.target !== canvas) {hoverGap = null; return;}
    const gp = !cropping && !placingNote ? hitGap(x, y) : undefined;
    hoverGap = gp ? gp.gap : null;
    canvas!.style.cursor = gp ? (gp.gap.dir === 'row' ? 'col-resize' : 'row-resize') : cropping ? 'grab' : placingNote ? 'crosshair' : 'default';
@@ -355,6 +398,9 @@
     const l = action.cell.leaf, size = action.gap.dir === 'row' ? action.cell.w : action.cell.h;
     l.inset = Math.max(.2, Math.min(1, (l.inset ?? 1) + delta * 2 / size));
    } else slideGap(action.gap, action.span, delta, 6);
+  } else if (action.type === 'corner') {
+   for (const part of action.parts) slideGap(part.gap, part.span, part.axis === 'x' ? x - action.last.x : y - action.last.y, 6);
+   action.last = {x, y};
   } else if (action.type === 'pan') {
    const dx = x - action.last.x, dy = y - action.last.y;
    action.last = {x, y};
@@ -374,6 +420,33 @@
   action = corner === 'move' ? {type: 'move', item, sx: x, sy: y, x0: item.x, y0: item.y, moved: false} : {type: 'resize', item, corner, sx: x, sy: y, r0: {x: item.x, y: item.y, w: item.w, h: item.h}};
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
  }
+ /** The gaps along each edge of a cell: dragging a photo's corner moves these. */
+ function edgeGaps(gaps: Gap[], c: Rect) {
+  const e = .05;
+  const along = (g: Gap) => g.dir === 'row' ? g.y <= c.y + e && g.y + g.h >= c.y + c.h - e : g.x <= c.x + e && g.x + g.w >= c.x + c.w - e;
+  const find = (f: (g: Gap) => boolean) => gaps.find(g => along(g) && f(g));
+  return {
+   l: find(g => g.dir === 'row' && Math.abs(g.x + g.w - c.x) < e), r: find(g => g.dir === 'row' && Math.abs(g.x - c.x - c.w) < e),
+   t: find(g => g.dir === 'col' && Math.abs(g.y + g.h - c.y) < e), b: find(g => g.dir === 'col' && Math.abs(g.y - c.y - c.h) < e),
+  };
+ }
+ function cornerDown(e: PointerEvent, corner: string) {
+  e.stopPropagation();
+  const s = store.selection;
+  if (s?.t !== 'leaf') return;
+  const b = spread.items.find(i => i.id === s.block) as Block | undefined;
+  if (!b) return;
+  freeze(b, store.aspectOf);
+  const fresh = blockLayout(b, store.aspectOf), cell = fresh.cells.find(c => c.leaf.id === s.leaf);
+  if (!cell) return;
+  const edges = edgeGaps(fresh.gaps, cell), parts: {gap: Gap; span: number; axis: 'x' | 'y'}[] = [];
+  const h = corner.includes('l') ? edges.l : edges.r, v = corner.includes('t') ? edges.t : edges.b;
+  if (h) parts.push({gap: h, span: splitSpan(fresh.cells, h.split, b.spacing), axis: 'x'});
+  if (v) parts.push({gap: v, span: splitSpan(fresh.cells, v.split, b.spacing), axis: 'y'});
+  if (!parts.length) return;
+  action = {type: 'corner', parts, last: mm(e)};
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+ }
  function dblclick(e: MouseEvent) {
   const {x, y} = mm(e);
   const top = hitItem(x, y);
@@ -388,7 +461,11 @@
  }
  function fitFrame(b: Block) { store.edit(() => rebalance(b, store.aspectOf, true)); }
 
- export function startCrop(leafId: string) { cropping = leafId; }
+ export function startCrop(leafId: string) {
+  const bi = info.find(i => i.cells.some(c => c.leaf.id === leafId));
+  if (bi && !bi.b.fill) store.edit(() => freeze(bi.b, store.aspectOf));
+  cropping = leafId;
+ }
  export function stopCrop() { if (cropping) {cropping = null; store.commit();} }
  export function addNote() { placingNote = true; }
  export function addText() {
@@ -420,6 +497,10 @@
   if (e.key === 'PageDown' || e.key === ']') {e.preventDefault(); go(1); return;}
   if (e.key === 'PageUp' || e.key === '[') {e.preventDefault(); go(-1); return;}
   const s = store.selection;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  // With nothing or a photo selected, ← → turn the page; a selected text box or element moves instead.
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (!s || s.t === 'leaf') && !cropping) {e.preventDefault(); go(e.key === 'ArrowRight' ? 1 : -1); return;}
+  if ((e.key === 'm' || e.key === 'M') && !cropping) {e.preventDefault(); mirrorSpread(); return;}
   if (e.key.startsWith('Arrow') && s && s.t !== 'leaf' && s.t !== 'print' && s.t !== 'slide') {
    const it = store.item(s.id);
    if (!it) return;
@@ -429,6 +510,11 @@
    if (e.key === 'ArrowUp') it.y -= step; if (e.key === 'ArrowDown') it.y += step;
    store.commit();
   }
+ }
+ function mirrorSpread() {
+  if (!spread.items.length) return;
+  store.morphSeq++;
+  store.edit(() => flip(spread));
  }
  function go(d: number) {
   const n = design.spreads.length;
@@ -450,6 +536,29 @@
   const it = store.item(s.id);
   return it ? {item: it} : null;
  });
+ /** The selected photo: its block, cell, visible frame and which corners can be dragged. */
+ const sel = $derived.by(() => {
+  const s = store.selection;
+  if (s?.t !== 'leaf') return null;
+  const bi = info.find(i => i.b.id === s.block);
+  const cell = bi?.cells.find(c => c.leaf.id === s.leaf);
+  if (!bi || !cell) return null;
+  const size = store.sizeOf(cell.leaf.photo);
+  const clip = placePhoto(cell, cell.leaf, size.w, size.h, bi.b.fill, bi.b.align, bi.b.valign).clip;
+  const e = edgeGaps(bi.gaps, cell);
+  const corners = (['tl', 'tr', 'bl', 'br'] as const).filter(c => (c.includes('l') ? e.l : e.r) || (c.includes('t') ? e.t : e.b));
+  return {b: bi.b, leaf: cell.leaf, cell: {x: cell.x, y: cell.y, w: cell.w, h: cell.h} as Rect, clip, corners};
+ });
+ /** The floating toolbar sits above the selected photo, or below it near the top edge. */
+ const barAt = $derived(sel ? {x: (sel.clip.x + sel.clip.w / 2) * k, y: sel.clip.y * k < 46 ? (sel.clip.y + sel.clip.h) * k + 8 : sel.clip.y * k - 42} : null);
+ function setFill(v: boolean) {
+  const b = sel?.b;
+  if (!b) return;
+  store.edit(() => {if (v) freeze(b, store.aspectOf); else b.fill = false;});
+ }
+ function flipLeaf() { const l = sel?.leaf; if (l) store.edit(() => {l.flip = !l.flip;}); }
+ const gapPill = $derived(hoverGap ? {x: (hoverGap.x + hoverGap.w / 2) * k, y: (hoverGap.y + hoverGap.h / 2) * k, row: (hoverGap as Gap).dir === 'row'} : null);
+ const empty = $derived(!spread.items.length);
  const warnings = $derived.by(() => {
   if (!store.showWarnings) return [];
   const out: {x: number; y: number; ratio: number; name: string}[] = [];
@@ -470,25 +579,31 @@
 <div class="designer">
  <div class="designer-bar">
   <div class="spread-nav">
-   <button class="icon-btn" onclick={() => go(-1)} disabled={store.spreadIndex <= (design.cover ? -1 : 0)} aria-label={t('上一跨頁', 'Previous spread')}>‹</button>
-   <span class="spread-label">{label} <small>· {store.spreadIndex + 1}/{design.spreads.length}</small></span>
-   <button class="icon-btn" onclick={() => go(1)} disabled={store.spreadIndex >= design.spreads.length - 1} aria-label={t('下一跨頁', 'Next spread')}>›</button>
+   <button class="icon-btn" onclick={() => go(-1)} disabled={store.spreadIndex <= (design.cover ? -1 : 0)} title={t('上一跨頁 (←)', 'Previous spread (←)')} aria-label={t('上一跨頁', 'Previous spread')}><Icon name="left"/></button>
+   <span class="spread-label">{label} <small>{store.spreadIndex + 1} / {design.spreads.length}</small></span>
+   <button class="icon-btn" onclick={() => go(1)} disabled={store.spreadIndex >= design.spreads.length - 1} title={t('下一跨頁 (→)', 'Next spread (→)')} aria-label={t('下一跨頁', 'Next spread')}><Icon name="right"/></button>
   </div>
+  {#if onoverview}<button class="chip ghost" onclick={onoverview} title={t('看整本的所有跨頁', 'See every spread of the book')}><Icon name="grid" size={15}/>{t('總覽', 'Overview')}</button>{/if}
+  <span class="bar-sep"></span>
   <div class="bar-tools">
-   <button class="chip" onclick={addText} title={t('新增文字框 (T)', 'Add text box (T)')}>T {t('文字', 'Text')}</button>
-   <button class="chip" onclick={onpicker} title={t('版型挑選器', 'Layout picker')}>▦ {t('版型', 'Layouts')}</button>
-   <button class="chip" class:on={placingNote} onclick={() => placingNote = !placingNote} title={t('在跨頁上點一下放置修改備註', 'Click on the spread to place a revision note')}>✎ {t('備註', 'Note')}</button>
-   {#if cropping}<button class="chip on" onclick={stopCrop}>{t('完成裁切', 'Done cropping')}</button>{/if}
-   <span class="bar-sep"></span>
-   <label class="toggle"><input type="checkbox" bind:checked={store.showGuides}/> {t('參考線', 'Guides')}</label>
-   <label class="toggle"><input type="checkbox" bind:checked={store.showNames}/> {t('檔名', 'Names')}</label>
-   <label class="toggle"><input type="checkbox" bind:checked={store.showWarnings}/> {t('解析度', 'Resolution')}</label>
+   <button class="chip ghost" onclick={addText} title={t('新增文字框 (T)', 'Add text box (T)')}><Icon name="text" size={15}/>{t('文字', 'Text')}</button>
+   <button class="chip ghost" onclick={onpicker} title={t('從版型庫挑一個版型', 'Pick from the layout library')}><Icon name="layout" size={15}/>{t('版型庫', 'Library')}</button>
+   <button class="chip ghost" class:on={placingNote} aria-pressed={placingNote} onclick={() => placingNote = !placingNote} title={t('在跨頁上點一下放置修改備註', 'Click on the spread to place a revision note')}><Icon name="note" size={15}/>{t('備註', 'Note')}</button>
+   <button class="chip ghost" onclick={mirrorSpread} disabled={empty} title={t('左右鏡像整個跨頁 (M)', 'Mirror the whole spread (M)')}><Icon name="mirror" size={15}/>{t('鏡像', 'Mirror')}</button>
+   <button class="chip ghost" class:on={free} aria-pressed={free} onclick={toggleFree} title={t('開啟後可以把照片組拖到任何位置、自由縮放外框', 'When on, photo groups can go anywhere and their frames resize freely')}><Icon name="free" size={15}/>{t('自由擺放', 'Free placement')}</button>
+  </div>
+  <span class="tabs-fill"></span>
+  <div class="view-toggles" role="group" aria-label={t('顯示', 'Show')}>
+   <button class="chip ghost small" class:on={store.showGuides} aria-pressed={store.showGuides} onclick={() => store.showGuides = !store.showGuides} title={t('出血、安全邊界和裝訂線', 'Bleed, safe area and gutter')}><Icon name="guides" size={14}/>{t('參考線', 'Guides')}</button>
+   <button class="chip ghost small" class:on={store.showNames} aria-pressed={store.showNames} onclick={() => store.showNames = !store.showNames}>{t('檔名', 'Names')}</button>
+   <button class="chip ghost small" class:on={store.showWarnings} aria-pressed={store.showWarnings} onclick={() => store.showWarnings = !store.showWarnings} title={t('放太大、印出來會糊的照片標上警示', 'Flag photos enlarged too far to print sharply')}>{t('解析度', 'Resolution')}</button>
   </div>
  </div>
  <div class="stage-host" bind:this={host}>
-  <div class="spread-stage" class:previewing={!!store.preview} style:width="{cw}px" style:height="{ch}px">
+  <!-- Moves and releases are handled here, so drags that start on a handle (captured there) reach them too. -->
+  <div class="spread-stage" class:previewing={!!store.preview} style:width="{cw}px" style:height="{ch}px" role="presentation" onpointermove={pointermove} onpointerup={pointerup} onpointercancel={pointerup}>
    <canvas bind:this={canvas} class="spread-canvas" style:width="{cw}px" style:height="{ch}px"
-    onpointerdown={pointerdown} onpointermove={pointermove} onpointerup={pointerup} onpointercancel={pointerup} ondblclick={dblclick} onwheel={wheel}></canvas>
+    onpointerdown={pointerdown} ondblclick={dblclick} onwheel={wheel}></canvas>
    <div class="overlay" aria-hidden="true">
     {#if singleShade}
      <div class="single-note">{singleShade === 'right' ? t('首頁（右頁起始）', 'First page (right start)') : t('末頁', 'Last page')}</div>
@@ -506,6 +621,7 @@
     {#each snaps.x as sx (sx)}<div class="snap-line v" style="left:{sx * k}px"></div>{/each}
     {#each snaps.y as sy (sy)}<div class="snap-line h" style="top:{sy * k}px"></div>{/each}
     {#if hoverGap}<div class="gap-hover" style={px(hoverGap)}></div>{/if}
+    {#if gapPill && !action}<div class="gap-pill" style="left:{gapPill.x}px;top:{gapPill.y}px">{gapPill.row ? '⇔' : '⇕'} {t('拖曳調整兩邊大小', 'Drag to resize both sides')}</div>{/if}
     {#each info as bi (bi.b.id)}
      {#if store.selection && ((store.selection.t === 'block' && store.selection.id === bi.b.id) || (store.selection.t === 'leaf' && store.selection.block === bi.b.id))}
       <div class="zone-outline" style={px(bi.b)}></div>
@@ -515,12 +631,19 @@
     {#if selectedRect && !cropping}
      {@const it = selectedRect.item}
      {#if it.t !== 'block'}<div class="item-outline" style={px(it)}></div>{/if}
-     <div class="handles" style={px(it)}>
-      {#if it.t === 'block'}
-       <button class="grab-bar" title={t('拖曳移動，雙擊讓外框貼合照片', 'Drag to move; double-click to fit the frame to the photos')} onpointerdown={e => handleDown(e, it, 'move')} ondblclick={() => fitFrame(it)}>⠿</button>
-      {/if}
-      {#each ['tl', 'tr', 'bl', 'br'] as c (c)}<span role="presentation" class="handle {c}" class:text={it.t !== 'block'} onpointerdown={e => handleDown(e, it, c)}></span>{/each}
-     </div>
+     {#if it.t !== 'block' || free}
+      <div class="handles" style={px(it)}>
+       {#if it.t === 'block'}
+        <button class="grab-bar" title={t('拖曳移動，雙擊讓外框貼合照片', 'Drag to move; double-click to fit the frame to the photos')} onpointerdown={e => handleDown(e, it, 'move')} ondblclick={() => fitFrame(it)}><Icon name="move" size={14}/></button>
+       {/if}
+       {#each ['tl', 'tr', 'bl', 'br'] as c (c)}<span role="presentation" class="handle {c}" class:text={it.t !== 'block'} onpointerdown={e => handleDown(e, it, c)}></span>{/each}
+      </div>
+     {:else if sel?.corners.length}
+      <!-- In the grid, a photo's corners move the edges it shares with its neighbours. -->
+      <div class="handles leaf-handles" style={px(sel.cell)}>
+       {#each sel.corners as c (c)}<span role="presentation" class="handle round {c}" title={t('拖曳調整這張的大小', 'Drag to resize this photo')} onpointerdown={e => cornerDown(e, c)}></span>{/each}
+      </div>
+     {/if}
     {/if}
     {#each warnings as w, i (i)}
      <span class="res-warning" class:severe={w.ratio < .4} style="left:{w.x * k - 22}px;top:{w.y * k + 4}px" title={`${w.name}: ${Math.round(w.ratio * 100)}% ${t('的建議解析度', 'of the recommended resolution')}`}>▲<small>{Math.round(w.ratio * 100)}%</small></span>
@@ -530,10 +653,36 @@
      {#if hoverNote === n.id && n.text}<div class="note-bubble" style="left:{n.x * k + 14}px;top:{n.y * k + 14}px">{n.text}</div>{/if}
     {/each}
     {#if feedback?.bar}<div class="insert-bar" style={px(feedback.bar)}></div>{/if}
-    {#if feedback?.swap}<div class="swap-target" style={px(feedback.swap)}><span>⇄</span></div>{/if}
+    {#if feedback?.swap}<div class="swap-target" style={px(feedback.swap)}></div>{/if}
     {#if feedback?.ghost}<div class="new-zone" style={px(feedback.ghost)}></div>{/if}
-    {#if feedback?.whole}<div class="new-zone" style="inset:0"></div>{/if}
+    {#if feedback?.whole || feedback?.relay}<div class="new-zone" style="inset:0"></div>{/if}
+    {#if feedback?.label}
+     {@const r = feedback.at}
+     <!-- Near the top of the target, clear of the photo under the pointer. -->
+     <div class="drop-label" style={r ? `left:${(r.x + r.w / 2) * k}px;top:${Math.min(r.y * k + 26, (r.y + r.h / 2) * k)}px` : 'left:50%;top:26px'}>{feedback.label}</div>
+    {/if}
+    {#if empty && !feedback}
+     <div class="stage-empty"><Icon name="images" size={30} stroke={1.4}/><b>{t('把照片拖到這裡', 'Drag photos here')}</b><span>{t('從左側照片面板或下方時間軸拖進來，會自動排好版面。', 'From the photos panel or the timeline; they are laid out for you.')}</span></div>
+    {/if}
    </div>
+   {#if sel && !feedback && !textItem}
+    <div class="leaf-bar" style="left:clamp(150px, {barAt!.x}px, calc(100% - 150px));top:{barAt!.y}px" role="toolbar" aria-label={t('照片工具', 'Photo tools')}>
+     {#if cropping === sel.leaf.id}
+      <Icon name="search" size={14}/>
+      <input type="range" min="1" max="6" step=".01" bind:value={sel.leaf.zoom} onchange={() => store.commit()} aria-label={t('縮放', 'Zoom')}/>
+      <button class="chip on" onclick={stopCrop}><Icon name="check" size={14}/>{t('完成', 'Done')}</button>
+     {:else}
+      <button class="chip ghost" onclick={() => startCrop(sel.leaf.id)} title={t('調整構圖（或雙擊照片）', 'Adjust the crop (or double-click the photo)')}><Icon name="crop" size={14}/>{t('裁切', 'Crop')}</button>
+      {#if sel.b.fill}
+       <button class="chip ghost" onclick={() => setFill(false)} title={t('整張照片都看得到，不裁切', 'Show the whole photo, no cropping')}><Icon name="fit" size={14}/>{t('完整', 'Fit')}</button>
+      {:else}
+       <button class="chip ghost" onclick={() => setFill(true)} title={t('照片填滿格子', 'Fill the frame')}><Icon name="fill" size={14}/>{t('填滿', 'Fill')}</button>
+      {/if}
+      <button class="chip ghost" class:on={sel.leaf.flip} onclick={flipLeaf} title={t('水平翻轉這張', 'Flip this photo')}><Icon name="mirror" size={14}/>{t('翻轉', 'Flip')}</button>
+      <button class="chip ghost danger" onclick={removeSelected} title={t('從跨頁移出 (⌫)', 'Take off the spread (⌫)')}><Icon name="trash" size={14}/>{t('移出', 'Remove')}</button>
+     {/if}
+    </div>
+   {/if}
    {#if textItem}
     <textarea class="text-editor" style="{px(textItem)};font:{textItem.italic ? 'italic ' : ''}{textItem.bold ? 700 : 400} {textItem.size * 25.4 / 72 * k}px {textItem.font};color:{textItem.color};text-align:{textItem.align};line-height:{textItem.leading}"
      bind:value={textItem.text} onblur={() => {editing = null; store.commit();}} onkeydown={e => {if (e.key === 'Escape') (e.currentTarget as HTMLTextAreaElement).blur();}}
@@ -541,7 +690,7 @@
    {/if}
   </div>
  </div>
- {#if cropping}<p class="stage-hint">{t('拖曳調整構圖，滾輪縮放；點外面或按 Esc 完成。', 'Drag to reposition, scroll to zoom; click outside or press Esc when done.')}</p>
- {:else if placingNote}<p class="stage-hint">{t('在跨頁上點一下放置備註。', 'Click on the spread to place a note.')}</p>{/if}
- <Suggest/>
+ {#if cropping}<p class="stage-hint">{t('拖曳調整構圖，滾輪或滑桿縮放；點外面或按 Esc 完成。', 'Drag to reposition, scroll or use the slider to zoom; click outside or press Esc when done.')}</p>
+ {:else if placingNote}<p class="stage-hint">{t('在跨頁上點一下放置備註。', 'Click on the spread to place a note.')}</p>
+ {:else if !empty && !store.selection}<p class="stage-hint quiet">{t('拖曳照片之間的縫隙調整大小 · 點照片看工具 · 雙擊裁切', 'Drag the gaps between photos to resize · click a photo for tools · double-click to crop')}</p>{/if}
 </div>
