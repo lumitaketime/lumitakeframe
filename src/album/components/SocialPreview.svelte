@@ -34,7 +34,7 @@
   <div class="ig-phone">
    <header class="ig-head"><span class="ig-avatar">{account.slice(0, 1).toUpperCase()}</span><b>{account}</b><span class="ig-more"><Icon name="more" size={18}/></span></header>
    <div class="ig-frame" role="presentation" onpointerdown={e => {startX = e.clientX;}} onpointerup={e => {const dx = e.clientX - startX; if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1);}}>
-    {#if design.spreads[at]}<SpreadCanvas spec={design.spec} spread={design.spreads[at]} items={design.spreads[at].items} width={width} quality="proxy"/>{/if}
+    {#if design.spreads[at]}<SpreadCanvas spec={design.spec} spread={design.spreads[at]} items={design.spreads[at].items} width={width} quality="proxy" empty={false}/>{/if}
     <span class="ig-count">{at + 1}/{design.spreads.length}</span>
     {#if at > 0}<button class="ig-arrow left" onclick={() => go(-1)} aria-label={t('上一張', 'Previous')}><Icon name="left" size={16}/></button>{/if}
     {#if at < design.spreads.length - 1}<button class="ig-arrow right" onclick={() => go(1)} aria-label={t('下一張', 'Next')}><Icon name="right" size={16}/></button>{/if}

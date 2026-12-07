@@ -3,6 +3,8 @@
  // by side; photos, text and elements placed freely and free to run across the seams. Each item still
  // belongs to the slide holding its centre (see strip.ts). The slide being edited follows the
  // selection, so the side panel, the properties and the timeline stay in step with the strip.
+ // Ready-made layouts (版型) add a slide, or two joined across the seam, with empty frames: a "+"
+ // in each frame picks its photo, or "Fill for me" fills them all.
  import {onMount, tick} from 'svelte';
  import type {Block, Decor, Item, Leaf, Rect, SocialSettings, Spread, TextItem} from '../model.ts';
  import {cloneFresh, text as makeText, uid} from '../model.ts';
@@ -13,10 +15,11 @@
  import {store} from '../store.svelte.ts';
  import {dropTarget, type DragPayload} from '../drag.svelte.ts';
  import {t} from '../i18n.svelte.ts';
- import {spreadPhotos} from '../autodesign.ts';
+ import {sortPhotos, spreadPhotos} from '../autodesign.ts';
  import {layoutContext} from '../actions.ts';
  import {relayout, takeOut} from '../timeline.ts';
- import {applyPair, healPairs, MAX_SLIDES, pairAt, pairVariations, SOCIAL_BACKGROUNDS, SOCIAL_RATIOS, splitPair} from '../social.ts';
+ import {applyPair, applySlide, autoLayout, healPairs, MAX_SLIDES, pageOf, pairAt, SOCIAL_BACKGROUNDS, SOCIAL_RATIOS, splitPair} from '../social.ts';
+ import {bestPreset, fitInside, getPreset, minePresets, PRESETS, presetLayout, presetSlots, removeMine, saveMine, shapeOf, takesPhotoShape, type Preset} from '../presets.ts';
  import {setBackground, setRatio} from '../post.ts';
  import {alignIn, bounds, distribute, dropBlocks, fitToPhoto, markFree, onStrip, ownerOf, rehome, slideMargin, slideView, snapGuides, snapSpan, type Align} from '../strip.ts';
  import Icon from './Icon.svelte';
@@ -404,6 +407,7 @@
   | {kind: 'decor'; i: number; r: Rect}
   | {kind: 'replace'; i: number; b: Block; cell: Cell}
   | {kind: 'layout'; i: number; append: boolean}
+  | {kind: 'fill'; leaf: string; rects: Rect[]}
   | {kind: 'place'; frames: {slide: number; block: Block}[]};
  let feedback = $state<{rects: Rect[]; swap?: Rect; label: string; at: {x: number; y: number}} | null>(null);
  function analyse(x: number, y: number, p: DragPayload): Drop | undefined {
@@ -416,9 +420,13 @@
   }
   if (!p.photos.length || p.from) return undefined;
   const h = hit(x, y);
+  // Empty frames fill first: the one under the pointer and the ones after it, or the slide's own.
+  const fillFrom = (at: number): Drop => ({kind: 'fill', leaf: holes[at].l.id, rects: holes.slice(at, at + p.photos.length).map(o => o.r)});
+  if (h?.it.t === 'block' && h.cell && !h.cell.leaf.photo) {const at = holes.findIndex(o => o.l.id === h.cell!.leaf.id); if (at >= 0) return fillFrom(at);}
   if (h?.it.t === 'block' && h.cell && p.photos.length === 1) return {kind: 'replace', i: h.i, b: h.it, cell: h.cell};
   if (x > n * W) return n < MAX_SLIDES ? {kind: 'layout', i: n, append: true} : undefined;
-  const target = spreads[slide];
+  const target = spreads[slide], u = unitOf(slide), own = holes.findIndex(o => o.i >= u[0] && o.i <= u[1]);
+  if (own >= 0) return fillFrom(own);
   if (!spreadPhotos(target).length && !target.slide?.pair) return {kind: 'layout', i: slide, append: false};
   return {kind: 'place', frames: dropBlocks(p.photos, x, y, n, W, H, store.aspectOf, store.user.defaults)};
  }
@@ -438,6 +446,7 @@
   else if (a.kind === 'decor') show([onStrip(a.i, a.r, W)], t('放上裝飾', 'Place element'));
   else if (a.kind === 'replace') show([], t('替換這張', 'Replace this photo'), onStrip(a.i, a.cell, W));
   else if (a.kind === 'layout') show([a.append ? {x: n * W + W * .06, y: H * .1, w: W * .5, h: H * .8} : slideRect(a.i)], a.append ? t('新增一張', 'New slide') : t(`排進第 ${a.i + 1} 張`, `Lay out on slide ${a.i + 1}`));
+  else if (a.kind === 'fill') show(a.rects, a.rects.length > 1 ? t(`放進 ${a.rects.length} 個空框`, `Into ${a.rects.length} empty frames`) : t('放進這個框', 'Into this frame'));
   else show(a.frames.map(f => onStrip(f.slide, f.block, W)), p.photos.length > 1 ? t(`放 ${p.photos.length} 張在這裡`, `Place ${p.photos.length} photos here`) : t('放在這裡', 'Place here'));
   return true;
  }
@@ -453,7 +462,7 @@
    const sp = spreads[keep];
    for (const it of sp.items.slice()) if (it.t === 'block') for (const l of leaves(it.root)) if (p.photos.includes(l.photo) && !removeLeaf(it, l.id)) sp.items = sp.items.filter(x => x !== it);
   };
-  let select: {i: number; it: Item} | undefined;
+  let select: {i: number; it: Item} | undefined, left = 0;
   store.edit(() => {
    if (a.kind === 'bg') {spreads[a.i].bg = {...spreads[a.i].bg, asset: p.asset!.id}; return;}
    if (a.kind === 'decor') {
@@ -465,6 +474,18 @@
     fromTimeline(a.i);
     replacePhoto(a.cell.leaf, p.photos[0]);
     select = {i: a.i, it: a.b};
+    return;
+   }
+   if (a.kind === 'fill') {
+    const first = holes.find(o => o.l.id === a.leaf);
+    if (!first) return;
+    fromTimeline(first.i);
+    // Taking photos off other slides may have laid them out again: find the frames afresh.
+    const start = Math.max(0, holes.findIndex(o => o.l.id === a.leaf));
+    const list = holes.slice(start, start + p.photos.length);
+    list.forEach((o, j) => putPhoto(o.i, o.b, o.l, p.photos[j]));
+    if (list[0]) select = {i: list[0].i, it: list[0].b};
+    if (p.photos.length > list.length) left = p.photos.length - list.length;
     return;
    }
    if (a.kind === 'layout') {
@@ -482,10 +503,11 @@
    if (a.frames[0]) select = {i: a.frames[0].slide, it: a.frames[0].block};
   });
   if (select) {multi = []; selectItem(select.i, select.it);}
+  if (left) store.notify(t(`空框不夠，還有 ${left} 張沒有放進去。`, `Not enough empty frames; ${left} photos were not placed.`));
  }
 
  // ---- Actions on the selection ----
- let pop = $state<null | 'replace' | 'position' | 'style' | 'layers' | 'align' | 'add' | 'bg' | 'ratio'>(null);
+ let pop = $state<null | 'replace' | 'position' | 'style' | 'layers' | 'align' | 'add' | 'bg' | 'ratio' | 'presets' | 'fill'>(null);
  let slideMenu = $state<number | null>(null);
  const togglePop = (p: NonNullable<typeof pop>) => {pop = pop === p ? null : p; slideMenu = null;};
  /** Moves items to their slides after a change, marks those slides as arranged by hand and records the step. */
@@ -599,12 +621,14 @@
   store.edit(() => replacePhoto(l, id));
   pop = null;
  }
- /** Adds a photo to the slide being edited: laid out on an empty slide, otherwise placed in its middle. */
+ /** Adds a photo to the slide being edited: into its first empty frame, laid out on an empty slide, otherwise placed in its middle. */
  function addPhoto(id: string) {
-  const i = Math.max(0, Math.min(n - 1, store.spreadIndex)), s = spreads[i];
+  const i = Math.max(0, Math.min(n - 1, store.spreadIndex)), s = spreads[i], u = unitOf(i);
+  const hole = holes.find(o => o.i >= u[0] && o.i <= u[1]);
   let made: Item | undefined;
   store.edit(() => {
-   if (!spreadPhotos(s).length && !s.slide?.pair) {relayout(s, [id], layoutContext(), i + 1); made = s.items.find(it => it.t === 'block');}
+   if (hole) {putPhoto(hole.i, hole.b, hole.l, id); made = hole.b;}
+   else if (!spreadPhotos(s).length && !s.slide?.pair) {relayout(s, [id], layoutContext(), i + 1); made = s.items.find(it => it.t === 'block');}
    else {const f = dropBlocks([id], i * W + W / 2, H / 2, n, W, H, store.aspectOf, store.user.defaults)[0]; spreads[f.slide].items.push(f.block); markFree(spreads[f.slide]); made = f.block;}
   });
   if (made) {multi = []; selectItem(where.get(made.id) ?? i, made);}
@@ -654,9 +678,9 @@
   slideMenu = null;
   const a = spreads[i], b = spreads[i + 1];
   if (!a || !b || pairAt(spreads, i) || pairAt(spreads, i + 1)) return;
-  const ids = [...spreadPhotos(a), ...spreadPhotos(b)], options = pairVariations(ids.length);
-  if (!options.length) {store.notify(t('兩張加起來 1 到 3 張照片才能連成跨頁。', 'Two slides can be joined when they hold 1 to 3 photos together.')); return;}
-  const l = ids.length === 1 && store.aspectOf(ids[0]) < 1.3 ? options[1] : options[0];
+  const ids = [...spreadPhotos(a), ...spreadPhotos(b)];
+  const l = ids.length ? bestPreset(ids.map(store.aspectOf), 2, design.social?.style ?? 'editorial', pageOf(design.spec)) : undefined;
+  if (!l) {store.notify(t('兩張加起來 1 到 5 張照片才能連成跨頁；也可以在「版型」裡挑一個跨兩張的版型。', 'Two slides can be joined when they hold 1 to 5 photos together; you can also pick a two-slide layout under Layouts.')); return;}
   store.morphSeq++;
   store.edit(() => applyPair(a, b, l, ids, design.spec, store.aspectOf, store.user.defaults));
   clearSelection(); setCurrent(i);
@@ -668,7 +692,8 @@
  }
  const canLink = (i: number) => {
   const a = spreads[i], b = spreads[i + 1];
-  return !!a && !!b && !pairAt(spreads, i) && !pairAt(spreads, i + 1) && pairVariations(spreadPhotos(a).length + spreadPhotos(b).length).length > 0;
+  const count = !!a && !!b ? spreadPhotos(a).length + spreadPhotos(b).length : 0;
+  return !!a && !!b && !pairAt(spreads, i) && !pairAt(spreads, i + 1) && count >= 1 && count <= 5;
  };
  function slideColor(i: number, color: string) { store.edit(() => {spreads[i].bg = {...spreads[i].bg, color, asset: undefined};}); }
  function go(d: number) {
@@ -676,6 +701,166 @@
   clearSelection(); cropping = null; editing = null;
   setCurrent(i); reveal(i, true);
  }
+
+ // ---- Ready-made layouts and empty frames ----
+ /** Frames still waiting for a photo, in post order, with where they sit on the strip. */
+ const holes = $derived.by(() => {
+  const out: {i: number; b: Block; l: Leaf; r: Rect}[] = [];
+  spreads.forEach((s, i) => {
+   for (const it of s.items) if (it.t === 'block') for (const c of blockLayout(it, store.aspectOf).cells) if (!c.leaf.photo) out.push({i, b: it, l: c.leaf, r: onStrip(i, c, W)});
+  });
+  return out;
+ });
+ /** Does a frame reach an outer edge of its slide, or of its pair, so it bleeds? */
+ function bleeds(i: number, b: Rect): boolean {
+  const u = unitOf(i), x = b.x + (i - u[0]) * W, total = (u[1] - u[0] + 1) * W, e = .3;
+  return x <= e || x + b.w >= total - e || b.y <= e || b.y + b.h >= H - e;
+ }
+ /** Puts a photo in an empty frame; a floating frame of a layout takes the photo's shape, unless the slide was arranged by hand. */
+ function putPhoto(i: number, b: Block, l: Leaf, id: string) {
+  replacePhoto(l, id);
+  const sl = spreads[i]?.slide, a = store.aspectOf(id);
+  if (sl && !sl.free && leaves(b.root).length === 1 && takesPhotoShape(getPreset(sl.preset), b, bleeds(i, b), a)) fitInside(b, a);
+ }
+ /** The frame the photo grid is filling. */
+ let fillLeaf = $state<string | null>(null);
+ const fillHole = $derived(fillLeaf ? holes.find(h => h.l.id === fillLeaf) : undefined);
+ function openFill(leafId: string) {
+  const h = holes.find(o => o.l.id === leafId);
+  if (!h) return;
+  multi = []; selectItem(h.i, h.b);
+  fillLeaf = leafId; pop = 'fill'; slideMenu = null;
+  reveal(h.i, true);
+ }
+ function closeFill() { fillLeaf = null; if (pop === 'fill') pop = null; }
+ /** Fills the frame being filled, then moves on to the next empty one. */
+ function pickFill(id: string) {
+  const h = fillHole;
+  if (!h) {closeFill(); return;}
+  const at = holes.indexOf(h);
+  store.edit(() => putPhoto(h.i, h.b, h.l, id));
+  const next = holes[at] ?? holes[0];
+  if (next) openFill(next.l.id);
+  else {closeFill(); selectItem(h.i, h.b); store.notify(t('每個框都放好照片了。', 'Every frame has its photo.'));}
+ }
+ /**
+  * Fills every empty frame: with the photos picked in the photos panel, or else with photos not in
+  * this post yet, in the order they were taken. Each frame takes, of the next few photos, the first
+  * whose shape matches its own.
+  */
+ function autoFill() {
+  if (!holes.length) return;
+  const inPost = new Set(spreads.flatMap(spreadPhotos));
+  const picked = store.photoSel.filter(id => !inPost.has(id) && store.photo(id));
+  const pool = picked.length ? picked.slice() : sortPhotos((store.project?.photos ?? []).filter(ph => !inPost.has(ph.id)), 'date').map(ph => ph.id);
+  const list = holes.slice();
+  let placed = 0;
+  store.morphSeq++;
+  store.edit(() => {
+   for (const h of list) {
+    if (!pool.length) break;
+    const want = shapeOf(h.r.w / h.r.h);
+    const j = Math.max(0, pool.slice(0, 4).findIndex(id => shapeOf(store.aspectOf(id)) === want));
+    putPhoto(h.i, h.b, h.l, pool.splice(j, 1)[0]);
+    placed++;
+   }
+  });
+  closeFill(); clearSelection();
+  if (!placed) store.notify(t('沒有可以放的照片了：先匯入照片，或在左側選取幾張。', 'No photos left to place: import some, or pick a few on the left.'));
+  else store.notify(picked.length ? t(`已用你選取的照片放好 ${placed} 個框。`, `Filled ${placed} frames with the photos you picked.`) : t(`已放好 ${placed} 個框（用這篇還沒用過的照片，依拍攝時間）。`, `Filled ${placed} frames with photos not yet in this post, in the order taken.`), true);
+ }
+
+ /** The layout sheet adds a new slide (or two) after the current one, or replaces the current one. */
+ let sheetMode = $state<'add' | 'replace'>('add');
+ let sheetAt = $state(0);
+ let mineTick = $state(0);
+ const mineList = $derived((void mineTick, minePresets().slice()));
+ const singles = PRESETS.filter(p => p.slides === 1), doubles = PRESETS.filter(p => p.slides === 2);
+ export function openSheet(mode: 'add' | 'replace', at?: number) {
+  if (pop === 'presets' && sheetMode === mode && at === undefined) {pop = null; return;}
+  const u = unitOf(Math.max(0, Math.min(n - 1, store.spreadIndex)));
+  sheetMode = mode; sheetAt = at ?? u[1] + 1;
+  slideMenu = null; fillLeaf = null; pop = 'presets';
+ }
+ /** Opens the first empty frame from slide `from` on, once the strip has drawn it. */
+ function fillNext(from: number, to: number) {
+  void tick().then(() => {
+   reveal(from, true);
+   const first = holes.find(h => h.i >= from && h.i <= to);
+   if (first) openFill(first.l.id);
+  });
+ }
+ function usePreset(p: Preset, mirror = false) {
+  if (sheetMode === 'add') addUnit(p, mirror, sheetAt); else replaceUnit(p, mirror);
+ }
+ /** Adds a slide (two for a two-slide layout) with the layout's empty frames, never inside a pair. */
+ function addUnit(p: Preset, mirror: boolean, at: number) {
+  if (n + p.slides > MAX_SLIDES) {store.notify(t(`一篇貼文最多 ${MAX_SLIDES} 張。`, `A post holds at most ${MAX_SLIDES} slides.`)); return;}
+  at = Math.max(0, Math.min(n, at));
+  if (at > 0 && at < n && pairAt(spreads, at - 1)?.start === at - 1) at++;
+  const l = presetLayout(p, mirror), ss = design.spreads, o = [design.spec, store.aspectOf, store.user.defaults] as const;
+  store.morphSeq++;
+  store.edit(() => {
+   for (let k = 0; k < p.slides; k++) store.addSpread(at + k, 'single');
+   if (p.slides === 2) applyPair(ss[at], ss[at + 1], l, [], ...o);
+   else if (p.frames.length) applySlide(ss[at], l, [], ...o);
+  });
+  pop = null; clearSelection(); setCurrent(at);
+  fillNext(at, at + p.slides - 1);
+ }
+ /**
+  * Lays the current slide (both, for a pair) out again with a layout: its photos go into the new
+  * frames by shape. A two-slide layout on one slide adds a slide after it; a one-slide layout on a
+  * pair gives the second slide the photos left over (or removes it when nothing is left on it).
+  */
+ function replaceUnit(p: Preset, mirror: boolean) {
+  const i = Math.max(0, Math.min(n - 1, store.spreadIndex)), u = unitOf(i), ss = design.spreads;
+  if (p.slides === 2 && u[0] === u[1] && n >= MAX_SLIDES) {store.notify(t(`一篇貼文最多 ${MAX_SLIDES} 張，放不下跨兩張的版型。`, `A post holds at most ${MAX_SLIDES} slides; there is no room for a two-slide layout.`)); return;}
+  const ids = ss.slice(u[0], u[1] + 1).flatMap(spreadPhotos);
+  const fit = ids.slice(0, p.frames.length);
+  let extra = ids.slice(p.frames.length), removed = false;
+  const l = presetLayout(p, mirror), o = [design.spec, store.aspectOf, store.user.defaults] as const;
+  store.morphSeq++;
+  store.edit(() => {
+   if (p.slides === 2) {
+    if (u[0] === u[1]) store.addSpread(u[0] + 1, 'single');
+    applyPair(ss[u[0]], ss[u[0] + 1], l, fit, ...o);
+   } else {
+    applySlide(ss[u[0]], l, fit, ...o);
+    if (u[1] > u[0]) {
+     const b = ss[u[1]];
+     if (extra.length) {applySlide(b, autoLayout(extra, store.aspectOf, undefined, pageOf(design.spec), design.social?.style), extra, ...o); extra = [];}
+     else {
+      b.items = b.items.filter(it => it.t !== 'block'); delete b.slide;
+      if (!b.items.length) {ss.splice(u[1], 1); removed = true;}
+     }
+    }
+   }
+   heal();
+  });
+  pop = null; clearSelection(); setCurrent(u[0]);
+  if (extra.length) store.notify(t(`有 ${extra.length} 張照片放不下這個版型，已從這篇移出（照片還在照片庫）。`, `${extra.length} photos did not fit this layout and left the post (they are still in your library).`), true);
+  else if (removed) store.notify(t(`跨頁拆開了，空下來的第 ${u[1] + 1} 張已刪除。`, `The pair was split; the empty slide ${u[1] + 1} was removed.`), true);
+  fillNext(u[0], u[0] + p.slides - 1);
+ }
+ /** Saves the frames of a slide (both slides of a pair) as one of the user's layouts. */
+ function saveAsMine(i: number) {
+  slideMenu = null;
+  const u = unitOf(i), frames: Rect[] = [];
+  for (let j = u[0]; j <= u[1]; j++) for (const it of spreads[j].items) if (it.t === 'block') frames.push({x: it.x + (j - u[0]) * W, y: it.y, w: it.w, h: it.h});
+  if (!frames.length) {store.notify(t('這一張還沒有照片框：先放照片或套用一個版型。', 'This slide has no photo frames yet: add photos or pick a layout first.')); return;}
+  const count = minePresets().length + 1;
+  saveMine(frames, (u[1] - u[0] + 1) as 1 | 2, W, H, {zh: `我的版型 ${count}`, en: `My layout ${count}`});
+  mineTick++;
+  store.notify(t('已存成「我的版型」，在「版型」裡就能再套用。', 'Saved to My layouts; use it again from Layouts.'));
+ }
+ function forgetMine(id: string) { removeMine(id); mineTick++; }
+ // A new blank post starts at the layout sheet, also when the strip was already open for another post.
+ $effect(() => {
+  if (store.intent !== 'presets') return;
+  store.intent = null;
+  void tick().then(() => {if (pop !== 'presets') openSheet('replace');});
+ });
 
  // ---- Keys ----
  function key(e: KeyboardEvent) {
@@ -799,7 +984,12 @@
       value={ti.text} oninput={e => {ti.text = e.currentTarget.value;}} onpointerdown={e => e.stopPropagation()} onblur={() => {editing = null; store.commit();}} onkeydown={e => {if (e.key === 'Escape') (e.currentTarget as HTMLTextAreaElement).blur();}}
       {@attach el => {el.focus(); el.select();}}></textarea>
     {/if}
-    <button class="strip-add" style:left="{n * sw + 22}px" onpointerdown={e => e.stopPropagation()} onclick={() => addSlide(n)} disabled={n >= MAX_SLIDES} title={t('在最後加一張', 'Add a slide at the end')} aria-label={t('加一張', 'Add a slide')} data-testid="strip-add"><Icon name="plus" size={20}/></button>
+    {#if !cropping && !store.preview && !store.previewAt}
+     {#each holes as h (h.l.id)}
+      <button class="hole-add" class:on={pop === 'fill' && fillLeaf === h.l.id} style="left:{(h.r.x + h.r.w / 2) * k}px;top:{(h.r.y + h.r.h / 2) * k}px" onpointerdown={e => e.stopPropagation()} onclick={() => openFill(h.l.id)} title={t('放照片到這個框', 'Add a photo to this frame')} aria-label={t('放照片到這個框', 'Add a photo to this frame')} data-testid="hole-add"><Icon name="plus" size={18}/></button>
+     {/each}
+    {/if}
+    <button class="strip-add" style:left="{n * sw + 22}px" onpointerdown={e => e.stopPropagation()} onclick={() => openSheet('add', n)} disabled={n >= MAX_SLIDES} title={t('在最後加一張（選版型）', 'Add a slide at the end (pick a layout)')} aria-label={t('加一張', 'Add a slide')} data-testid="strip-add" data-coach="strip-add"><Icon name="plus" size={20}/></button>
    </div>
    <div class="strip-feet" style:width="{n * sw}px">
     {#each spreads as s, i (s.id)}
@@ -814,7 +1004,7 @@
    </div>
   </div>
   {#if empty && !feedback}
-   <div class="strip-empty"><Icon name="images" size={30} stroke={1.4}/><b>{t('把照片拖到這裡', 'Drag photos here')}</b><span>{t('從左側照片面板拖進來；放在兩張之間的接縫上，就會跨頁。', 'From the photos panel; drop across the seam between two slides to span them.')}</span></div>
+   <div class="strip-empty"><Icon name="images" size={30} stroke={1.4}/><b>{t('把照片拖到這裡，或先選一個版型', 'Drag photos here, or start from a layout')}</b><span>{t('從左側照片面板拖進來；放在兩張之間的接縫上，就會跨頁。也可以按下方「版型」挑一個，再點框裡的 + 放照片。', 'From the photos panel; drop across the seam between two slides to span them. Or pick a Layout below and tap + in its frames.')}</span></div>
   {/if}
  </div>
 
@@ -824,6 +1014,7 @@
   <div class="strip-pop slide-pop" role="menu" aria-label={t(`第 ${i + 1} 張`, `Slide ${i + 1}`)} data-testid="slide-menu">
    <h5>{t(`第 ${i + 1} 張`, `Slide ${i + 1}`)}{#if pairAt(spreads, i)} · {t('跨頁', 'linked')}{/if}</h5>
    <div class="slide-actions">
+    <button role="menuitem" onclick={() => {setCurrent(i); openSheet('replace');}} data-testid="slide-layout"><Icon name="layout" size={16}/>{t('換版型…', 'Change layout…')}</button>
     <button role="menuitem" onclick={() => addSlide(unitOf(i)[0])} disabled={n >= MAX_SLIDES}><Icon name="left" size={16}/>{t('在前面加一張', 'Add before')}</button>
     <button role="menuitem" onclick={() => addSlide(unitOf(i)[1] + 1)} disabled={n >= MAX_SLIDES}><Icon name="right" size={16}/>{t('在後面加一張', 'Add after')}</button>
     <button role="menuitem" onclick={() => duplicateSlide(i)} disabled={n >= MAX_SLIDES}><Icon name="copy" size={16}/>{t('複製這一張', 'Duplicate')}</button>
@@ -834,6 +1025,7 @@
     {:else if canLink(i)}
      <button role="menuitem" onclick={() => linkNext(i)} data-testid="slide-link"><Icon name="span" size={16}/>{t(`與第 ${i + 2} 張連成跨頁`, `Link with slide ${i + 2}`)}</button>
     {/if}
+    <button role="menuitem" onclick={() => saveAsMine(i)} data-testid="slide-save-layout"><Icon name="star" size={16}/>{t('存成我的版型', 'Save as my layout')}</button>
     <button role="menuitem" class="danger" onclick={() => deleteSlide(i)} disabled={n <= 1}><Icon name="trash" size={16}/>{t('刪除這一張', 'Delete')}</button>
    </div>
    <h5>{t('背景', 'Background')}</h5>
@@ -885,15 +1077,17 @@
   </div>
  {:else if single}
   <div class="strip-bar" role="toolbar" aria-label={t('編輯', 'Edit')} data-testid="strip-bar">
-   {#if selBlock}
+   {#if selBlock && selLeaf && !selLeaf.photo}
+    <button class="tool-btn" class:on={pop === 'fill'} onclick={() => openFill(selLeaf.id)} data-testid="tool-fill"><Icon name="plus"/>{t('放照片', 'Add photo')}</button>
+   {:else if selBlock}
     <button class="tool-btn" class:on={pop === 'replace'} onclick={() => togglePop('replace')} data-testid="tool-replace"><Icon name="swap"/>{t('替換', 'Replace')}</button>
    {:else if selText}
     <button class="tool-btn" onclick={() => {editing = selText.id;}}><Icon name="text"/>{t('編輯', 'Edit')}</button>
    {/if}
    <button class="tool-btn" class:on={pop === 'position'} onclick={() => togglePop('position')} data-testid="tool-position"><Icon name="move"/>{t('位置', 'Position')}</button>
-   {#if selBlock && selLeaf}<button class="tool-btn" onclick={() => startCrop(selLeaf.id)}><Icon name="crop"/>{t('裁剪', 'Crop')}</button>{/if}
+   {#if selBlock && selLeaf?.photo}<button class="tool-btn" onclick={() => startCrop(selLeaf.id)}><Icon name="crop"/>{t('裁剪', 'Crop')}</button>{/if}
    <button class="tool-btn" class:on={pop === 'style'} onclick={() => togglePop('style')} data-testid="tool-style"><Icon name="palette"/>{t('樣式', 'Style')}</button>
-   {#if selBlock}<button class="tool-btn" class:on={selLeaf?.flip} onclick={flipPhoto}><Icon name="mirror"/>{t('翻轉', 'Flip')}</button>{/if}
+   {#if selBlock && selLeaf?.photo}<button class="tool-btn" class:on={selLeaf?.flip} onclick={flipPhoto}><Icon name="mirror"/>{t('翻轉', 'Flip')}</button>{/if}
    <button class="tool-btn" class:on={pop === 'layers'} onclick={() => togglePop('layers')}><Icon name="layers"/>{t('圖層', 'Layers')}</button>
    <span class="bar-sep"></span>
    <button class="tool-btn" onclick={duplicatePicked}><Icon name="copy"/>{t('複製', 'Duplicate')}</button>
@@ -901,16 +1095,64 @@
    <button class="icon-btn" onclick={() => {clearSelection(); pop = null;}} aria-label={t('取消選取', 'Deselect')}><Icon name="close"/></button>
   </div>
  {:else}
-  <div class="strip-bar" role="toolbar" aria-label={t('新增', 'Add')}>
+  <div class="strip-bar" role="toolbar" aria-label={t('新增', 'Add')} data-coach="strip-bar">
+   <button class="tool-btn" class:on={pop === 'presets' && sheetMode === 'replace'} onclick={() => openSheet('replace')} title={t('換這一張的版型', 'Change the layout of this slide')} data-testid="tool-presets"><Icon name="layout"/>{t('版型', 'Layout')}</button>
    <button class="tool-btn" class:on={pop === 'add'} onclick={() => togglePop('add')} data-testid="tool-add-photo"><Icon name="image"/>{t('照片', 'Photo')}</button>
    <button class="tool-btn" onclick={addText}><Icon name="text"/>{t('文字', 'Text')}</button>
-   <button class="tool-btn" onclick={() => addSlide(unitOf(store.spreadIndex)[1] + 1)} disabled={n >= MAX_SLIDES}><Icon name="plus"/>{t('加一張', 'Slide')}</button>
+   <button class="tool-btn" class:on={pop === 'presets' && sheetMode === 'add'} onclick={() => openSheet('add')} disabled={n >= MAX_SLIDES} title={t('在這一張後面加一張，先選版型', 'Add a slide after this one; pick its layout')} data-testid="tool-add-slide"><Icon name="plus"/>{t('加一張', 'Slide')}</button>
    <span class="bar-sep"></span>
+   {#if holes.length}<button class="tool-btn accent" onclick={autoFill} title={t('用左側選取的照片，或這篇還沒用過的照片，把空框放滿', 'Fill the empty frames with the photos picked on the left, or with photos not yet in this post')} data-testid="tool-autofill"><Icon name="wand"/>{t('自動放照片', 'Fill for me')}</button>{/if}
    <button class="tool-btn" class:on={pop === 'layers'} onclick={() => togglePop('layers')}><Icon name="layers"/>{t('圖層', 'Layers')}</button>
   </div>
  {/if}
 
- {#if pop === 'replace' || pop === 'add'}
+ {#snippet presetCard(p: Preset)}
+  <div class="preset-wrap" class:two={p.slides === 2}>
+   <button class="preset-card" onclick={() => usePreset(p)} title={t(p.zh, p.en)} data-testid="preset-{p.id}">
+    <svg viewBox="0 0 {W * p.slides} {H}" aria-hidden="true">
+     <rect class="page" width={W * p.slides} height={H}/>
+     {#each presetSlots(p, W, H) as sl, j (j)}<rect class="frame" x={sl.rect.x} y={sl.rect.y} width={sl.rect.w} height={sl.rect.h}/>{/each}
+     {#if p.slides === 2}<line class="seam" x1={W} y1="0" x2={W} y2={H}/>{/if}
+    </svg>
+    <small>{t(p.zh, p.en)}</small>
+   </button>
+   {#if p.mine}<button class="preset-x icon-btn small" onclick={() => forgetMine(p.id)} title={t('刪除這個版型', 'Delete this layout')} aria-label={t('刪除這個版型', 'Delete this layout')}><Icon name="close" size={12}/></button>{/if}
+  </div>
+ {/snippet}
+ {#if pop === 'presets'}
+  {@const u = unitOf(Math.max(0, Math.min(n - 1, store.spreadIndex)))}
+  <div class="strip-pop preset-sheet" role="dialog" aria-label={t('版型', 'Layouts')} data-testid="preset-sheet">
+   <div class="seg full small" role="group" aria-label={t('套用方式', 'How to use it')}>
+    <button class:on={sheetMode === 'add'} onclick={() => sheetMode = 'add'} disabled={n >= MAX_SLIDES} data-testid="sheet-add">{sheetAt >= n ? t('加在最後', 'Add at the end') : t(`加在第 ${u[1] + 1} 張後面`, `Add after slide ${u[1] + 1}`)}</button>
+    <button class:on={sheetMode === 'replace'} onclick={() => sheetMode = 'replace'} data-testid="sheet-replace">{u[0] === u[1] ? t(`換掉第 ${u[0] + 1} 張`, `Replace slide ${u[0] + 1}`) : t(`換掉第 ${u[0] + 1}–${u[1] + 1} 張`, `Replace slides ${u[0] + 1}–${u[1] + 1}`)}</button>
+   </div>
+   {#if mineList.length}
+    <h5>{t('我的版型', 'My layouts')}</h5>
+    <div class="preset-grid">{#each mineList as p (p.id)}{@render presetCard(p)}{/each}</div>
+   {/if}
+   <h5>{t('單張', 'One slide')}</h5>
+   <div class="preset-grid">{#each singles as p (p.id)}{@render presetCard(p)}{/each}</div>
+   <h5>{t('跨兩張 · 照片接過接縫', 'Across two slides · photos cross the seam')}</h5>
+   <div class="preset-grid">{#each doubles as p (p.id)}{@render presetCard(p)}{/each}</div>
+   <p class="hint">{sheetMode === 'add' ? t('新的一張是空框，點框裡的 + 選照片，或按「自動放照片」。', 'The new slide has empty frames: tap + in a frame to pick a photo, or use Fill for me.') : t('這一張的照片會依形狀放進新的框；框比照片多就留空框。', 'This slide’s photos move into the new frames by shape; extra frames stay empty.')}</p>
+  </div>
+ {:else if pop === 'fill'}
+  <!-- A low strip of photos, so the frame being filled stays in view above it. -->
+  <div class="strip-pop fill-pop" role="dialog" aria-label={t('放照片', 'Add a photo')} data-testid="pop-fill">
+   <div class="fill-head">
+    <h5>{t('選一張放進框裡', 'Pick a photo for the frame')}{#if holes.length > 1} · {t(`還有 ${holes.length} 個空框`, `${holes.length} empty frames`)}{/if}</h5>
+    <button class="chip" onclick={autoFill} data-testid="fill-auto"><Icon name="wand" size={14}/>{t('其餘自動放', 'Fill the rest for me')}</button>
+    <button class="chip on" onclick={closeFill} data-testid="fill-done"><Icon name="check" size={14}/>{t('完成', 'Done')}</button>
+   </div>
+   <div class="pop-grid fill-row">
+    {#each photos as ph (ph.id)}
+     <button class:used={usage.has(ph.id)} onclick={() => pickFill(ph.id)} title={ph.name} data-testid="pop-photo">{#if thumbUrls[ph.id]}<img src={thumbUrls[ph.id]} alt="" loading="lazy" draggable="false"/>{/if}</button>
+    {:else}
+     <p class="hint">{t('先在左側匯入照片。', 'Import photos on the left first.')}</p>
+    {/each}
+   </div>
+  </div>
+ {:else if pop === 'replace' || pop === 'add'}
   <div class="strip-pop" role="dialog" aria-label={pop === 'add' ? t('加入照片', 'Add a photo') : t('替換照片', 'Replace photo')}>
    <h5>{pop === 'add' ? t(`加到第 ${store.spreadIndex + 1} 張`, `Add to slide ${store.spreadIndex + 1}`) : t('換成哪一張？', 'Replace with')}</h5>
    <div class="pop-grid">

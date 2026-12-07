@@ -1,17 +1,19 @@
 // The album as one line of photos in story order, cut into spreads. Cutting, joining and dropping
 // photos here changes which photos share a spread; each spread that changes is laid out again,
 // keeping its text, elements, background and notes.
-import type {Defaults, Design, Item, Photo, Ratio, Spec, Spread} from './model.ts';
+import type {Defaults, Design, Item, Photo, Ratio, SocialStyle, Spec, Spread} from './model.ts';
 import {spread as newSpread} from './model.ts';
 import type {AspectOf} from './layout.ts';
 import {designSpread, spreadPhotos} from './autodesign.ts';
-import {applySlide, autoLayout, healPairs} from './social.ts';
+import {applySlide, autoLayout, healPairs, pageOf} from './social.ts';
 
 export interface LayoutContext {
  spec: Spec; ratio: Ratio; spacing: number; defaults: Defaults;
  aspectOf: AspectOf; photo: (id: string) => Photo | undefined;
- /** Instagram slides use the slide templates instead of the album layouts. */
+ /** Instagram slides use the ready-made slide layouts instead of the album layouts. */
  slides?: boolean;
+ /** The post's style, for choosing among the slide layouts. */
+ style?: SocialStyle;
 }
 
 const notBlock = (i: Item) => i.t !== 'block';
@@ -20,7 +22,7 @@ function heal(d: Design, c: LayoutContext) { if (c.slides) healPairs(d.spreads, 
 
 /** Lays a spread out again with these photos, in this order. */
 export function relayout(s: Spread, ids: string[], c: LayoutContext, seed = 1) {
- if (c.slides) {applySlide(s, autoLayout(ids, c.aspectOf, s.slide), ids, c.spec, c.aspectOf, c.defaults); return;}
+ if (c.slides) {applySlide(s, autoLayout(ids, c.aspectOf, s.slide, pageOf(c.spec), c.style), ids, c.spec, c.aspectOf, c.defaults); return;}
  const photos = ids.map(c.photo).filter((p): p is Photo => !!p);
  const blocks = designSpread(s, c.spec, {photos, style: 'clean', variety: 0, seed}, {ratio: c.ratio, spacing: c.spacing, defaults: c.defaults}, c.aspectOf);
  s.items = [...s.items.filter(notBlock), ...blocks];

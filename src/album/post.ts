@@ -7,7 +7,7 @@ import {store} from './store.svelte.ts';
 import {ui} from './i18n.svelte.ts';
 import {currentProject, thumbBlob} from './cache.svelte.ts';
 import {spreadPhotos} from './autodesign.ts';
-import {applyPair, applySlide, buildSlides, imageFeatures, pairAt, pickLocal, planSlides, planSpreads, socialSpec, sourcePhotos, targetCount, type PhotoFeatures, type PickResult} from './social.ts';
+import {applyPair, applySlide, buildSlides, framePhotos, imageFeatures, pageOf, pairAt, pickLocal, planSlides, planSpreads, socialSpec, sourcePhotos, targetCount, type PhotoFeatures, type PickResult} from './social.ts';
 import {claudeBrain, claudeConsent, claudeKey, ClaudeError} from './claude.ts';
 
 const measured = new Map<string, PhotoFeatures>();
@@ -83,14 +83,15 @@ export function replan(d: Design) {
  const s = d.social!;
  const ids = d.spreads.flatMap(spreadPhotos);
  const photos = ids.map(id => store.photo(id)).filter((p): p is Photo => !!p);
- const plans = planSlides(photos, s.count, s.style, store.aspectOf, {seed: s.seed, keepFirst: true, keepLast: true, span: s.span ?? 'some'});
+ const plans = planSlides(photos, s.count, s.style, store.aspectOf, {seed: s.seed, keepFirst: true, keepLast: true, span: s.span ?? 'some', page: pageOf(d.spec)});
  d.spreads = planSpreads(plans, d.spec, store.aspectOf, store.user.defaults, s.bg);
  store.spreadIndex = Math.min(store.spreadIndex, d.spreads.length - 1); store.selection = null;
 }
 
 /**
- * Changes the post's shape (4:5, 3:4, 1:1); every slide keeps its photos and template. Slides
- * arranged by hand keep their arrangement, each item at the same relative height.
+ * Changes the post's shape (4:5, 3:4, 1:1); every slide keeps its photos and layout, a preset's
+ * frames keep their photos (and empty frames stay empty). Slides arranged by hand keep their
+ * arrangement, each item at the same relative height.
  */
 export function setRatio(d: Design, ratio: SocialSettings['ratio']) {
  const next = socialSpec(ratio), h0 = d.spec.pageH;
@@ -102,12 +103,20 @@ export function setRatio(d: Design, ratio: SocialSettings['ratio']) {
   if (pair && sp.slide) {
    const b = d.spreads[i + 1];
    if (sp.slide.free || b.slide?.free) {keep(sp); keep(b);}
-   else {keep(sp, false); keep(b, false); applyPair(sp, b, sp.slide, pair.ids, d.spec, store.aspectOf, store.user.defaults);}
+   else {
+    keep(sp, false); keep(b, false);
+    const preset = !!sp.slide.preset;
+    applyPair(sp, b, sp.slide, preset ? [...framePhotos(sp), ...framePhotos(b)] : pair.ids, d.spec, store.aspectOf, store.user.defaults, preset);
+   }
    i++; continue;
   }
   const ids = spreadPhotos(sp);
   if (sp.slide?.free || (!sp.slide && ids.length)) keep(sp);
-  else {keep(sp, false); if (ids.length) applySlide(sp, sp.slide ?? {template: 'single', pos: 'mid', align: 'center'}, ids, d.spec, store.aspectOf, store.user.defaults);}
+  else {
+   keep(sp, false);
+   if (sp.slide?.preset) applySlide(sp, sp.slide, framePhotos(sp), d.spec, store.aspectOf, store.user.defaults, true);
+   else if (ids.length) applySlide(sp, sp.slide ?? {template: 'single', pos: 'mid', align: 'center'}, ids, d.spec, store.aspectOf, store.user.defaults);
+  }
  }
 }
 

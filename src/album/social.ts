@@ -1,14 +1,19 @@
 // Instagram carousel posts. Each slide is one page at an exact pixel size (1080 px wide), laid
-// out with a small set of editorial templates: a photo floating in white space, a staggered pair,
-// a full-height portrait with white sides, full bleed, a pair of portraits, a trio and a grid.
-// A planner strings them into a rhythm so neighbouring slides differ, the strongest photo leads
-// and a portrait closes. Photos are chosen by a "brain": the local one here (ratings, sharpness,
-// exposure, near-duplicate removal and coverage of the whole shoot), or Claude when the user turns
-// it on (claude.ts). Both return the same PickResult, so either can be swapped in.
+// out with ready-made layouts (presets.ts): a photo floating in white space, a thin white border,
+// a full-height portrait, two photos stacked or staggered, and layouts across two slides. Posts
+// made before the presets keep their slide templates (a single photo placed low or high, a
+// staggered pair, a tall portrait, full bleed, a trio and a grid), drawn here. A planner strings
+// presets into a rhythm so neighbouring slides differ, the strongest photo leads and a portrait
+// closes. Photos are chosen by a "brain": the local one here (ratings, sharpness, exposure,
+// near-duplicate removal and coverage of the whole shoot), or Claude when the user turns it on
+// (claude.ts). Both return the same PickResult, so either can be swapped in.
 import type {Block, Defaults, Item, Photo, SlideLayout, SlideTemplate, SocialRatio, SocialSettings, SocialSpan, SocialStyle, Spec, Spread} from './model.ts';
 import {block, leaf, spread as makeSpread, uid} from './model.ts';
 import type {AspectOf} from './layout.ts';
 import {random, sortPhotos, spreadPhotos} from './autodesign.ts';
+import {bestPreset, getPreset, planPresets, presetBlocks, shapeOf, type Page, type PresetPlanOptions, type Shape} from './presets.ts';
+export {shapeOf} from './presets.ts';
+export type {Shape} from './presets.ts';
 
 /** Page heights for a 108 mm wide slide; at 254 dpi, 108 mm is exactly 1080 px. */
 export const SOCIAL_RATIOS: Record<SocialRatio, {h: number; px: [number, number]; zh: string; en: string}> = {
@@ -38,137 +43,51 @@ export function socialSpec(ratio: SocialRatio): Spec {
 export const defaultSocial = (): SocialSettings => ({ratio: '4:5', count: 8, style: 'editorial', bg: '#ffffff', span: 'some', source: 'all', minRating: 0,
  brain: 'local', seed: 1, brief: '', caption: '', hashtags: [], reasons: {}});
 
-export type Shape = 'land' | 'port' | 'square';
-export const shapeOf = (aspect: number): Shape => aspect > 1.08 ? 'land' : aspect < .93 ? 'port' : 'square';
-
 /** Photos each template holds (the grid holds four when planned, any number when photos are dropped in). */
 export const SLOTS: Record<SlideTemplate, number> = {single: 1, tall: 1, bleed: 1, stagger: 2, duo: 2, trio: 3, grid: 4, pano: 1, peek: 2, weave: 2, bridge: 3};
-const TEMPLATES = Object.keys(SLOTS) as SlideTemplate[];
 /** Templates laid out across a slide and the next one, with photos crossing the seam. */
 export const isPair = (t?: SlideTemplate) => t === 'pano' || t === 'bridge' || t === 'peek' || t === 'weave';
-function fits(t: SlideTemplate, shapes: Shape[]): boolean {
- if (t === 'tall') return shapes[0] === 'port';
- if (t === 'stagger' || t === 'weave') return shapes.every(s => s !== 'port');
- if (t === 'duo') return shapes.every(s => s !== 'land');
- if (t === 'pano') return shapes[0] === 'land';
- return true;
-}
-/** How much each style likes each template (1 = first choice). */
-const WEIGHT: Record<SocialStyle, Record<SlideTemplate, number>> = {
- editorial: {single: 1, stagger: .9, tall: .9, duo: .65, bleed: .55, trio: .3, grid: .15, pano: .6, bridge: .55, peek: .5, weave: .5},
- bold: {bleed: 1, tall: .6, single: .45, stagger: .35, duo: .35, trio: .2, grid: .1, pano: .9, bridge: .45, peek: .4, weave: .35},
- collage: {grid: .9, duo: .85, stagger: .85, trio: .8, single: .45, tall: .4, bleed: .3, pano: .35, bridge: .65, peek: .5, weave: .55},
-};
-/** Extra cost of a two-slide layout, by setting and style: about one pair a post by default, several when asked for. */
-const SPAN_COST: Record<SocialSpan, Record<SocialStyle, number>> = {
- off: {editorial: Infinity, bold: Infinity, collage: Infinity},
- some: {editorial: -.7, bold: .55, collage: -.25},
- more: {editorial: -1.15, bold: -.8, collage: -1.05},
-};
 /** Photos per slide each style aims for, so the picker knows how many to choose. */
-export const PER_SLIDE: Record<SocialStyle, number> = {editorial: 1.35, bold: 1.1, collage: 2.2};
+export const PER_SLIDE: Record<SocialStyle, number> = {editorial: 1.15, bold: 1, collage: 1.9};
 export function targetCount(slides: number, style: SocialStyle, available: number): number {
  return Math.max(0, Math.min(available, Math.max(slides, Math.round(slides * PER_SLIDE[style]))));
 }
 
 export interface SlidePlan { layout: SlideLayout; photos: string[] }
-export interface PlanOptions { seed?: number; keepFirst?: boolean; keepLast?: boolean; span?: SocialSpan }
+export type PlanOptions = PresetPlanOptions;
 
 /**
- * Splits photos (already in post order) into `slides` slides and chooses a template for each.
- * Dynamic programming over (slides used, photos used, last template): every template costs less
- * the more the style likes it, repeating the previous slide's template costs more, landscapes are
- * not cropped to full bleed, the first slide prefers one strong photo and the last a portrait.
- * Two-slide templates take two slides at once and cost as much as two slides, plus the cost the
- * span setting gives them. Photos can be left out, at a cost, when they cannot all be placed well.
- * A two-slide template gives a plan for each slide: the first holds the photos, the second none.
+ * Splits photos (already in post order) into `slides` slides and chooses a ready-made layout for
+ * each (see planPresets). A two-slide layout gives a plan for each slide: the first holds the
+ * photos, the second none.
  */
 export function planSlides(photos: Photo[], slides: number, style: SocialStyle, aspectOf: AspectOf, o: PlanOptions = {}): SlidePlan[] {
- const K = photos.length, n = Math.min(slides, K);
- if (n <= 0) return [];
- const shapes = photos.map(p => shapeOf(aspectOf(p.id)));
- const T = TEMPLATES.length, rng = random(o.seed ?? 1), w = WEIGHT[style];
- const noise = Array.from({length: n}, () => TEMPLATES.map(() => rng() * .18));
- const spanCost = SPAN_COST[o.span ?? 'some'][style];
- const cost = (t: SlideTemplate, ti: number, i: number, s: number, prev: number): number => {
-  const k = SLOTS[t], here = shapes.slice(i, i + k), pair = isPair(t);
-  let c = (1 - w[t] + noise[s][ti]) * (pair ? 2 : 1) + (pair ? spanCost : 0);
-  if (prev === ti) c += t === 'bleed' && style === 'bold' ? .25 : .9;
-  // A landscape in full bleed runs edge to edge across the middle; less striking than a portrait.
-  if (t === 'bleed') c += here[0] === 'land' ? .3 : here[0] === 'square' ? .15 : 0;
-  if (s === 0) {
-   if (k > 1) c += .7;
-   else if (t === 'bleed' && here[0] !== 'land') c -= .2;
-  }
-  if (s + (pair ? 2 : 1) === n && n > 1) {
-   if (t === 'bleed' && here[0] === 'port') c -= .35;
-   else if (t === 'tall') c -= .2;
-   else if (k > 2) c += .3;
-  }
-  return c;
- };
- const skipCost = (i: number) => (o.keepFirst && i === 0) || (o.keepLast && i === K - 1) ? Infinity : .8;
- // f[s][i][t + 1]: best cost after s slides holding the first i photos, last template t (-1: none yet).
- const INF = Infinity, size = (n + 1) * (K + 1) * (T + 1);
- const f = new Float64Array(size).fill(INF), from = new Int32Array(size).fill(-1), via = new Int8Array(size).fill(-1);
- const at = (s: number, i: number, t: number) => (s * (K + 1) + i) * (T + 1) + t + 1;
- f[at(0, 0, -1)] = 0;
- const relax = (to: number, v: number, src: number, tpl: number) => {if (v < f[to]) {f[to] = v; from[to] = src; via[to] = tpl;}};
- for (let i = 0; i <= K; i++) for (let s = 0; s <= n; s++) for (let pt = -1; pt < T; pt++) {
-  const here = at(s, i, pt), v = f[here];
-  if (v === INF) continue;
-  if (i < K) relax(at(s, i + 1, pt), v + skipCost(i), here, -1);
-  if (s === n) continue;
-  TEMPLATES.forEach((t, ti) => {
-   const k = SLOTS[t], span = isPair(t) ? 2 : 1;
-   if (s + span > n || (span === 2 && spanCost === Infinity)) return;
-   if (i + k > K || !fits(t, shapes.slice(i, i + k))) return;
-   relax(at(s + span, i + k, ti), v + cost(t, ti, i, s, pt), here, ti);
-  });
- }
- let end = -1;
- for (let t = -1; t < T; t++) if (end < 0 || f[at(n, K, t)] < f[end]) end = at(n, K, t);
- if (f[end] === INF) return photos.slice(0, n).map(p => ({layout: autoLayout([p.id], aspectOf), photos: [p.id]}));
- // Walk back: a step that changed the photo count by k with a template is one slide.
- const steps: {t: SlideTemplate; i: number}[] = [];
- for (let cur = end; from[cur] >= 0; cur = from[cur]) {
-  if (via[cur] < 0) continue;
-  steps.unshift({t: TEMPLATES[via[cur]], i: Math.floor(from[cur] / (T + 1)) % (K + 1)});
- }
- const plans: SlidePlan[] = [];
- for (const st of steps) {
-  const ids = photos.slice(st.i, st.i + SLOTS[st.t]).map(p => p.id);
-  if (isPair(st.t)) plans.push({layout: {template: st.t, pair: 'start'}, photos: ids}, {layout: {template: st.t, pair: 'end'}, photos: []});
-  else plans.push({layout: {template: st.t}, photos: ids});
- }
- vary(plans, o.seed ?? 1);
- return plans;
+ return planPresets(photos, slides, style, aspectOf, o);
 }
 
 const SINGLE_PLACES: Pick<SlideLayout, 'pos' | 'align'>[] = [
  {pos: 'low', align: 'left'}, {pos: 'high', align: 'right'}, {pos: 'low', align: 'right'},
  {pos: 'mid', align: 'center'}, {pos: 'high', align: 'left'}, {pos: 'low', align: 'center'},
 ];
-/** Gives repeated templates alternating placements (left then right, mirrored pairs). */
-function vary(plans: SlidePlan[], seed: number) {
- const rng = random(seed * 7 + 3);
- let single = Math.floor(rng() * SINGLE_PLACES.length), mirror = rng() < .5, framed = false, offset = rng() < .5;
- for (const p of plans) {
-  const l = p.layout;
-  if (l.template === 'single') {Object.assign(l, SINGLE_PLACES[single % SINGLE_PLACES.length]); single++;}
-  else if (l.template === 'stagger' || l.template === 'trio') {l.mirror = mirror; mirror = !mirror;}
-  else if (l.template === 'tall') {l.framed = framed; framed = !framed;}
-  else if (l.template === 'duo') {l.offset = offset; offset = !offset;}
-  else if (isPair(l.template) && l.pair === 'start' && l.template !== 'pano') {l.mirror = mirror; mirror = !mirror;}
- }
- // The second slide of a pair remembers the same layout.
- plans.forEach((p, i) => {if (p.layout.pair === 'end' && plans[i - 1]) p.layout = {...plans[i - 1].layout, pair: 'end'};});
-}
+/** Page shape of a spec, for the presets. */
+export const pageOf = (spec: Spec): Page => [spec.pageW, spec.pageH];
 
-/** A sensible template for photos dropped on a slide or left after removing one. */
-export function autoLayout(ids: string[], aspectOf: AspectOf, prev?: SlideLayout): SlideLayout {
- const shapes = ids.map(id => shapeOf(aspectOf(id)));
+/**
+ * A sensible layout for photos dropped on a slide or left after removing one: the ready-made
+ * layout that suits them best (the slide's current one when it still holds as many photos), or a
+ * grid for five photos and more. With no photos, a layout without frames.
+ */
+export function autoLayout(ids: string[], aspectOf: AspectOf, prev?: SlideLayout, page: Page = [108, 135], style: SocialStyle = 'editorial'): SlideLayout {
  if (prev && isPair(prev.template)) prev = undefined;
+ if (!ids.length) return {template: 'single', pos: 'mid', align: 'center'};
+ const best = ids.length <= 4 ? bestPreset(ids.map(aspectOf), 1, style, page, prev) : undefined;
+ if (best) return best;
+ return oldLayout(ids, aspectOf, prev);
+}
+/** The slide template for photos, as posts made before the presets chose it. */
+function oldLayout(ids: string[], aspectOf: AspectOf, prev?: SlideLayout): SlideLayout {
+ const shapes = ids.map(id => shapeOf(aspectOf(id)));
+ if (prev?.preset) prev = undefined;
  if (ids.length <= 1) {
   if (prev && SLOTS[prev.template] === 1 && (prev.template !== 'tall' || shapes[0] === 'port')) return prev;
   return shapes[0] === 'port' ? {template: 'tall'} : {template: 'single', pos: 'low', align: 'left'};
@@ -181,7 +100,7 @@ export function autoLayout(ids: string[], aspectOf: AspectOf, prev?: SlideLayout
  return {template: 'grid'};
 }
 
-/** Every layout a slide with these photos can switch to, for the side panel. */
+/** Every slide template for this many photos (posts made before the presets). */
 export function slideVariations(n: number): SlideLayout[] {
  if (n <= 0) return [];
  if (n === 1) {
@@ -193,14 +112,14 @@ export function slideVariations(n: number): SlideLayout[] {
  if (n === 3) return [{template: 'trio'}, {template: 'trio', mirror: true}, {template: 'grid'}];
  return [{template: 'grid'}];
 }
-/** Layouts across this slide and the next for this many photos, for the side panel. */
+/** Two-slide templates for this many photos (posts made before the presets). */
 export function pairVariations(n: number): SlideLayout[] {
  if (n === 1) return [{template: 'pano'}, {template: 'pano', framed: true}];
  if (n === 2) return [{template: 'weave'}, {template: 'weave', mirror: true}, {template: 'peek'}, {template: 'peek', mirror: true}];
  if (n === 3) return [{template: 'bridge'}, {template: 'bridge', mirror: true}];
  return [];
 }
-export const sameLayout = (a?: SlideLayout, b?: SlideLayout) => !!a && !!b && !a.free && !b.free && a.template === b.template && (a.pos ?? '') === (b.pos ?? '') &&
+export const sameLayout = (a?: SlideLayout, b?: SlideLayout) => !!a && !!b && !a.free && !b.free && a.template === b.template && (a.preset ?? '') === (b.preset ?? '') && (a.pos ?? '') === (b.pos ?? '') &&
  (a.align ?? '') === (b.align ?? '') && !!a.mirror === !!b.mirror && !!a.framed === !!b.framed && !!a.offset === !!b.offset;
 
 export const TEMPLATE_NAMES: Record<SlideTemplate, {zh: string; en: string}> = {
@@ -210,8 +129,14 @@ export const TEMPLATE_NAMES: Record<SlideTemplate, {zh: string; en: string}> = {
  peek: {zh: '預告下一張', en: 'Peek into the next'}, weave: {zh: '跨頁錯位', en: 'Staggered across'},
 };
 
-/** Photo blocks for one slide. Photos keep their whole frame except in full bleed (portraits), the trio and the grid. */
-export function slideBlocks(layout: SlideLayout, ids: string[], spec: Spec, aspectOf: AspectOf, defaults: Defaults): Block[] {
+/**
+ * Photo blocks for one slide. With a preset, photos go to frames by shape (inOrder: one per frame,
+ * '' for an empty frame). Templates keep a photo's whole frame except in full bleed (portraits),
+ * the trio and the grid.
+ */
+export function slideBlocks(layout: SlideLayout, ids: string[], spec: Spec, aspectOf: AspectOf, defaults: Defaults, inOrder = false): Block[] {
+ const preset = getPreset(layout.preset);
+ if (preset) return presetBlocks(preset, !!layout.mirror, ids, spec.pageW, spec.pageH, aspectOf, defaults, inOrder).filter(b => b.slide === 0).map(b => b.block);
  const W = spec.pageW, H = spec.pageH, ox = spec.bleed, oy = spec.bleed;
  const m = W * .065, g = W * .045;
  const a = (i: number) => aspectOf(ids[i]) || 1.5;
@@ -306,8 +231,10 @@ export function slideBlocks(layout: SlideLayout, ids: string[], spec: Spec, aspe
  * Photo blocks for a two-slide template, on a strip two slides wide (the seam is at one page
  * width). applyPair hands each block to the slide holding its centre.
  */
-export function pairBlocks(layout: SlideLayout, ids: string[], spec: Spec, aspectOf: AspectOf, defaults: Defaults): Block[] {
+export function pairBlocks(layout: SlideLayout, ids: string[], spec: Spec, aspectOf: AspectOf, defaults: Defaults, inOrder = false): Block[] {
  const W = spec.pageW, H = spec.pageH;
+ const preset = getPreset(layout.preset);
+ if (preset) return presetBlocks(preset, !!layout.mirror, ids, W, H, aspectOf, defaults, inOrder).map(b => ({...b.block, x: b.block.x + b.slide * W}));
  const m = W * .065, g = W * .045;
  const a = (i: number) => aspectOf(ids[i]) || 1.5;
  const d = {...defaults, spacing: 0};
@@ -371,11 +298,14 @@ export function pairBlocks(layout: SlideLayout, ids: string[], spec: Spec, aspec
  return out;
 }
 
-/** Lays a slide and the next one out together with a two-slide template, keeping their text and elements. */
-export function applyPair(a: Spread, b: Spread, layout: SlideLayout, ids: string[], spec: Spec, aspectOf: AspectOf, defaults: Defaults) {
+/**
+ * Lays a slide and the next one out together with a two-slide template or preset, keeping their
+ * text and elements. inOrder: ids are one per frame of the preset, '' for an empty frame.
+ */
+export function applyPair(a: Spread, b: Spread, layout: SlideLayout, ids: string[], spec: Spec, aspectOf: AspectOf, defaults: Defaults, inOrder = false) {
  const base: SlideLayout = {...layout};
- delete base.pair;
- const W = spec.pageW, blocks = pairBlocks(base, ids, spec, aspectOf, defaults);
+ delete base.pair; delete base.free;
+ const W = spec.pageW, blocks = pairBlocks(base, ids, spec, aspectOf, defaults, inOrder);
  const onFirst = (bk: Block) => bk.x + bk.w / 2 <= W + 1e-6;
  const first = blocks.filter(onFirst), second = blocks.filter(bk => !onFirst(bk));
  for (const bk of second) bk.x -= W;
@@ -406,12 +336,24 @@ export function planSpreads(plans: SlidePlan[], spec: Spec, aspectOf: AspectOf, 
  }
  return out;
 }
-/** Lays a slide out again with a template, keeping its text and elements. */
-export function applySlide(s: Spread, layout: SlideLayout, ids: string[], spec: Spec, aspectOf: AspectOf, defaults: Defaults) {
- // A two-slide template cannot be laid out on one slide alone: an empty half of a pair keeps no template.
- const own = !isPair(layout.template) ? layout : ids.length ? autoLayout(ids, aspectOf) : undefined;
- if (own) s.slide = own; else delete s.slide;
- s.items = [...(own ? slideBlocks(own, ids, spec, aspectOf, defaults) : []), ...s.items.filter((i: Item) => i.t !== 'block')];
+/**
+ * Lays a slide out again with a template or preset, keeping its text and elements. inOrder: ids
+ * are one per frame of the preset, '' for an empty frame.
+ */
+export function applySlide(s: Spread, layout: SlideLayout, ids: string[], spec: Spec, aspectOf: AspectOf, defaults: Defaults, inOrder = false) {
+ let own: SlideLayout | undefined, photos = ids;
+ if (!isPair(layout.template)) own = {...layout};
+ else {
+  // A two-slide layout cannot be laid out on one slide alone: an empty half of a pair keeps none.
+  photos = ids.filter(Boolean); inOrder = false;
+  own = photos.length ? autoLayout(photos, aspectOf, undefined, pageOf(spec)) : undefined;
+ }
+ if (own) {delete own.pair; delete own.free; s.slide = own;} else delete s.slide;
+ s.items = [...(own ? slideBlocks(own, photos, spec, aspectOf, defaults, inOrder) : []), ...s.items.filter((i: Item) => i.t !== 'block')];
+}
+/** The photo in each frame of a slide, in the order its frames were laid out ('' for an empty frame). */
+export function framePhotos(s: Spread): string[] {
+ return s.items.filter((i): i is Block => i.t === 'block').map(b => b.root.t === 'leaf' ? b.root.photo : '');
 }
 
 /**
@@ -425,8 +367,8 @@ export function healPairs(spreads: Spread[], spec: Spec, aspectOf: AspectOf, def
   const partner = l.pair === 'start' ? spreads[i + 1] : spreads[i - 1];
   if (partner?.slide?.template === l.template && partner.slide.pair === (l.pair === 'start' ? 'end' : 'start')) return;
   const ids = spreadPhotos(s);
-  if (ids.length) applySlide(s, autoLayout(ids, aspectOf), ids, spec, aspectOf, defaults);
-  else delete s.slide;
+  if (ids.length) applySlide(s, autoLayout(ids, aspectOf, undefined, pageOf(spec)), ids, spec, aspectOf, defaults);
+  else {delete s.slide; s.items = s.items.filter(it => it.t !== 'block');}
  });
 }
 
@@ -446,8 +388,8 @@ export function splitPair(spreads: Spread[], i: number, spec: Spec, aspectOf: As
  if (!p) return;
  for (const s of [spreads[p.start], spreads[p.start + 1]]) {
   const ids = spreadPhotos(s);
-  if (ids.length) applySlide(s, autoLayout(ids, aspectOf), ids, spec, aspectOf, defaults);
-  else delete s.slide;
+  if (ids.length) applySlide(s, autoLayout(ids, aspectOf, undefined, pageOf(spec)), ids, spec, aspectOf, defaults);
+  else {delete s.slide; s.items = s.items.filter(it => it.t !== 'block');}
  }
 }
 
@@ -642,6 +584,6 @@ export function pickLocal(r: Omit<PickRequest, 'ratio' | 'brief'>, aspectOf: Asp
 /** Builds the slides of a post from a pick. */
 export function buildSlides(pick: PickResult, photo: (id: string) => Photo | undefined, slides: number, style: SocialStyle, spec: Spec, aspectOf: AspectOf, defaults: Defaults, bg: string, seed: number, span: SocialSpan = 'some'): Spread[] {
  const ordered = pick.ids.map(photo).filter((p): p is Photo => !!p);
- const plans = planSlides(ordered, slides, style, aspectOf, {seed, keepFirst: true, keepLast: !!pick.closer, span});
+ const plans = planSlides(ordered, slides, style, aspectOf, {seed, keepFirst: true, keepLast: !!pick.closer, span, page: pageOf(spec)});
  return planSpreads(plans, spec, aspectOf, defaults, bg);
 }

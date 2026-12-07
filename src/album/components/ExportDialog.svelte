@@ -3,7 +3,7 @@
  import {store} from '../store.svelte.ts';
  import {t} from '../i18n.svelte.ts';
  import {pageCount, pageMap, parseRanges, pxAt} from '../units.ts';
- import {blockLayout, placePhoto} from '../layout.ts';
+ import {blockLayout, leaves, placePhoto} from '../layout.ts';
  import {canPickFolder, download, runExport, saveToFolder, zipFiles, type ExportMode, type ExportOptions, type Progress} from '../export/exporter.ts';
  import {missingOriginals, relinkFiles, links} from '../importer.svelte.ts';
  import {pickFiles} from '../assets.ts';
@@ -18,6 +18,8 @@
  const saved = (() => {try {return JSON.parse(localStorage.getItem('album-export') ?? 'null') as Partial<ExportOptions> | null;} catch {return null;}})();
  /** Instagram posts export numbered 1080 px slides (or a proof PDF). */
  const post = design.kind === 'social';
+ /** Frames of ready-made layouts still waiting for a photo. */
+ const emptyFrames = $derived(post ? design.spreads.reduce((n, sp) => n + sp.items.reduce((m, it) => m + (it.t === 'block' ? leaves(it.root).filter(l => !l.photo).length : 0), 0), 0) : 0);
  let mode = $state<ExportMode>(post ? (saved?.mode === 'pdf' ? 'pdf' : 'social') : saved?.mode === 'social' ? 'print' : saved?.mode ?? 'print');
  let range = $state('');
  let quality = $state(saved?.quality ?? .95);
@@ -109,6 +111,7 @@
    <label class="field">{t('頁碼範圍', 'Pages')}<input bind:value={range} placeholder={t(`全部 1–${total}，例如 1-4, 9, 12-20`, `All 1–${total}, e.g. 1-4, 9, 12-20`)} class:invalid={!pages}/>{#if !pages}<em class="warn">{t('格式不正確或超出頁數', 'Invalid or out of range')}</em>{/if}</label>
    {#if design.cover && design.spec.cover}<label class="toggle"><input type="checkbox" bind:checked={cover}/> {t('包含封面', 'Include cover')}</label>{/if}
    {#if mode === 'social'}
+    {#if emptyFrames}<p class="hint warn" data-testid="export-empty-frames">{t(`還有 ${emptyFrames} 個空框沒放照片，匯出時會留白。`, `${emptyFrames} empty frames have no photo yet; they export as blank space.`)}</p>{/if}
     <label class="field">{t('JPG 品質', 'JPEG quality')} <span>{Math.round(quality * 100)}</span><input type="range" min=".7" max=".95" step=".01" bind:value={quality}/></label>
     {#if design.social && (design.social.caption || design.social.hashtags.length)}
      <div class="export-caption">

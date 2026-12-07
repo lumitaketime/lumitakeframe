@@ -39,6 +39,8 @@ class Store {
  previewAt = $state.raw<Record<number, Item[]> | null>(null);
  /** Bumped right before a layout change that the designer should animate. */
  morphSeq = $state(0);
+ /** Something the next editor to open should do first, such as showing the layout sheet of a new blank post. */
+ intent = $state<null | 'presets'>(null);
  spreadIndex = $state(0);
  /** Spreads selected in the planner. */
  picked = $state<string[]>([]);

@@ -7,9 +7,12 @@
  import {store} from '../store.svelte.ts';
  import {composed} from '../strip.ts';
 
- /** strip: on a post, also draw what the neighbouring slides carry across the seams (off for made-up previews). */
- let {spec, spread, items, width = 320, quality = 'thumb', guides = false, names = false, cls = '', strip = true}: {
-  spec: Spec; spread: Spread; items?: Item[]; width?: number; quality?: 'thumb' | 'proxy'; guides?: boolean; names?: boolean; cls?: string; strip?: boolean;
+ /**
+  * strip: on a post, also draw what the neighbouring slides carry across the seams (off for made-up previews).
+  * empty: draw frames still waiting for a photo (off where the post is shown as it will be posted).
+  */
+ let {spec, spread, items, width = 320, quality = 'thumb', guides = false, names = false, cls = '', strip = true, empty = true}: {
+  spec: Spec; spread: Spread; items?: Item[]; width?: number; quality?: 'thumb' | 'proxy'; guides?: boolean; names?: boolean; cls?: string; strip?: boolean; empty?: boolean;
  } = $props();
  let canvas: HTMLCanvasElement | undefined = $state();
  const g = $derived(geometry(spec, spread.kind));
@@ -30,6 +33,7 @@
    image: id => image(quality, id) as Source | undefined,
    asset: id => image('asset', id) as Source | undefined,
    label: names ? id => store.photo(id)?.name : undefined,
+   placeholders: empty ? undefined : false,
   });
   if (guides) {
    const k = canvas.width / g.w;

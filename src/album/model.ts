@@ -86,6 +86,8 @@ export interface SlideLayout {
  pos?: 'low' | 'mid' | 'high'; align?: 'left' | 'center' | 'right';
  /** Mirrored stagger or trio; framed (not full height) tall photo; offset pair. */
  mirror?: boolean; framed?: boolean; offset?: boolean;
+ /** A ready-made layout (presets.ts) the slide was laid out with; its frames may still wait for photos. */
+ preset?: string;
  /** Photos were moved or resized by hand on the strip, so the slide no longer follows its template exactly. */
  free?: boolean;
 }

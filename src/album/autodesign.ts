@@ -360,7 +360,8 @@ export function spreadPhotos(s: Spread): string[] {
  const blocks = s.items.filter((i): i is Block => i.t === 'block');
  // A post slide keeps its photos in story order (the order it was laid out in); a mirrored
  // slide puts the first photo on the right, so reading left to right would swap them.
- return (s.slide ? blocks : blocks.slice().sort((a, b) => a.x - b.x || a.y - b.y)).flatMap(b => leaves(b.root).map(l => l.photo));
+ // Empty frames of a ready-made layout hold no photo yet.
+ return (s.slide ? blocks : blocks.slice().sort((a, b) => a.x - b.x || a.y - b.y)).flatMap(b => leaves(b.root).map(l => l.photo)).filter(Boolean);
 }
 /** Randomly reassigns photos among the spread's frames and refits each block. */
 export function shuffleImages(s: Spread, aspectOf: AspectOf, rng: Rng) {

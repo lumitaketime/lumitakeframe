@@ -4,7 +4,7 @@ import {baseDefaults, type Photo} from '../src/album/model.ts';
 import {pxAt} from '../src/album/units.ts';
 import {spreadPhotos} from '../src/album/autodesign.ts';
 import {spread as newSpread} from '../src/album/model.ts';
-import {applySlide, autoLayout, buildSlides, hashDistance, imageFeatures, pickLocal, planSlides, scorePhotos, similarGroups, slideBlocks, slideVariations, socialSpec,
+import {applySlide, autoLayout, buildSlides, hashDistance, imageFeatures, pairBlocks, pickLocal, planSlides, scorePhotos, similarGroups, slideBlocks, slideVariations, socialSpec,
  sourcePhotos, targetCount, type PhotoFeatures} from '../src/album/social.ts';
 
 // Landscape, landscape, portrait, repeating; one shot a minute.
@@ -38,26 +38,27 @@ test('the planner fills the requested number of slides and places each photo at 
  }
 });
 
-test('neighbouring slides do not repeat a template when there is a choice', () => {
+test('neighbouring slides do not repeat a layout when there is a choice', () => {
  const list = photos(12), aspectOf = aspectFor(list);
- const plans = planSlides(list, 8, 'editorial', aspectOf, {seed: 1});
- let repeats = 0;
- // The two slides of a pair share their template; compare each layout with the one before it.
- const units = plans.filter(p => p.layout.pair !== 'end');
- for (let i = 1; i < units.length; i++) if (units[i].layout.template === units[i - 1].layout.template) repeats++;
- assert.ok(repeats <= 1, units.map(p => p.layout.template).join(','));
+ for (const seed of [1, 2, 3]) {
+  const plans = planSlides(list, 8, 'editorial', aspectOf, {seed});
+  let repeats = 0;
+  // The two slides of a pair share their layout; compare each layout with the one before it.
+  const units = plans.filter(p => p.layout.pair !== 'end');
+  for (let i = 1; i < units.length; i++) if (units[i].layout.preset === units[i - 1].layout.preset) repeats++;
+  assert.ok(repeats <= 1, units.map(p => p.layout.preset).join(','));
+  assert.ok(units.every(p => p.layout.preset), 'every slide gets a ready-made layout');
+ }
 });
 
-test('landscapes are never cropped to the full page or put in a tall portrait slot', () => {
+test('landscapes are never put in a portrait frame when planning', () => {
  const list = photos(20, () => 'land'), aspectOf = aspectFor(list), spec = socialSpec('4:5');
  for (const style of ['editorial', 'bold', 'collage'] as const) {
-  for (const p of planSlides(list, 10, style, aspectOf, {seed: 2})) {
-   assert.notEqual(p.layout.template, 'tall');
-   if (p.layout.template === 'bleed') {
-    const [b] = slideBlocks(p.layout, p.photos, spec, aspectOf, baseDefaults());
-    assert.equal(b.w, spec.pageW);
-    assert.ok(Math.abs(b.w / b.h - 1.5) < .01, 'landscape cropped');
-   }
+  const plans = planSlides(list, 10, style, aspectOf, {seed: 2});
+  for (const p of plans) {
+   if (p.layout.pair === 'end') continue;
+   const blocks = p.layout.pair === 'start' ? pairBlocks(p.layout, p.photos, spec, aspectOf, baseDefaults()) : slideBlocks(p.layout, p.photos, spec, aspectOf, baseDefaults());
+   for (const b of blocks) assert.ok(b.w / b.h > .93, `${style} ${p.layout.preset}: a landscape in a portrait frame`);
   }
  }
 });
@@ -71,9 +72,12 @@ test('the first and last photo stay on the first and last slide', () => {
  assert.equal(plans[0].photos.length, 1);
 });
 
-test('fewer photos than slides gives one slide per photo', () => {
+test('fewer photos than slides: one slide per photo, or a photo across two slides', () => {
  const list = photos(3), aspectOf = aspectFor(list);
- assert.equal(planSlides(list, 8, 'editorial', aspectOf).length, 3);
+ assert.equal(planSlides(list, 8, 'editorial', aspectOf, {span: 'off'}).length, 3);
+ const spread = planSlides(list, 8, 'editorial', aspectOf);
+ assert.ok(spread.length >= 3 && spread.length <= 6, String(spread.length));
+ for (const p of spread) assert.ok(p.photos.length >= 1 || p.layout.pair === 'end');
  assert.deepEqual(planSlides([], 8, 'editorial', aspectOf), []);
 });
 
@@ -101,13 +105,21 @@ test('slide blocks stay on the page and keep the photo shape where they do not c
  assert.deepEqual([b.x, b.y, b.w, b.h], [0, 0, spec.pageW, spec.pageH]);
 });
 
-test('a slide changed by hand gets a template for its photo count', () => {
- const list = photos(6), aspectOf = aspectFor(list);
- assert.equal(autoLayout(['p2'], aspectOf).template, 'tall');
- assert.equal(autoLayout(['p0'], aspectOf).template, 'single');
- assert.equal(autoLayout(['p0', 'p1'], aspectOf).template, 'stagger');
- assert.equal(autoLayout(['p0', 'p1', 'p2'], aspectOf).template, 'trio');
+test('a slide changed by hand gets a ready-made layout for its photos', () => {
+ const list = photos(6), aspectOf = aspectFor(list), spec = socialSpec('4:5');
+ const frames = (ids: string[]) => slideBlocks(autoLayout(ids, aspectOf), ids, spec, aspectOf, baseDefaults());
+ for (const ids of [['p2'], ['p0'], ['p0', 'p1'], ['p0', 'p1', 'p2'], ['p0', 'p1', 'p2', 'p3']]) {
+  const l = autoLayout(ids, aspectOf);
+  assert.ok(l.preset, ids.join());
+  assert.equal(frames(ids).length, ids.length, ids.join());
+ }
+ // A portrait goes in a portrait frame, a landscape in a landscape one.
+ assert.ok(frames(['p2'])[0].w / frames(['p2'])[0].h < 1);
+ assert.ok(frames(['p0'])[0].w / frames(['p0'])[0].h > 1);
  assert.equal(autoLayout(['p0', 'p1', 'p2', 'p3', 'p4'], aspectOf).template, 'grid');
+ assert.equal(autoLayout([], aspectOf).preset, undefined, 'no photos, no frames');
+ // A slide's own layout is kept while it still holds as many photos.
+ assert.equal(autoLayout(['p0', 'p1'], aspectOf, {template: 'single', preset: 'duo'}).preset, 'duo');
 });
 
 function gradient(w: number, h: number, f: (x: number, y: number) => [number, number, number]): Uint8ClampedArray {
@@ -185,8 +197,8 @@ test('photo sources and target counts', () => {
  assert.deepEqual(sourcePhotos(list, {source: 'favorites', minRating: 0}).map(p => p.id), ['p2']);
  assert.deepEqual(sourcePhotos(list, {source: 'rated', minRating: 3}).map(p => p.id), ['p3']);
  assert.deepEqual(sourcePhotos(list, {source: 'selected', minRating: 0}, ['p5', 'p6']).map(p => p.id), ['p5', 'p6']);
- assert.equal(targetCount(8, 'editorial', 100), 11);
- assert.equal(targetCount(8, 'collage', 100), 18);
+ assert.equal(targetCount(8, 'editorial', 100), 9);
+ assert.equal(targetCount(8, 'collage', 100), 15);
  assert.equal(targetCount(8, 'bold', 5), 5);
 });
 

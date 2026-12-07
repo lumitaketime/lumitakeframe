@@ -1,11 +1,12 @@
 <script lang="ts">
  // New Instagram post: size, number of slides, style, background, which photos, and who picks
  // them (the local picker, or Claude with the user's own key). Creating picks the photos and lays
- // the slides out straight away.
+ // the slides out straight away; starting blank opens one empty slide and the layout sheet.
  import type {SocialSettings} from '../model.ts';
  import {store} from '../store.svelte.ts';
  import {t} from '../i18n.svelte.ts';
  import {defaultSocial, MAX_SLIDES, SOCIAL_BACKGROUNDS as BGS, SOCIAL_RATIOS, SOCIAL_SPANS, SOCIAL_STYLES as STYLES, socialSpec, sourcePhotos} from '../social.ts';
+ import {spread as newSpread} from '../model.ts';
  import {applyPost, makePost} from '../post.ts';
  import ClaudeSettings from './ClaudeSettings.svelte';
  import Icon from './Icon.svelte';
@@ -20,10 +21,29 @@
  const pool = $derived(sourcePhotos(store.project?.photos ?? [], s, store.photoSel));
 
 
+ function remember(settings: SocialSettings) {
+  try {localStorage.setItem(PREFS, JSON.stringify({ratio: settings.ratio, count: settings.count, style: settings.style, span: settings.span, bg: settings.bg, source: settings.source, minRating: settings.minRating, brain: settings.brain}));} catch {/* optional */}
+ }
+ /** One empty slide; the strip opens its layout sheet, the way template apps start. */
+ function blank() {
+  if (busy) return;
+  const settings = $state.snapshot(s) as SocialSettings;
+  remember(settings);
+  const first = newSpread('single');
+  first.bg = {color: settings.bg};
+  store.edit(() => {
+   const d = store.addDesign('social', name.trim() || t('IG 貼文', 'Instagram post'), socialSpec(settings.ratio), [first]);
+   d.social = settings;
+   store.spreadIndex = 0; store.selection = null;
+   store.intent = 'presets';
+   store.view = 'designer';
+  });
+  onclose();
+ }
  async function create() {
   if (!pool.length || busy) return;
   const settings = $state.snapshot(s) as SocialSettings;
-  try {localStorage.setItem(PREFS, JSON.stringify({ratio: settings.ratio, count: settings.count, style: settings.style, span: settings.span, bg: settings.bg, source: settings.source, minRating: settings.minRating, brain: settings.brain}));} catch {/* optional */}
+  remember(settings);
   busy = t('準備中…', 'Getting ready…');
   try {
    const spec = socialSpec(settings.ratio);
@@ -118,6 +138,8 @@
   {#if busy}<div class="import-progress"><span class="spinner"></span><span>{busy}</span></div>{/if}
   <div class="modal-actions">
    <button class="btn" onclick={onclose} disabled={!!busy}>{t('取消', 'Cancel')}</button>
+   <span class="tabs-fill"></span>
+   <button class="btn" onclick={blank} disabled={!!busy} title={t('從一張空白開始，自己挑版型、放照片', 'Start from one empty slide; pick layouts and photos yourself')} data-testid="social-blank"><Icon name="layout" size={16}/>{t('空白開始', 'Start blank')}</button>
    <button class="btn primary" onclick={create} disabled={!pool.length || !!busy}><Icon name="wand" size={16}/>{t('建立並自動選圖', 'Create and pick photos')}</button>
   </div>
  </div>

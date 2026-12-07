@@ -4,7 +4,8 @@ import {designSpread, flipSpread, random, shuffleImages, spreadPhotos} from './a
 import {store} from './store.svelte.ts';
 import {geometry} from './units.ts';
 import {leaves, rebalance} from './layout.ts';
-import {applyPair, applySlide, healPairs, pairAt, pairVariations, sameLayout, slideVariations} from './social.ts';
+import {applyPair, applySlide, healPairs, pageOf, pairAt, sameLayout} from './social.ts';
+import {presetChoices} from './presets.ts';
 import {relayout as timelineRelayout, type LayoutContext} from './timeline.ts';
 
 function opts(s: Spread) {
@@ -27,15 +28,18 @@ export function relayout(s: Spread, ids: string[], style?: 'clean' | 'bold', see
 export function shuffleLayout(s: Spread) {
  const d = store.design;
  if (d?.kind === 'social') {
-  const pair = pairAt(d.spreads, d.spreads.indexOf(s));
+  // Another of the ready-made layouts that suit these photos, among the best few.
+  const style = d.social?.style ?? 'editorial', pair = pairAt(d.spreads, d.spreads.indexOf(s));
+  const pickOf = (ids: string[], slides: 1 | 2) => {
+   const options = ids.length ? presetChoices(ids.map(store.aspectOf), slides, style, pageOf(d.spec)).filter(l => !sameLayout(l, s.slide)).slice(0, 5) : [];
+   return options[Math.floor(Math.random() * options.length)];
+  };
   if (pair) {
-   const choices = pairVariations(pair.ids.length).filter(l => !sameLayout(l, s.slide));
-   const pick = choices[Math.floor(Math.random() * choices.length)];
+   const pick = pickOf(pair.ids, 2);
    if (pick) applyPair(d.spreads[pair.start], d.spreads[pair.start + 1], pick, pair.ids, d.spec, store.aspectOf, store.user.defaults);
    return;
   }
-  const ids = spreadPhotos(s), options = slideVariations(ids.length).filter(l => !sameLayout(l, s.slide));
-  const next = options[Math.floor(Math.random() * options.length)];
+  const ids = spreadPhotos(s), next = pickOf(ids, 1);
   if (next) applySlide(s, next, ids, d.spec, store.aspectOf, store.user.defaults);
   return;
  }
@@ -51,7 +55,7 @@ export function shuffleSpread(s: Spread) { shuffleImages(s, store.aspectOf, rand
 /** What the timeline helpers need to lay out a spread of the design being edited. */
 export function layoutContext(): LayoutContext {
  const d = store.design!;
- return {spec: d.spec, ratio: 'original', spacing: d.spec.spacing, defaults: store.user.defaults, aspectOf: store.aspectOf, photo: id => store.photo(id), slides: d.kind === 'social'};
+ return {spec: d.spec, ratio: 'original', spacing: d.spec.spacing, defaults: store.user.defaults, aspectOf: store.aspectOf, photo: id => store.photo(id), slides: d.kind === 'social', style: d.social?.style};
 }
 export function flip(s: Spread) { flipSpread(s, geometry(store.design!.spec, s.kind).w); }
 export function addPhotos(s: Spread, ids: string[]) {

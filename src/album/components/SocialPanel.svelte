@@ -1,7 +1,7 @@
 <script lang="ts">
- // Right-hand panel for an Instagram post. "This slide": the templates its photos can take (hover
- // to preview, click to apply, ↑ ↓ to step), two-slide layouts with the next slide (photos cross
- // the seam), and why each photo was chosen. "Post": slide count, how often slides join up,
+ // Right-hand panel for an Instagram post. "This slide": the ready-made layouts its photos can take
+ // (hover to preview, click to apply, ↑ ↓ to step; an empty slide gets frames to fill), two-slide
+ // layouts with the next slide (photos cross the seam), and why each photo was chosen. "Post": slide count, how often slides join up,
  // style, size and background (laid out again on the spot), picking again with the local picker
  // or Claude, and the caption with hashtags, ready to copy.
  import {onMount} from 'svelte';
@@ -10,7 +10,8 @@
  import {t} from '../i18n.svelte.ts';
  import {thumbUrls} from '../cache.svelte.ts';
  import {spreadPhotos} from '../autodesign.ts';
- import {MAX_SLIDES, SOCIAL_BACKGROUNDS, SOCIAL_RATIOS, SOCIAL_SPANS, SOCIAL_STYLES, TEMPLATE_NAMES, applyPair, applySlide, healPairs, pairAt, pairBlocks, pairVariations, sameLayout, shapeOf, slideBlocks, slideVariations, splitPair} from '../social.ts';
+ import {MAX_SLIDES, SOCIAL_BACKGROUNDS, SOCIAL_RATIOS, SOCIAL_SPANS, SOCIAL_STYLES, TEMPLATE_NAMES, applyPair, applySlide, healPairs, pageOf, pairAt, pairBlocks, sameLayout, slideBlocks, splitPair} from '../social.ts';
+ import {getPreset, presetChoices} from '../presets.ts';
  import {applyPost, captionText, makePost, replan, setBackground, setRatio} from '../post.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
  import ClaudeSettings from './ClaudeSettings.svelte';
@@ -21,7 +22,8 @@
  const spread = $derived(store.spread!);
  const s = $derived(design.social!);
  const ids = $derived(spreadPhotos(spread));
- const options = $derived(slideVariations(ids.length));
+ const style = $derived(s.style);
+ const options = $derived(presetChoices(ids.map(store.aspectOf), 1, style, pageOf(design.spec)).slice(0, 12));
  const others = $derived(spread.items.filter(i => i.t !== 'block'));
  const used = $derived(design.spreads.reduce((n, sp) => n + spreadPhotos(sp).length, 0));
  let busy = $state('');
@@ -35,8 +37,8 @@
  const next = $derived(design.spreads[index + 1]);
  const link = $derived(pair ? undefined : next && !pairAt(design.spreads, index + 1) ? {start: index, ids: [...ids, ...spreadPhotos(next)]} : undefined);
  const two = $derived(pair ?? link);
- // A photo that is not a landscape is only offered as a band across the two slides, never cropped edge to edge.
- const pairOptions = $derived(two ? pairVariations(two.ids.length).filter(l => l.template !== 'pano' || l.framed || shapeOf(store.aspectOf(two.ids[0])) === 'land') : []);
+ // Best first: frames whose shapes suit the photos, then what the post's style likes.
+ const pairOptions = $derived(two ? presetChoices(two.ids.map(store.aspectOf), 2, style, pageOf(design.spec)).slice(0, 8) : []);
  /** The two halves of a two-slide layout, each with its slide's own text and elements. */
  function pairItems(l: SlideLayout): [Item[], Item[]] {
   const p = two!, W = design.spec.pageW, a = design.spreads[p.start], b = design.spreads[p.start + 1];
@@ -83,7 +85,13 @@
   store.preview = null;
   store.edit(() => {applySlide(spread, l, ids, design.spec, store.aspectOf, store.user.defaults); store.selection = null;});
  }
+ const presetName = (l: SlideLayout) => {
+  const p = getPreset(l.preset);
+  return p ? `${t(p.zh, p.en)}${l.mirror ? t(' · 反向', ' · flipped') : ''}` : undefined;
+ };
  const pairLabel = (l: SlideLayout) => {
+  const named = presetName(l);
+  if (named) return named;
   const n = TEMPLATE_NAMES[l.template], base = t(n.zh, n.en);
   if (l.framed) return t('跨頁橫幅 · 上下留白', 'Panorama band · white above and below');
   return l.mirror ? `${base} · ${t('反向', 'flipped')}` : base;
@@ -130,6 +138,8 @@
   catch {store.notify(t('無法複製，請手動選取文字。', 'Could not copy; select the text by hand.'));}
  }
  const label = (l: SlideLayout) => {
+  const named = presetName(l);
+  if (named) return named;
   const n = TEMPLATE_NAMES[l.template], base = t(n.zh, n.en);
   if (l.template === 'single') return `${base} · ${t({low: '下', mid: '中', high: '上'}[l.pos ?? 'mid'], {low: 'low', mid: 'middle', high: 'high'}[l.pos ?? 'mid'])}${t({left: '左', center: '', right: '右'}[l.align ?? 'center'], {left: ' left', center: '', right: ' right'}[l.align ?? 'center'])}`;
   if (l.mirror) return `${base} · ${t('鏡像', 'mirrored')}`;
@@ -174,16 +184,15 @@
      <SpreadCanvas spec={design.spec} spread={spread} items={itemsFor(l)} width={cardW}/>
      <small>{label(l)}</small>
     </button>
-   {:else}
-    <p class="hint">{t('這一張還沒有照片，從左側拖照片進來，或在下方時間軸切出新的一張。', 'This slide has no photos yet. Drag photos in from the left, or cut a new slide on the timeline below.')}</p>
    {/each}
   </div>
+  {#if !ids.length}<p class="hint">{t('這一張還沒有照片：點一個版型放上空框，再點框裡的 + 放照片；也可以直接從左側拖照片進來。', 'No photos here yet: pick a layout to get empty frames, then tap + in a frame to add a photo, or drag photos in from the left.')}</p>{/if}
   {#if link && pairOptions.length}
    <h4 class="panel-h">{t(`與第 ${index + 2} 張連成跨頁`, `Join with slide ${index + 2}`)}</h4>
    {@render pairCards(pairOptions, false)}
   {/if}
   {/if}
-  <p class="hint suggest-keys">{t('滑過預覽，點一下套用；↑ ↓ 切換。也可以在畫布上直接把照片拖過接縫。', 'Hover to preview, click to apply; ↑ ↓ to step. You can also drag a photo across the seam on the canvas.')}</p>
+  <p class="hint suggest-keys">{t('滑過預覽，點一下套用；↑ ↓ 切換。版型的框比照片多時會留空框，點 + 補照片。', 'Hover to preview, click to apply; ↑ ↓ to step. Frames left without a photo show a + to fill in.')}</p>
   {#if ids.some(id => s.reasons[id])}
    <h4 class="panel-h">{t('為什麼選這些照片', 'Why these photos')}</h4>
    <ul class="reasons">

@@ -76,6 +76,8 @@ function rgba(hex: string, alpha: number): string {
 export function drawBlock(ctx: CanvasRenderingContext2D, b: Block, d: DrawContext) {
  const layout = blockLayout(b, d.aspectOf), k = d.scale;
  for (const cell of layout.cells) {
+  // An empty frame of a ready-made layout shows only while editing; exports leave it out.
+  if (!cell.leaf.photo && d.placeholders === false) continue;
   const size = d.sizeOf(cell.leaf.photo);
   const place = placePhoto(cell, cell.leaf, size.w, size.h, b.fill, b.align, b.valign);
   const clip = place.clip;
