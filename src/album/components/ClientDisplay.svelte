@@ -44,7 +44,7 @@
  onMount(() => {
   loadPrefs();
   document.documentElement.dataset.theme = 'dark';
-  document.title = 'Lumitake Album — ' + t('客戶螢幕', 'Client screen');
+  document.title = 'Lumitake Album — ' + t('預覽視窗', 'Preview window');
   channel = new BroadcastChannel(CHANNEL);
   const send = (m: ToPresenter) => {try {channel?.postMessage(m);} catch {/* closing */}};
   channel.onmessage = (e: MessageEvent<ToClient>) => {
@@ -230,8 +230,8 @@
 <div class="display" class:idle role="presentation" data-sharp={sharp?.id ?? ''} onmousemove={wake} ondblclick={toggleFull}>
  {#if visible === 'wait'}
   <div class="display-logo">
-   <p>Lumitake Album · {t('客戶螢幕', 'Client screen')}</p>
-   <small>{waiting ? t('找不到主畫面。請在編輯視窗按「客戶螢幕」開啟這個畫面。', 'No main window found. Open this screen from “Client screen” in the editor.') : t('連線中…', 'Connecting…')}</small>
+   <p>Lumitake Album · {t('預覽視窗', 'Preview window')}</p>
+   <small>{waiting ? t('找不到主畫面。請在編輯視窗按「預覽視窗」開啟這個畫面。', 'No main window found. Open this screen from “Preview window” in the editor.') : t('連線中…', 'Connecting…')}</small>
   </div>
  {:else if visible === 'logo'}
   <div class="display-logo">

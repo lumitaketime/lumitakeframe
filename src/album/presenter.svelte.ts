@@ -124,14 +124,14 @@ export async function openDisplay() {
  if (inApp()) {
   // The Mac app puts the window full screen on the other screen itself.
   win = window.open(URL_PATH, NAME, 'popup,width=1280,height=760');
-  if (win) store.notify(extended ? t('客戶視窗已在第二螢幕全螢幕開啟。', 'The client window is open full screen on the second screen.') : t('客戶視窗已開啟：接上投影機或電視後，把視窗拖過去，再雙擊畫面進入全螢幕。', 'Client window opened: connect the projector or TV, drag the window there, then double-click it for full screen.'));
+  if (win) store.notify(extended ? t('預覽視窗已在第二螢幕全螢幕開啟。', 'The preview window is open full screen on the second screen.') : t('預覽視窗已開啟：接上投影機或電視後，把視窗拖過去，再雙擊畫面進入全螢幕。', 'Preview window opened: connect the projector or TV, drag the window there, then double-click it for full screen.'));
   return;
  }
  if (!extended) {
   // One screen (or a browser without the API): open now, while the click still counts as a user action.
   win = window.open(URL_PATH, NAME, 'popup,width=1280,height=760');
   if (!win) blocked();
-  else store.notify(t('客戶視窗已開啟：拖到投影機或電視那一側，再雙擊畫面進入全螢幕。', 'Client window opened: drag it to the projector or TV, then double-click it for full screen.'));
+  else store.notify(t('預覽視窗已開啟：拖到投影機或電視那一側，再雙擊畫面進入全螢幕。', 'Preview window opened: drag it to the projector or TV, then double-click it for full screen.'));
   return;
  }
  const granted = await otherScreen(false);
@@ -143,10 +143,10 @@ export async function openDisplay() {
  const s = await otherScreen(true);
  if (s && win && !win.closed) {
   try {win.moveTo(s.availLeft, s.availTop); win.resizeTo(s.availWidth, s.availHeight);} catch {/* The user can drag the window instead. */}
- } else store.notify(t('請把客戶視窗拖到第二螢幕，再雙擊畫面進入全螢幕。', 'Drag the client window to the second screen, then double-click it for full screen.'));
+ } else store.notify(t('請把預覽視窗拖到第二螢幕，再雙擊畫面進入全螢幕。', 'Drag the preview window to the second screen, then double-click it for full screen.'));
 }
 function blocked() {
- store.notify(t('瀏覽器擋下了客戶視窗。請允許此網站開啟彈出式視窗，然後再按一次。', 'The browser blocked the client window. Allow pop-ups for this site and try again.'));
+ store.notify(t('瀏覽器擋下了預覽視窗。請允許此網站開啟彈出式視窗，然後再按一次。', 'The browser blocked the preview window. Allow pop-ups for this site and try again.'));
 }
 export function closeDisplay() {
  post({type: 'close'});

@@ -139,17 +139,17 @@
  }
  function toProof() { store.pool = false; if (design && (design.spreads.length || design.cover)) store.view = 'designer'; presenting = true; }
  function next() { if (step === 1) toDesign(); else if (step === 2) toProof(); else exporting = true; }
- const nextLabel = $derived(step === 1 ? t('下一步：排版', 'Next: Design') : step === 2 ? t('下一步：客戶校稿', 'Next: Proofing') : t('輸出', 'Export'));
+ const nextLabel = $derived(step === 1 ? t('下一步：排版', 'Next: Design') : step === 2 ? t('下一步：預覽校稿', 'Next: Preview') : t('輸出', 'Export'));
  const steps = $derived([
   {n: 1, zh: '整理照片', en: 'Photos', go: toPhotos},
   {n: 2, zh: '排版設計', en: 'Design', go: toDesign},
-  {n: 3, zh: '客戶校稿', en: 'Proofing', go: toProof},
+  {n: 3, zh: '預覽校稿', en: 'Preview', go: toProof},
   {n: 4, zh: '輸出', en: 'Export', go: () => {exporting = true;}},
  ]);
 
  const savedLabel = $derived(store.saving ? t('儲存中…', 'Saving…') : store.savedAt ? t('已儲存', 'Saved') : '');
  const pagesLabel = $derived(design?.kind === 'social' ? `Instagram ${design.social?.ratio ?? ''} · ${SOCIAL_RATIOS[design.social?.ratio ?? '4:5'].px.join(' × ')} px · ${design.spreads.length} ${t('張', 'slides')}` : design ? `${design.spec.name ?? ''}${design.spec.name ? ' · ' : ''}${design.spreads.length} ${t('跨頁', 'spreads')} · ${store.pages(design)} ${t('頁', 'pages')}` : wall ? t('掛畫', 'Wall art') : show ? t('幻燈片', 'Slideshow') : '');
- const screenLabel = $derived({follow: t('客戶：跟隨', 'Client: following'), hold: t('客戶：定格', 'Client: holding'), black: t('客戶：黑畫面', 'Client: black'), logo: t('客戶：工作室', 'Client: studio')}[display.screen]);
+ const screenLabel = $derived({follow: t('預覽：跟隨', 'Preview: following'), hold: t('預覽：定格', 'Preview: holding'), black: t('預覽：黑畫面', 'Preview: black'), logo: t('預覽：工作室', 'Preview: studio')}[display.screen]);
  const openNotes = $derived(design ? design.spreads.reduce((n, s) => n + s.notes.filter(x => !x.done).length, 0) : 0);
  const kindIcon = (kind: 'design' | 'card' | 'social' | 'wall' | 'show', revision?: number) => kind === 'social' ? 'social' : kind === 'card' ? 'card' : kind === 'wall' ? 'wall' : kind === 'show' ? 'film' : revision ? 'redo' : 'album';
 </script>
@@ -198,7 +198,7 @@
      {#if project.shows.length}<h4>{t('幻燈片', 'Slideshows')}</h4>{/if}
      {#each project.shows as s (s.id)}{@render entry(s.id, s, 'film', 'show')}{/each}
      <button class="btn primary block" onclick={() => {items = false; adding = true;}}><Icon name="plus" size={16}/>{t('新增作品', 'New item')}</button>
-     <p class="hint">{t('雙擊名稱可重新命名。客戶要求修改時，用「建立修訂版本」保留上一版。', 'Double-click a name to rename. When a client asks for changes, use New revision to keep the previous version.')}</p>
+     <p class="hint">{t('雙擊名稱可重新命名。要修改又想留住上一版時，用「建立修訂版本」。', 'Double-click a name to rename. To change a design and keep the previous version, use New revision.')}</p>
     </nav>
    {/if}
   </div>
@@ -218,7 +218,7 @@
    <button class="icon-btn" onclick={() => store.undo()} disabled={!store.canUndo} title={t('復原 (⌘Z)', 'Undo (⌘Z)')} aria-label={t('復原', 'Undo')}><Icon name="undo"/></button>
    <button class="icon-btn" onclick={() => store.redo()} disabled={!store.canRedo} title={t('重做 (⇧⌘Z)', 'Redo (⇧⌘Z)')} aria-label={t('重做', 'Redo')}><Icon name="redo"/></button>
    <span class="bar-sep"></span>
-   {#if display.connected}<button class="chip present-btn on" onclick={() => presenting = !presenting} title={t('客戶螢幕', 'Client screen')}><Icon name="screen" size={15}/><span class="label">{screenLabel}</span><i class="present-dot {display.screen}" aria-hidden="true"></i></button>{/if}
+   {#if display.connected}<button class="chip present-btn on" onclick={() => presenting = !presenting} title={t('預覽視窗', 'Preview window')}><Icon name="screen" size={15}/><span class="label">{screenLabel}</span><i class="present-dot {display.screen}" aria-hidden="true"></i></button>{/if}
    <button class="icon-btn" class:on={photosOpen && !store.pool} onclick={() => photosOpen = !photosOpen} disabled={store.pool} title={t('照片面板', 'Photos panel')} aria-label={t('照片面板', 'Photos panel')} aria-pressed={photosOpen}><Icon name="images"/></button>
    {#if designing}<button class="icon-btn" class:on={sideOpen} onclick={() => sideOpen = !sideOpen} title={t('版型與屬性面板', 'Layouts and properties panel')} aria-label={t('版型與屬性面板', 'Layouts and properties panel')} aria-pressed={sideOpen}><Icon name="layout"/></button>{/if}
    <button class="icon-btn" onclick={() => help = true} title={t('說明與快捷鍵 (?)', 'Help and shortcuts (?)')} aria-label={t('說明與快捷鍵', 'Help and shortcuts')} data-coach="help"><Icon name="help"/></button>
@@ -231,7 +231,7 @@
       {#if design?.kind === 'album'}<button role="menuitem" onclick={() => {more = false; wizard = true;}}><Icon name="wand" size={16}/>{t('自動排版整本', 'Auto design the album')}</button>{/if}
       {#if design?.kind === 'social'}<button role="menuitem" disabled={!design.spreads.length} onclick={() => {more = false; igPreview = true;}}><Icon name="eye" size={16}/>{t('IG 預覽', 'Post preview')}</button>{/if}
       {#if design}<button role="menuitem" disabled={!design.spreads.length} onclick={() => {more = false; store.theater = true;}}><Icon name="play" size={16}/>{t('劇院模式 (Tab)', 'Theater (Tab)')}</button>{/if}
-      <button role="menuitem" onclick={() => {more = false; presenting = true;}}><Icon name="screen" size={16}/>{t('客戶螢幕', 'Client screen')}</button>
+      <button role="menuitem" onclick={() => {more = false; presenting = true;}}><Icon name="screen" size={16}/>{t('預覽視窗', 'Preview window')}</button>
       <hr/>
       <button role="menuitem" onclick={toggleLang}><Icon name="globe" size={16}/>{ui.lang === 'zh' ? 'English' : '中文'}</button>
       <div class="menu-row"><Icon name={ui.dark ? 'moon' : 'sun'} size={16}/>{t('外觀', 'Appearance')}

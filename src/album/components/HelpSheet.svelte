@@ -42,7 +42,7 @@
     <ol class="help-steps">
      <li><b>{t('整理照片', 'Photos')}</b>{t('匯入整個資料夾，在圖池或選片裡挑選、評分、排順序。', 'Import the whole folder, then pick, rate and order photos on the pool board or in Cull.')}</li>
      <li><b>{t('排版設計', 'Design')}</b>{t('用自動排版產生整本，再用時間軸切分跨頁、右側挑版型、在畫布上拖拉微調。', 'Auto design the book, then cut spreads on the timeline, pick layouts on the right and fine-tune on the canvas.')}</li>
-     <li><b>{t('客戶校稿', 'Proofing')}</b>{t('開啟客戶螢幕逐頁確認，在跨頁上留下修改備註。', 'Open the client screen, go through page by page and leave notes on spreads.')}</li>
+     <li><b>{t('預覽校稿', 'Preview')}</b>{t('開啟預覽視窗逐頁看過，在跨頁上留下修改備註。', 'Open the preview window, go through page by page and leave notes on spreads.')}</li>
      <li><b>{t('輸出', 'Export')}</b>{t('輸出印刷檔，或依相簿順序重新編號輸出 JPEG。', 'Export print files, or the JPEGs renumbered in album order.')}</li>
     </ol>
     <h3>{t('IG 貼文', 'Instagram posts')}</h3>

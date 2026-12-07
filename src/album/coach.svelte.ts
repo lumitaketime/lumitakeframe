@@ -15,7 +15,7 @@ export const TOURS: Record<string, CoachStep[]> = {
  start: [
   {target: '[data-coach=photos]', tzh: '先匯入照片', ten: 'Import photos first', zh: '按下方「匯入資料夾」或把照片拖進來。照片只在這台裝置處理，不會上傳。', en: 'Use Import folder below or drop photos here. Photos stay on this device.'},
   {target: '[data-coach=make]', tzh: '再選要做什麼', ten: 'Then choose what to make', zh: '點一個開始：相簿、IG 貼文、卡片、掛畫或幻燈片，會先自動排好，再慢慢微調。', en: 'Pick one: an album, Instagram post, card, wall art or slideshow. It is laid out for you first; refine after.'},
-  {target: '[data-coach=steps]', tzh: '四個步驟', ten: 'Four steps', zh: '整理照片 → 排版設計 → 客戶校稿 → 輸出。照順序做就好，右上角的「下一步」會帶你往前。', en: 'Photos → Design → Proofing → Export. Work through them in order; Next at the top right moves you along.'},
+  {target: '[data-coach=steps]', tzh: '四個步驟', ten: 'Four steps', zh: '整理照片 → 排版設計 → 預覽校稿 → 輸出。照順序做就好，右上角的「下一步」會帶你往前。', en: 'Photos → Design → Preview → Export. Work through them in order; Next at the top right moves you along.'},
   {target: '[data-coach=items]', tzh: '切換或新增作品', ten: 'Switch or add items', zh: '同一批照片可以做好幾個作品，在這裡切換或新增。', en: 'The same photos can make several items; switch between them or add one here.'},
   {target: '[data-coach=help]', tzh: '隨時找說明', ten: 'Help any time', zh: '按這裡或鍵盤上的 ?，看步驟、快捷鍵，也能重看這段導覽。', en: 'Press here or ? for steps and shortcuts, and to watch this tour again.'},
  ],

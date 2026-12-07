@@ -4,6 +4,7 @@ import type {Block, Defaults, Design, Item, Leaf, Node, Photo, Ratio, Rect, Spec
 import {baseDefaults, block, leaf, spread as makeSpread, uid} from './model.ts';
 import {leaves, normalize, ratioAspect, rebalance, type AspectOf} from './layout.ts';
 import {bleedArea, bookKinds, designArea, geometry} from './units.ts';
+import {layoutItems, PER_SPREAD, planSpreads, spreadChoices, type SpreadStyle} from './spreads.ts';
 
 export function random(seed: number) {
  let a = seed >>> 0 || 1;
@@ -22,14 +23,24 @@ export function shuffle<T>(list: T[], rng: Rng): T[] {
  return a;
 }
 
-export type Style = 'clean' | 'bold' | 'mixed';
+/** minimal and magazine use the spread layouts of spreads.ts (few photos, white space); the others fill pages. */
+export type Style = 'minimal' | 'magazine' | 'clean' | 'bold' | 'mixed';
+export const presetStyle = (s: Style): s is SpreadStyle => s === 'minimal' || s === 'magazine';
 export interface PhotoFilter { minRating: number; favorites: boolean; tag: string; unused: boolean }
 export interface WizardOptions {
  filter: PhotoFilter; order: 'date' | 'name' | 'custom'; ratio: Ratio;
  /** Page count, or 0 to choose from the photo count. */
  pages: number; min: number; max: number; style: Style; spacing: number; seed: number;
 }
-export const defaultWizard = (): WizardOptions => ({filter: {minRating: 0, favorites: false, tag: '', unused: false}, order: 'date', ratio: 'original', pages: 0, min: 2, max: 6, style: 'mixed', spacing: 4, seed: 1});
+export const defaultWizard = (): WizardOptions => ({filter: {minRating: 0, favorites: false, tag: '', unused: false}, order: 'date', ratio: 'original', pages: 0, min: 2, max: 6, style: 'minimal', spacing: 4, seed: 1});
+/** Photos a spread holds on average in each style. */
+export const perSpread = (o: Pick<WizardOptions, 'style' | 'min' | 'max'>) => presetStyle(o.style) ? PER_SPREAD[o.style] : (Math.min(o.min, o.max) + Math.max(o.min, o.max)) / 2;
+/** How many photos the smart pick takes from a pool when the page count is left to it. */
+export function smartCount(pool: number, style: Style): number {
+ if (pool <= 12) return pool;
+ const share = style === 'minimal' ? .35 : style === 'magazine' ? .5 : .75;
+ return Math.min(pool, Math.max(12, Math.min(220, Math.round(pool * share))));
+}
 
 export function sortPhotos(photos: Photo[], order: 'date' | 'name' | 'custom'): Photo[] {
  const byName = (a: Photo, b: Photo) => a.name.localeCompare(b.name, undefined, {numeric: true});
@@ -277,10 +288,10 @@ function strongest(photos: Photo[]): number {
 }
 
 export interface AutoResult { spreads: Spread[]; cover?: Spread; used: number }
-/** Designs a whole book. */
-export function autoDesign(all: Photo[], spec: Spec, o: WizardOptions, aspectOf: AspectOf, defaults: Defaults = baseDefaults(), used?: Set<string>): AutoResult {
+/** Designs a whole book, from the photos the options select or from a list already chosen and ordered. */
+export function autoDesign(all: Photo[], spec: Spec, o: WizardOptions, aspectOf: AspectOf, defaults: Defaults = baseDefaults(), used?: Set<string>, chosen?: Photo[]): AutoResult {
  const rng = random(o.seed);
- let ordered = sortPhotos(selectPhotos(all, o.filter, used), o.order);
+ let ordered = chosen ? chosen.slice() : sortPhotos(selectPhotos(all, o.filter, used), o.order);
  const coverPhoto = ordered.find(p => p.role === 'cover');
  let cover: Spread | undefined;
  if (coverPhoto && spec.cover) {
@@ -298,9 +309,20 @@ export function autoDesign(all: Photo[], spec: Spec, o: WizardOptions, aspectOf:
  let kinds: {kind: SpreadKind; side?: 'left' | 'right'}[];
  if (o.pages > 0) kinds = bookKinds(spec.start, o.pages);
  else {
-  const per = (min + max) / 2;
+  const per = presetStyle(o.style) ? PER_SPREAD[o.style] : (min + max) / 2;
   const spreads = Math.max(1, Math.ceil(restCount / per)) + panos.length;
   kinds = bookKinds(spec.start, spreads * 2 + (spec.start === 'right' ? 2 : 0));
+ }
+ if (presetStyle(o.style)) {
+  // Panoramas stay in story order and get a spread to themselves from the planner; a cover photo without a cover leads.
+  const all = units.flatMap(u => u.photos);
+  const plan = planSpreads(all, kinds, spec, o.style, aspectOf, o.seed);
+  const spreads = plan.map(p => {
+   const s = makeSpread(p.kind, p.side);
+   if (p.layout) s.items = layoutItems(p.layout, p.photos.map(x => x.id), spec, p.kind, aspectOf, defaults);
+   return s;
+  });
+  return {spreads, cover, used: plan.reduce((n, p) => n + p.photos.length, 0)};
  }
  // Panoramas take whole spreads; place them among the regular ones by capture time.
  const regularSlots = kinds.map((k, i) => ({...k, i}));
@@ -324,7 +346,7 @@ export function autoDesign(all: Photo[], spec: Spec, o: WizardOptions, aspectOf:
  }
  const spreads = planned.map((p, i) => {
   const s = makeSpread(p.kind, p.side);
-  const style = o.style === 'mixed' ? (rng() < .4 ? 'bold' : 'clean') : o.style;
+  const style: 'clean' | 'bold' = o.style === 'mixed' ? (rng() < .4 ? 'bold' : 'clean') : o.style === 'bold' ? 'bold' : 'clean';
   s.items = designSpread(s, spec, {photos: p.photos, style, variety: .5, seed: Math.floor(rng() * 1e9) + i}, {ratio: o.ratio, spacing: o.spacing, defaults}, aspectOf);
   return s;
  });
@@ -335,6 +357,13 @@ export function autoDesign(all: Photo[], spec: Spec, o: WizardOptions, aspectOf:
 export function alternatives(target: Spread, spec: Spec, photos: Photo[], opts: {ratio: Ratio; spacing: number; defaults: Defaults}, aspectOf: AspectOf, count = 12, seed = Date.now()): Item[][] {
  const out: Item[][] = [], seen = new Set<string>();
  const rng = random(seed);
+ // A few airy layouts first (one photo across both pages, a photo beside a white page).
+ if (target.kind !== 'cover' && photos.length <= 8) for (const style of ['minimal', 'magazine'] as const)
+  for (const l of spreadChoices(photos, spec, target.kind, style, aspectOf).slice(0, 2)) {
+   const items = layoutItems(l, photos.map(p => p.id), spec, target.kind, aspectOf, opts.defaults);
+   const sig = items.map(it => it.t === 'block' ? `${Math.round(it.x)},${Math.round(it.y)},${Math.round(it.w)},${Math.round(it.h)}:${sigNode(it.root)}` : '').join('|');
+   if (items.length && !seen.has(sig)) {seen.add(sig); out.push(items);}
+  }
  const variants: SpreadPlan[] = [];
  const k = photos.length;
  for (const style of ['clean', 'bold'] as const) {

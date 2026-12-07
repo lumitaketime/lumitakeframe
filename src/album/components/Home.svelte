@@ -142,7 +142,7 @@
   </section>
   {#if creating}
    <form class="new-project" onsubmit={e => {e.preventDefault(); void create();}}>
-    <label class="field">{t('專案名稱（例如客戶姓名＋日期）', 'Project name (e.g. client and date)')}<input bind:value={name} placeholder={t('王小明與陳小華 2026-10-10', 'Alex & Sam 2026-10-10')} {@attach el => el.focus()}/></label>
+    <label class="field">{t('專案名稱（例如人名或主題＋日期）', 'Project name (e.g. names or subject and date)')}<input bind:value={name} placeholder={t('王小明與陳小華 2026-10-10', 'Alex & Sam 2026-10-10')} {@attach el => el.focus()}/></label>
     <label class="toggle"><input type="checkbox" bind:checked={keep}/> {t('把原檔也存進此裝置', 'Also store originals on this device')}</label>
     <p class="hint">{keep ? t('可以隨時在此裝置（含 iPad）匯出印刷檔，但會佔用較多儲存空間。', 'Print export works any time on this device (including iPad) but uses more storage.')
      : t('只存預覽圖，節省空間；之後匯出印刷檔時，若瀏覽器已關閉過，需要重新選取原始照片資料夾。', 'Only previews are stored to save space; after the browser restarts you relink the original folder before print export.')}</p>
@@ -174,7 +174,7 @@
      <div class="first-run" data-testid="first-run">
       <h2>{t('第一次使用？三步就能做好', 'New here? Three steps')}</h2>
       <ol>
-       <li><b>{t('新增專案', 'New project')}</b><span>{t('一位客戶或一次拍攝一個專案，名稱寫客戶和日期就好。', 'One per client or shoot; name it with the client and date.')}</span></li>
+       <li><b>{t('新增專案', 'New project')}</b><span>{t('一次拍攝一個專案，名稱寫人名或主題和日期就好。', 'One per shoot; name it with the names or subject and the date.')}</span></li>
        <li><b>{t('匯入照片', 'Import photos')}</b><span>{t('選整個資料夾，照片只在這台裝置處理，不會上傳。', 'Choose the whole folder; photos stay on this device.')}</span></li>
        <li><b>{t('選要做什麼', 'Choose what to make')}</b><span>{t('相簿、IG 貼文、卡片、掛畫或幻燈片，自動排好再微調。', 'An album, Instagram post, card, wall art or slideshow: laid out for you, then refine.')}</span></li>
       </ol>

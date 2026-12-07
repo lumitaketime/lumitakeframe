@@ -88,12 +88,12 @@
  }
  const modes: [ExportMode, string, string, string, string][] = post ? [
   ['social', 'IG 圖片', 'Instagram images', '每張一個 JPG（1080 px 寬），依輪播順序編號 01、02…', 'One 1080 px JPG per slide, numbered 01, 02… in carousel order'],
-  ['pdf', '客戶校對 PDF', 'Proof PDF', '一份 PDF，給客戶看稿', 'One PDF for the client to review'],
+  ['pdf', '校稿 PDF', 'Proof PDF', '一份 PDF，方便看稿', 'One PDF to review'],
  ] : [
   ['print', '印刷跨頁', 'Print spreads', '整個跨頁一個檔案，含出血，用原檔輸出', 'One file per spread with bleed, from originals'],
   ['splits', '單頁分割', 'Split pages', '每頁一個檔案（印廠要求分頁時使用）', 'One file per page, for labs that want split pages'],
   ['web', '網頁／社群', 'Web & social', 'sRGB 小尺寸 JPG，可加浮水印', 'Small sRGB JPGs with an optional watermark'],
-  ['pdf', '客戶校對 PDF', 'Proof PDF', '一份 PDF，給客戶看稿與標註修改', 'One PDF for the client to review'],
+  ['pdf', '校稿 PDF', 'Proof PDF', '一份 PDF，方便看稿與標註修改', 'One PDF to review and mark up'],
  ];
 </script>
 
@@ -121,7 +121,7 @@
     {/if}
    {:else if mode === 'print' || mode === 'splits'}
     <label class="field">{t('JPG 品質', 'JPEG quality')} <span>{Math.round(quality * 100)}</span><input type="range" min=".7" max="1" step=".01" bind:value={quality}/></label>
-    <label class="toggle"><input type="checkbox" bind:checked={fileNames}/> {t('在照片上印檔名（給客戶挑片用）', 'Print file names on photos (for client review)')}</label>
+    <label class="toggle"><input type="checkbox" bind:checked={fileNames}/> {t('在照片上印檔名（挑片用）', 'Print file names on photos (for picking)')}</label>
    {:else if mode === 'web'}
     <label class="field">{t('長邊像素', 'Long edge')}<select bind:value={webEdge}>{#each [1080, 1600, 2048, 3000] as v (v)}<option value={v}>{v} px</option>{/each}</select></label>
     <label class="field">{t('浮水印文字', 'Watermark')}<input bind:value={watermark} placeholder="© Studio"/></label>

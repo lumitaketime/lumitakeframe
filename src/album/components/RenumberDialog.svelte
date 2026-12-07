@@ -96,7 +96,7 @@
    <h2 id="renumber-title">{t('依相簿順序輸出照片', 'Photos in album order')}</h2>
    <button class="icon-btn" onclick={onclose} disabled={running} aria-label={t('關閉', 'Close')}>✕</button>
   </div>
-  <p class="hint">{t('照著相簿排好的順序，把照片檔重新編號命名後輸出，例如交給客戶或印廠的精修檔。相簿本身不受影響。', 'Exports the photo files renumbered in the order they appear in the album, for example to deliver retouched files. The album itself is unchanged.')}</p>
+  <p class="hint">{t('照著相簿排好的順序，把照片檔重新編號命名後輸出，例如要交付或送印的精修檔。相簿本身不受影響。', 'Exports the photo files renumbered in the order they appear in the album, for example to deliver retouched files. The album itself is unchanged.')}</p>
 
   <div class="rn-grid">
    <section>

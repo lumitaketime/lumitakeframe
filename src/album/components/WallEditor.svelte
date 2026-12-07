@@ -338,9 +338,9 @@
      {#each ['#e9e4dc', '#f4f2ee', '#d9dcd6', '#c9d3d8', '#3c4148', '#e6d6c3'] as c (c)}<button class="swatch" style:background={c} onclick={() => store.edit(() => {wall.wallColor = c;})} aria-label={c}></button>{/each}</div>
    {:else}
     <button class="btn" onclick={() => calibrating = []}>📏 {t('校準尺寸', 'Calibrate size')}</button>
-    <p class="hint">{t('客戶的房間照片需要校準一次，作品才會以真實比例顯示。', 'Calibrate a client room photo once so prints show at their real size.')}</p>
+    <p class="hint">{t('自己上傳的房間照片需要校準一次，作品才會以真實比例顯示。', 'Calibrate an uploaded room photo once so prints show at their real size.')}</p>
    {/if}
-   <p class="hint">{t('在下方「房間」分頁可換房間或上傳客戶的房間照片。', 'Change rooms or upload a client’s room photo in the Rooms tab below.')}</p>
+   <p class="hint">{t('在下方「房間」分頁可換房間或上傳房間照片。', 'Change rooms or upload a room photo in the Rooms tab below.')}</p>
   </section>
   <section>
    <h3>{t('匯出', 'Export')}</h3>

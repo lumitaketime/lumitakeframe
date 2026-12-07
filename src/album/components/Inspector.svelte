@@ -189,13 +189,13 @@
   </section>
   <section>
    <h3>{t('修訂備註', 'Revision notes')} <small>{notes.filter(n => !n.done).length}/{notes.length}</small></h3>
-   {#if !notes.length}<p class="hint">{t('用「備註」在跨頁上標記客戶的修改要求。', 'Use Note to pin a client’s change request on the spread.')}</p>{/if}
+   {#if !notes.length}<p class="hint">{t('用「備註」在跨頁上標記要修改的地方。', 'Use Note to pin a change on the spread.')}</p>{/if}
    {#each notes as n, i (n.id)}
     <div class="note-row" class:done={n.done} class:focus={focusNote === n.id}>
      <span class="note-num">{i + 1}</span>
      <textarea rows="2" bind:value={n.text} placeholder={t('修改內容…', 'What to change…')} onchange={() => store.commit()} {@attach el => {if (focusNote === n.id) {el.focus(); focusNote = '';}}}></textarea>
      <div class="note-actions">
-      <select bind:value={n.from} onchange={() => store.commit()}><option value="client">{t('客戶', 'Client')}</option><option value="studio">{t('工作室', 'Studio')}</option></select>
+      <select bind:value={n.from} onchange={() => store.commit()}><option value="client">{t('修改要求', 'Change')}</option><option value="studio">{t('工作備註', 'Note')}</option></select>
       <label><input type="checkbox" bind:checked={n.done} onchange={() => store.commit()}/> {t('完成', 'Done')}</label>
       <button class="small-btn" onclick={() => store.edit(() => {spread.notes = spread.notes.filter(x => x.id !== n.id);})}>✕</button>
      </div>

@@ -228,7 +228,7 @@
   {:else if tab !== 'room'}
    <button class="btn block" onclick={() => addAssets(tab as AssetKind)}><Icon name="plus" size={16}/>{t('加入檔案', 'Add files')}</button>
   {:else}
-   <button class="btn block" onclick={() => addAssets('room')}><Icon name="plus" size={16}/>{t('加入客戶房間照片', 'Add client room photo')}</button>
+   <button class="btn block" onclick={() => addAssets('room')}><Icon name="plus" size={16}/>{t('加入房間照片', 'Add a room photo')}</button>
   {/if}
  </div>
 </section>

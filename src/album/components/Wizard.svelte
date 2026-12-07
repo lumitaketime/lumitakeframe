@@ -1,40 +1,104 @@
 <script lang="ts">
- // Auto design wizard: chooses photos, splits them into spreads at natural breaks in the
- // story and lays out every spread. Settings can be saved as presets.
- import {autoDesign, defaultWizard, selectPhotos, sortPhotos, type WizardOptions} from '../autodesign.ts';
+ // Auto design, kept simple: choose a look, let the smart pick choose and order the photos (the
+ // best of each moment, near-duplicates left out, the whole day covered), check them at a glance
+ // and click any photo to add or leave it out. The finer settings fold away.
+ import {onMount} from 'svelte';
+ import {autoDesign, defaultWizard, perSpread, presetStyle, selectPhotos, smartCount, sortPhotos, type Style, type WizardOptions} from '../autodesign.ts';
  import {store} from '../store.svelte.ts';
- import {t} from '../i18n.svelte.ts';
- import {uid} from '../model.ts';
+ import {t, ui} from '../i18n.svelte.ts';
+ import {uid, type Photo} from '../model.ts';
  import {leaves} from '../layout.ts';
  import {thumbUrls} from '../cache.svelte.ts';
+ import {pickLocal, type PhotoFeatures, type PickResult} from '../social.ts';
+ import {featuresFor} from '../post.ts';
+ import Icon from './Icon.svelte';
 
  let {onclose}: {onclose: () => void} = $props();
  const design = store.design!;
- const last = (() => {try {return JSON.parse(localStorage.getItem('album-wizard') ?? 'null') as WizardOptions | null;} catch {return null;}})();
+ const last = (() => {try {return JSON.parse(localStorage.getItem('album-wizard') ?? 'null') as (WizardOptions & {source?: Source}) | null;} catch {return null;}})();
+ type Source = 'smart' | 'all' | 'selected';
  let o = $state<WizardOptions>({...defaultWizard(), ...(last ?? {}), spacing: last?.spacing ?? design.spec.spacing, seed: Math.floor(Math.random() * 1e9)});
+ let source = $state<Source>(store.photoSel.length > 1 ? 'selected' : last?.source === 'all' ? 'all' : 'smart');
  let mode = $state<'replace' | 'append'>(design.spreads.some(s => s.items.length) ? 'append' : 'replace');
  let presetName = $state('');
+ let more = $state(false);
  const project = store.project!;
  const used = $derived.by(() => {
   const set = new Set<string>();
   if (mode === 'append') for (const s of [...design.spreads, ...(design.cover ? [design.cover] : [])]) for (const it of s.items) if (it.t === 'block') for (const l of leaves(it.root)) set.add(l.photo);
   return set;
  });
- const chosen = $derived(sortPhotos(selectPhotos(project.photos, o.filter, mode === 'append' ? used : new Set()), o.order).filter(p => mode !== 'append' || !used.has(p.id)));
- const estimate = $derived(o.pages > 0 ? o.pages : Math.max(2, Math.ceil(chosen.length / ((o.min + o.max) / 2)) * 2));
- const fixedTooMany = $derived(o.pages > 0 && chosen.length > o.pages / 2 * Math.max(o.min, o.max) * 1.4);
+ /** Photos the settings allow, in time order. */
+ const pool = $derived(sortPhotos(selectPhotos(project.photos, o.filter, mode === 'append' ? used : new Set()), 'date').filter(p => mode !== 'append' || !used.has(p.id)));
+ const per = $derived(perSpread(o));
+ const autoPages = $derived(o.pages <= 0);
+ const want = $derived(autoPages ? smartCount(pool.length, o.style) : Math.max(1, Math.round(o.pages / 2 * per)));
+
+ // ---- The smart pick ----
+ let features = $state.raw<Map<string, PhotoFeatures> | null>(null);
+ let analysing = $state('');
+ let pick = $state.raw<PickResult | null>(null);
+ onMount(() => {
+  void featuresFor(project.photos, (d, n) => {analysing = t(`正在看照片 ${d}/${n}…`, `Looking at photos ${d}/${n}…`);}).then(f => {features = f; analysing = '';});
+ });
+ // Picking runs a moment after the settings settle, so dragging a slider stays smooth.
+ $effect(() => {
+  const f = features, list = pool, count = want, seed = o.seed;
+  if (!f || source !== 'smart') return;
+  const timer = setTimeout(() => {pick = pickLocal({pool: list, count, style: 'editorial', features: f, seed, lang: ui.lang}, store.aspectOf);}, 120);
+  return () => clearTimeout(timer);
+ });
+ /** Photos added or left out by hand; they win over the pick. */
+ let added = $state<string[]>([]), removed = $state<string[]>([]);
+ const time = (p: Photo) => p.taken ?? p.modified;
+ const chosen = $derived.by((): Photo[] => {
+  let base: Photo[];
+  if (source === 'smart') base = (pick?.ids ?? []).map(id => store.photo(id)).filter((p): p is Photo => !!p && pool.includes(p));
+  else if (source === 'selected') {const set = new Set(store.photoSel); base = sortPhotos(pool.filter(p => set.has(p.id)), o.order);}
+  else base = sortPhotos(pool, o.order);
+  const out = new Set(removed);
+  const list = base.filter(p => !out.has(p.id));
+  // Photos added by hand go where their capture time puts them (after the opening photo).
+  for (const id of added) {
+   const p = store.photo(id);
+   if (!p || list.includes(p) || !pool.includes(p)) continue;
+   let at = list.findIndex((q, i) => i > 0 && time(q) > time(p));
+   if (at < 0) at = list.length;
+   list.splice(Math.max(1, Math.min(at, list.length)), 0, p);
+  }
+  return list;
+ });
+ const position = $derived(new Map(chosen.map((p, i) => [p.id, i + 1])));
+ const pages = $derived(autoPages ? Math.max(2, Math.ceil(chosen.length / per) * 2) : o.pages);
+ function toggle(p: Photo) {
+  if (position.has(p.id)) {added = added.filter(id => id !== p.id); if (!removed.includes(p.id)) removed = [...removed, p.id];}
+  else {removed = removed.filter(id => id !== p.id); if (!added.includes(p.id)) added = [...added, p.id];}
+ }
+ function repick() { o.seed = Math.floor(Math.random() * 1e9); added = []; removed = []; }
+ const reason = (p: Photo) => pick?.reasons[p.id] ?? '';
+ /** Only chosen photos, or every photo the settings allow (chosen ones lit). */
+ let showAll = $state(false);
+ const shown = $derived(showAll ? pool : chosen);
+
+ const styles: {id: Style; zh: string; en: string; dzh: string; den: string}[] = [
+  {id: 'minimal', zh: '極簡留白', en: 'Minimal', dzh: '每個跨頁一兩張，大量留白、整張跨兩頁、滿版配空白頁', den: 'One or two photos a spread: white space, one photo across both pages, full bleed beside a white page'},
+  {id: 'magazine', zh: '雜誌感', en: 'Magazine', dzh: '每個跨頁約三張，像精選的 IG 輪播，仍有呼吸感', den: 'About three photos a spread, like a curated carousel, still airy'},
+  {id: 'mixed', zh: '經典滿頁', en: 'Classic', dzh: '每個跨頁四到六張，照片多時用', den: 'Four to six photos a spread, for many photos'},
+ ];
+ const classic = $derived(!presetStyle(o.style));
 
  function run() {
-  if (!chosen.length) {store.notify(t('沒有符合條件的照片', 'No photos match these settings')); return;}
+  if (!chosen.length) {store.notify(t('沒有選到照片', 'No photos are chosen')); return;}
   const snapshot = $state.snapshot(o) as WizardOptions;
-  try {localStorage.setItem('album-wizard', JSON.stringify(snapshot));} catch {/* optional */}
+  try {localStorage.setItem('album-wizard', JSON.stringify({...snapshot, source}));} catch {/* optional */}
   const keep = design.spreads.filter(s => s.items.length || s.notes.length);
   const appending = mode === 'append' && keep.length > 0;
-  // Appended pages are whole spreads; a closing single page moves to the end of the book.
-  const r = autoDesign(project.photos, appending ? {...design.spec, start: 'left'} : design.spec, snapshot, store.aspectOf, store.user.defaults, mode === 'append' ? used : undefined);
+  // The smart pick and hand choices go in as they are; the options keep the page count.
+  const r = autoDesign(project.photos, appending ? {...design.spec, start: 'left'} : design.spec, {...snapshot, pages: autoPages ? 0 : o.pages}, store.aspectOf, store.user.defaults, mode === 'append' ? used : undefined, $state.snapshot(chosen) as Photo[]);
   store.edit(() => {
    if (!appending) {design.spreads = r.spreads; if (r.cover) design.cover = r.cover;}
    else {
+    // Appended pages are whole spreads; a closing single page moves to the end of the book.
     const closing = keep[keep.length - 1].kind === 'single' && keep[keep.length - 1].side === 'left' && keep.length > 1 ? keep.pop() : undefined;
     design.spreads = [...keep, ...r.spreads, ...(closing ? [closing] : [])];
     if (r.cover && !design.cover?.items.length) design.cover = r.cover;
@@ -57,58 +121,106 @@
  const ratios = [['original', '原比例', 'Original'], ['mixed', '3:2 混排', '3:2 mixed'], ['h32', '3:2 全橫', '3:2 horizontal'], ['v32', '3:2 全直', '3:2 vertical'], ['square', '1:1 方形', '1:1 square']] as const;
 </script>
 
+{#snippet look(id: Style)}
+ <svg viewBox="0 0 64 30" aria-hidden="true">
+  <rect class="page" x="1" y="1" width="62" height="28"/><line class="fold" x1="32" y1="1" x2="32" y2="29"/>
+  {#if id === 'minimal'}<rect class="ph" x="11" y="6" width="42" height="18"/>
+  {:else if id === 'magazine'}<rect class="ph" x="5" y="5" width="22" height="20"/><rect class="ph" x="37" y="4" width="22" height="10"/><rect class="ph" x="37" y="16" width="22" height="10"/>
+  {:else}{#each [[3, 3], [17, 3], [3, 16], [17, 16], [35, 3], [49, 3], [35, 16], [49, 16]] as [x, y] (x * 100 + y)}<rect class="ph" x={x} y={y} width="12" height="11"/>{/each}{/if}
+ </svg>
+{/snippet}
+
 <div class="modal-back" role="presentation" onclick={e => {if (e.target === e.currentTarget) onclose();}}>
- <div class="modal" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
+ <div class="modal wide wizard" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
   <div class="modal-head">
-   <h2 id="wizard-title">✦ {t('自動排版精靈', 'Auto design wizard')}</h2>
-   <button class="icon-btn" onclick={onclose} aria-label={t('關閉', 'Close')}>✕</button>
+   <h2 id="wizard-title">{t('自動排版', 'Auto design')}</h2>
+   <button class="icon-btn" onclick={onclose} aria-label={t('關閉', 'Close')}><Icon name="close"/></button>
   </div>
-  {#if store.user.presets.length}
-   <div class="preset-row">
-    <select onchange={e => usePreset(e.currentTarget.value)} aria-label={t('套用預設', 'Use preset')}>
-     <option value="">{t('套用已存的預設…', 'Use a saved preset…')}</option>
-     {#each store.user.presets as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
-    </select>
-    <details class="manage"><summary>{t('管理', 'Manage')}</summary>{#each store.user.presets as p (p.id)}<div class="tag-row"><span>{p.name}</span><button class="small-btn" onclick={() => deletePreset(p.id)}>✕</button></div>{/each}</details>
+
+  <div class="wiz-styles" role="radiogroup" aria-label={t('風格', 'Look')}>
+   {#each styles as s (s.id)}
+    <button class="wiz-style" class:on={o.style === s.id || (s.id === 'mixed' && classic)} role="radio" aria-checked={o.style === s.id || (s.id === 'mixed' && classic)} onclick={() => o.style = s.id} data-testid="wiz-style-{s.id}">
+     {@render look(s.id)}<strong>{t(s.zh, s.en)}</strong><small>{t(s.dzh, s.den)}</small>
+    </button>
+   {/each}
+  </div>
+
+  <div class="wiz-row">
+   <div class="seg" role="group" aria-label={t('照片', 'Photos')}>
+    <button class:on={source === 'smart'} onclick={() => source = 'smart'} data-testid="wiz-smart">✦ {t('智慧挑選', 'Smart pick')}</button>
+    <button class:on={source === 'all'} onclick={() => source = 'all'}>{t('全部照片', 'All photos')}</button>
+    {#if store.photoSel.length}<button class:on={source === 'selected'} onclick={() => source = 'selected'}>{t(`選取的 ${store.photoSel.length} 張`, `${store.photoSel.length} selected`)}</button>{/if}
    </div>
-  {/if}
-  <h3>1 · {t('選擇照片', 'Choose photos')}</h3>
-  <div class="spec-grid">
-   <label class="field">{t('最低星等', 'Minimum rating')}<select bind:value={o.filter.minRating}>{#each [0, 1, 2, 3, 4, 5] as r (r)}<option value={r}>{r ? '★'.repeat(r) + t(' 以上', ' or more') : t('全部照片', 'All photos')}</option>{/each}</select></label>
-   <label class="field">{t('章節標籤', 'Chapter tag')}<select bind:value={o.filter.tag}><option value="">{t('不限', 'Any')}</option>{#each project.tags as tg (tg)}<option value={tg}>{tg}</option>{/each}</select></label>
-   <label class="toggle"><input type="checkbox" bind:checked={o.filter.favorites}/> {t('只用最愛 ♥', 'Favourites only ♥')}</label>
-   <label class="field">{t('排列順序', 'Order')}<select bind:value={o.order}><option value="date">{t('拍攝時間（建議）', 'Capture time (recommended)')}</option><option value="name">{t('檔名', 'File name')}</option><option value="custom">{t('自訂順序（圖池排列）', 'Custom (photo pool order)')}</option></select></label>
+   <label class="wiz-pages">{t('頁數', 'Pages')}
+    <input type="range" min="0" max="120" step="2" bind:value={o.pages} aria-label={t('頁數', 'Pages')}/>
+    <b>{autoPages ? t(`自動（約 ${pages} 頁）`, `Auto (about ${pages})`) : t(`${o.pages} 頁`, `${o.pages} pages`)}</b>
+   </label>
   </div>
-  <div class="wizard-preview">
-   {#each chosen.slice(0, 18) as p (p.id)}{#if thumbUrls[p.id]}<img src={thumbUrls[p.id]} alt=""/>{/if}{/each}
-   <span>{chosen.length} {t('張照片', 'photos')}</span>
+  <p class="hint">
+   {#if source === 'smart'}
+    {analysing || t(`從 ${pool.length} 張裡挑出 ${chosen.length} 張：每個時段最好的、相似的連拍只留一張，第一張當開場、當天後段的直幅收尾。點照片可以加入或拿掉。`, `${chosen.length} of ${pool.length} photos: the best of each part of the day, one of each burst, a strong opener and a late portrait to close. Click a photo to add or leave it out.`)}
+   {:else}
+    {t(`用 ${chosen.length} 張照片，依${o.order === 'date' ? '拍攝時間' : o.order === 'name' ? '檔名' : '圖池順序'}排列。點照片可以拿掉。`, `${chosen.length} photos in ${o.order === 'date' ? 'capture' : o.order === 'name' ? 'file name' : 'pool'} order. Click a photo to leave it out.`)}
+   {/if}
+  </p>
+
+  <div class="wiz-photos" data-testid="wiz-photos">
+   {#each shown as p (p.id)}
+    {@const n = position.get(p.id)}
+    <button class="wiz-photo" class:off={!n} onclick={() => toggle(p)} title={n ? (reason(p) || t('點一下拿掉', 'Click to leave out')) : t('點一下加入', 'Click to add')}>
+     {#if thumbUrls[p.id]}<img src={thumbUrls[p.id]} alt=""/>{/if}
+     {#if n}<span class="wiz-num">{n}</span>{/if}
+    </button>
+   {:else}
+    <p class="hint">{analysing || t('沒有符合條件的照片。', 'No photos match.')}</p>
+   {/each}
   </div>
-  <h3>2 · {t('版面', 'Layout')}</h3>
-  <div class="spec-grid">
-   <label class="field">{t('頁數', 'Pages')}<input type="number" min="0" max="200" step="2" bind:value={o.pages}/><em>{o.pages ? '' : t(`0 = 依照片數自動決定（約 ${estimate} 頁）`, `0 = from the photo count (about ${estimate} pages)`)}</em></label>
-   <label class="field">{t('每跨頁照片數', 'Photos per spread')}<span class="range-pair"><input type="number" min="1" max="12" bind:value={o.min}/> – <input type="number" min="1" max="16" bind:value={o.max}/></span></label>
-   <label class="field">{t('照片比例', 'Photo ratio')}<select bind:value={o.ratio}>{#each ratios as [v, zh, en] (v)}<option value={v}>{t(zh, en)}</option>{/each}</select></label>
-   <label class="field">{t('照片間距', 'Spacing')}<input type="number" min="0" max="30" step=".5" bind:value={o.spacing}/> <small>mm</small></label>
+  <div class="wiz-row small">
+   <label class="toggle"><input type="checkbox" bind:checked={showAll}/> {t('也顯示沒選到的照片', 'Show photos not chosen too')}</label>
+   <span class="tabs-fill"></span>
+   {#if source === 'smart'}<button class="chip ghost" onclick={repick}><Icon name="sparkle" size={14}/>{t('重新挑選', 'Pick again')}</button>{/if}
+   {#if added.length || removed.length}<button class="chip ghost" onclick={() => {added = []; removed = [];}}>{t('還原手動調整', 'Undo my changes')}</button>{/if}
   </div>
-  <div class="seg style-seg">
-   <button class:on={o.style === 'clean'} onclick={() => o.style = 'clean'}><strong>{t('簡潔', 'Clean')}</strong><small>{t('留白、置中、外框貼合照片', 'White space, centred, tight frames')}</small></button>
-   <button class:on={o.style === 'bold'} onclick={() => o.style = 'bold'}><strong>{t('大膽', 'Bold')}</strong><small>{t('滿版出血、主圖放大', 'Full bleed, large hero images')}</small></button>
-   <button class:on={o.style === 'mixed'} onclick={() => o.style = 'mixed'}><strong>{t('混合', 'Mixed')}</strong><small>{t('兩種風格交錯', 'Alternates both styles')}</small></button>
-  </div>
-  {#if fixedTooMany}<p class="hint warn">{t('照片數量遠多於固定頁數能容納的量，每頁會很擠；可提高星等門檻或增加頁數。', 'There are far more photos than the fixed page count holds comfortably; raise the rating filter or add pages.')}</p>{/if}
+
   {#if design.spreads.some(s => s.items.length)}
-   <h3>3 · {t('目前相簿已有內容', 'This design already has spreads')}</h3>
    <div class="seg">
-    <button class:on={mode === 'append'} onclick={() => mode = 'append'}>{t('接在後面（只用未使用的照片）', 'Append (unused photos only)')}</button>
+    <button class:on={mode === 'append'} onclick={() => mode = 'append'}>{t('接在後面（只用還沒用的照片）', 'Append (unused photos only)')}</button>
     <button class:on={mode === 'replace'} onclick={() => mode = 'replace'}>{t('全部重排', 'Replace everything')}</button>
    </div>
   {/if}
-  <p class="hint">{t('提示：標記 C 的照片會放封面、M 會成為跨頁主圖、P 會獨佔一個滿版跨頁、同 G 群組的照片會排在同一跨頁。', 'Tip: C photos go on the cover, M becomes the hero of its spread, P gets a full-bleed spread and photos in one G group share a spread.')}</p>
-  <div class="modal-actions">
+
+  <details class="wiz-more" bind:open={more}>
+   <summary>{t('更多設定', 'More settings')}</summary>
+   {#if store.user.presets.length}
+    <div class="preset-row">
+     <select onchange={e => usePreset(e.currentTarget.value)} aria-label={t('套用預設', 'Use preset')}>
+      <option value="">{t('套用已存的預設…', 'Use a saved preset…')}</option>
+      {#each store.user.presets as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+     </select>
+     <details class="manage"><summary>{t('管理', 'Manage')}</summary>{#each store.user.presets as p (p.id)}<div class="tag-row"><span>{p.name}</span><button class="small-btn" onclick={() => deletePreset(p.id)}>✕</button></div>{/each}</details>
+    </div>
+   {/if}
+   <div class="spec-grid">
+    <label class="field">{t('排列順序（全部照片時）', 'Order (all photos)')}<select bind:value={o.order}><option value="date">{t('拍攝時間', 'Capture time')}</option><option value="name">{t('檔名', 'File name')}</option><option value="custom">{t('圖池順序', 'Photo pool order')}</option></select></label>
+    <label class="field">{t('最低星等', 'Minimum rating')}<select bind:value={o.filter.minRating}>{#each [0, 1, 2, 3, 4, 5] as r (r)}<option value={r}>{r ? '★'.repeat(r) + t(' 以上', ' or more') : t('不限', 'Any')}</option>{/each}</select></label>
+    <label class="field">{t('章節標籤', 'Chapter tag')}<select bind:value={o.filter.tag}><option value="">{t('不限', 'Any')}</option>{#each project.tags as tg (tg)}<option value={tg}>{tg}</option>{/each}</select></label>
+    <label class="toggle"><input type="checkbox" bind:checked={o.filter.favorites}/> {t('只用最愛 ♥', 'Favourites only ♥')}</label>
+    {#if classic}
+     <label class="field">{t('每跨頁照片數', 'Photos per spread')}<span class="range-pair"><input type="number" min="1" max="12" bind:value={o.min}/> – <input type="number" min="1" max="16" bind:value={o.max}/></span></label>
+     <label class="field">{t('經典版面', 'Classic look')}<select bind:value={o.style}><option value="mixed">{t('留白與滿版交錯', 'Clean and bold, mixed')}</option><option value="clean">{t('留白', 'Clean')}</option><option value="bold">{t('滿版', 'Bold')}</option></select></label>
+     <label class="field">{t('照片比例', 'Photo ratio')}<select bind:value={o.ratio}>{#each ratios as [v, zh, en] (v)}<option value={v}>{t(zh, en)}</option>{/each}</select></label>
+     <label class="field">{t('照片間距', 'Spacing')}<input type="number" min="0" max="30" step=".5" bind:value={o.spacing}/> <small>mm</small></label>
+    {/if}
+   </div>
+   <p class="hint">{t('照片標記：C 放封面、M 是跨頁主角、P 獨佔一個滿版跨頁、同一 G 群組排在同一跨頁。', 'Photo marks: C goes on the cover, M leads its spread, P gets a full-bleed spread, one G group shares a spread.')}</p>
    <form class="pin-row" onsubmit={e => {e.preventDefault(); savePreset();}}><input bind:value={presetName} placeholder={t('預設名稱', 'Preset name')}/><button class="btn">{t('存為預設', 'Save preset')}</button></form>
+  </details>
+
+  <div class="modal-actions">
+   <span class="hint">{t(`${chosen.length} 張照片 · 約 ${pages} 頁`, `${chosen.length} photos · about ${pages} pages`)}</span>
    <span class="tabs-fill"></span>
    <button class="btn" onclick={onclose}>{t('取消', 'Cancel')}</button>
-   <button class="btn primary" onclick={run} disabled={!chosen.length}>✦ {t('開始排版', 'Design it')}</button>
+   <button class="btn primary" onclick={run} disabled={!chosen.length || (source === 'smart' && !pick)} data-testid="wiz-run"><Icon name="wand" size={16}/>{t('開始排版', 'Design it')}</button>
   </div>
  </div>
 </div>

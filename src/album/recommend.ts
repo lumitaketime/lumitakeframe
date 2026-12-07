@@ -7,10 +7,11 @@ import {block, leaf, uid} from './model.ts';
 import {cached, designBlock, designSpread, picker, random, spreadPhotos, type SpreadPlan} from './autodesign.ts';
 import {blockLayout, leaves, placePhoto, ratioAspect, type AspectOf} from './layout.ts';
 import {bleedArea, designArea, geometry} from './units.ts';
+import {layoutItems, spreadChoices} from './spreads.ts';
 
 export type Scope = 'spread' | 'left' | 'right';
-/** auto mixes styles; clean leaves white space; bold uses full-bleed photos; grid is even cells; collage fills the page. */
-export type SuggestStyle = 'auto' | 'clean' | 'bold' | 'grid' | 'collage';
+/** auto mixes styles; minimal uses the airy spread layouts; clean leaves white space; bold uses full-bleed photos; grid is even cells; collage fills the page. */
+export type SuggestStyle = 'auto' | 'minimal' | 'clean' | 'bold' | 'grid' | 'collage';
 export interface SuggestOptions {
  scope: Scope;
  style: SuggestStyle;
@@ -26,7 +27,7 @@ export interface SuggestOptions {
 }
 export const defaultSuggest = (spec: Pick<Spec, 'spacing' | 'buffer'>): SuggestOptions => ({scope: 'spread', style: 'auto', ratio: 'original', spacing: spec.spacing, margin: spec.buffer, hero: 'auto', order: 'keep'});
 export interface SuggestRequest { spread: Spread; spec: Spec; photos: Photo[]; options: SuggestOptions; defaults: Defaults; count: number; seed: number }
-export type SuggestKind = 'clean' | 'bold' | 'grid' | 'collage';
+export type SuggestKind = 'minimal' | 'clean' | 'bold' | 'grid' | 'collage';
 export interface Suggestion { items: Item[]; score: number; kind: SuggestKind; hero: boolean }
 
 /** Photos of a spread split by page side: blocks whose centre lies left of the fold belong to the left page. */
@@ -112,7 +113,16 @@ function build(r: SuggestRequest): Suggestion[] {
  const heroMode = o.hero === 'none' ? false : heroId ? true : undefined;
  const areaOf = (page: Rect & {side: string}) => designArea(spec, page, g.fold);
 
- if (o.style === 'grid' || o.style === 'collage') {
+ // The airy spread layouts (one photo across both pages, a photo beside a white page...).
+ const airy: Built[] = [];
+ if ((o.style === 'minimal' || o.style === 'auto') && !side && k <= 8) {
+  for (const list of orders.slice(0, o.style === 'minimal' ? orders.length : 1))
+   for (const style of ['minimal', 'magazine'] as const)
+    for (const l of spreadChoices(list, spec, r.spread.kind, style, aspectOf).slice(0, o.style === 'minimal' ? 10 : 3))
+     airy.push({items: layoutItems(l, list.map(p => p.id), spec, r.spread.kind, aspectOf, r.defaults), kind: 'minimal', hero: false});
+ }
+ if (o.style === 'minimal') built.push(...airy);
+ else if (o.style === 'grid' || o.style === 'collage') {
   for (const list of orders) built.push(...pageSets(list, twoPages && !side).map(parts => {
    const pages = side ? [g.pages[side === 'left' ? 0 : 1]] : g.pages;
    const items: Item[] = [];
@@ -163,7 +173,19 @@ function build(r: SuggestRequest): Suggestion[] {
   const area = side ? [areaOf(g.pages[side === 'left' ? 0 : 1])] : g.pages.map(areaOf);
   out.push({items: [...b.items, ...keep], kind: b.kind, hero: b.hero, score: score(blocks, area, aspectOf, b.hero, byId, g.fold)});
  }
- return out.sort((a, b) => b.score - a.score).slice(0, r.count);
+ // Airy layouts use less of the page, so the score would always rank them last: keep their own order.
+ if (o.style === 'minimal') return out.slice(0, r.count);
+ const ranked = out.sort((a, b) => b.score - a.score).slice(0, r.count);
+ const extra: Suggestion[] = [];
+ for (const b of airy) {
+  const blocks = b.items.filter((i): i is Block => i.t === 'block'), sig = signature(blocks);
+  if (!blocks.length || seen.has(sig) || extra.length >= 3) continue;
+  seen.add(sig);
+  extra.push({items: [...b.items, ...keep], kind: 'minimal', hero: false, score: 0});
+ }
+ // In the mixed list they come second, fourth and sixth.
+ extra.forEach((e, i) => ranked.splice(Math.min(ranked.length, 1 + i * 2), 0, e));
+ return ranked.slice(0, r.count);
 }
 
 /** How photos are shared between pages: even, one more on either side; wide picks a looser grid. */

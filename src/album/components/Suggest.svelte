@@ -137,8 +137,8 @@
   apply(forward ? (active + 1) % list.length : (active <= 0 ? list.length - 1 : active - 1));
   host?.querySelectorAll('.suggest-card')[active + 1]?.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'smooth'});
  }
- const kindLabel = (s: Suggestion) => s.hero ? t('主角', 'Hero') : ({clean: t('簡潔', 'Clean'), bold: t('滿版', 'Bold'), grid: t('格線', 'Grid'), collage: t('拼貼', 'Collage')})[s.kind];
- const styles: [SuggestStyle, string, string][] = [['auto', '推薦', 'Best'], ['clean', '留白', 'Clean'], ['bold', '滿版', 'Bold'], ['grid', '格線', 'Grid'], ['collage', '拼貼', 'Collage']];
+ const kindLabel = (s: Suggestion) => s.hero ? t('主角', 'Hero') : ({minimal: t('極簡', 'Minimal'), clean: t('簡潔', 'Clean'), bold: t('滿版', 'Bold'), grid: t('格線', 'Grid'), collage: t('拼貼', 'Collage')})[s.kind];
+ const styles: [SuggestStyle, string, string][] = [['auto', '推薦', 'Best'], ['minimal', '極簡', 'Minimal'], ['clean', '留白', 'Clean'], ['bold', '滿版', 'Bold'], ['grid', '格線', 'Grid'], ['collage', '拼貼', 'Collage']];
  const ratios: [Ratio, string, string][] = [['original', '原比例', 'Original'], ['mixed', '混合', 'Mixed'], ['h32', '橫 3:2', '3:2'], ['v32', '直 2:3', '2:3'], ['square', '方形', 'Square']];
 </script>
 

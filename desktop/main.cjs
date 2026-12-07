@@ -85,7 +85,7 @@ function createWindow() {
  // The client display opens on the other screen, full screen, when there is one.
  win.webContents.setWindowOpenHandler(({url}) => {
   if (url.startsWith(ORIGIN) && new URL(url).searchParams.has('display')) {
-   return {action: 'allow', overrideBrowserWindowOptions: {width: 1280, height: 760, minWidth: 320, minHeight: 200, backgroundColor: '#000000', title: t('客戶顯示', 'Client display'), autoHideMenuBar: true}};
+   return {action: 'allow', overrideBrowserWindowOptions: {width: 1280, height: 760, minWidth: 320, minHeight: 200, backgroundColor: '#000000', title: t('預覽視窗', 'Preview window'), autoHideMenuBar: true}};
   }
   if (url.startsWith(ORIGIN) || url.startsWith('blob:')) return {action: 'allow'};
   if (external(url)) void shell.openExternal(url);

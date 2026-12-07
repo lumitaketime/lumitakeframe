@@ -45,9 +45,9 @@
  ];
 </script>
 
-<div class="present-panel" role="dialog" aria-label={t('客戶螢幕', 'Client screen')}>
+<div class="present-panel" role="dialog" aria-label={t('預覽視窗', 'Preview window')}>
  <div class="present-head">
-  <strong>{t('客戶螢幕', 'Client screen')}</strong>
+  <strong>{t('預覽視窗', 'Preview window')}</strong>
   {#if display.connected}
    <span class="present-status on">● {t('已連線', 'Connected')}{display.size.w ? ` · ${display.size.w}×${display.size.h}` : ''}</span>
   {:else}
@@ -57,20 +57,20 @@
  </div>
 
  {#if !display.connected}
-  <p class="hint">{t('在投影機、電視或第二台螢幕上顯示給客戶看的畫面，編輯工具不會出現在上面。', 'Show a clean view on a projector, TV or second monitor; editing tools stay on this screen.')}</p>
-  <button class="btn primary block" onclick={() => void openDisplay()}>⧉ {t('開啟客戶視窗', 'Open client window')}</button>
-  <p class="hint">{t('有第二螢幕時，Chrome 或 Edge 會詢問是否允許「管理視窗」，允許後客戶視窗會自動放到第二螢幕。', 'With a second screen, Chrome or Edge asks to manage windows; allow it and the client window moves there.')}</p>
+  <p class="hint">{t('在投影機、電視或第二台螢幕上只顯示作品，編輯工具不會出現在上面。', 'Show just the work on a projector, TV or second monitor; editing tools stay on this screen.')}</p>
+  <button class="btn primary block" onclick={() => void openDisplay()}>⧉ {t('開啟預覽視窗', 'Open the preview window')}</button>
+  <p class="hint">{t('有第二螢幕時，Chrome 或 Edge 會詢問是否允許「管理視窗」，允許後預覽視窗會自動放到第二螢幕。', 'With a second screen, Chrome or Edge asks to manage windows; allow it and the preview window moves there.')}</p>
  {:else}
-  <div class="seg present-modes" role="group" aria-label={t('客戶看到', 'Client sees')}>
+  <div class="seg present-modes" role="group" aria-label={t('預覽視窗顯示', 'Preview shows')}>
    {#each modes as [m, zh, en, k] (m)}
     <button class:on={display.screen === m} onclick={() => setScreen(m)} title={k ? t(`快捷鍵 ${k}`, `Shortcut ${k}`) : undefined}>{t(zh, en)}{#if k}<kbd>{k}</kbd>{/if}</button>
    {/each}
   </div>
-  <p class="present-now">{t('客戶目前看到：', 'Client sees: ')}<b>{label}</b></p>
+  <p class="present-now">{t('預覽視窗目前顯示：', 'Preview shows: ')}<b>{label}</b></p>
   <p class="hint">{display.screen === 'hold'
-   ? t('定格中：你可以自由瀏覽或修改，客戶畫面不會跟著變。', 'Holding: browse or edit freely; the client screen stays as it is.')
-   : t('跟隨時，客戶會看到你目前的跨頁、選片的照片、掛畫或幻燈片。', 'When following, the client sees your current spread, the photo in the browser, wall art or slideshow.')}</p>
-  {#if !display.fullscreen}<p class="hint warn">{t('客戶視窗還不是全螢幕：在那個視窗雙擊或按 F。', 'The client window is not full screen yet: double-click it or press F there.')}</p>{/if}
+   ? t('定格中：你可以自由瀏覽或修改，預覽視窗不會跟著變。', 'Holding: browse or edit freely; the preview window stays as it is.')
+   : t('跟隨時，預覽視窗顯示你目前的跨頁、選片的照片、掛畫或幻燈片。', 'When following, the preview window shows your current spread, the photo in the browser, wall art or slideshow.')}</p>
+  {#if !display.fullscreen}<p class="hint warn">{t('預覽視窗還不是全螢幕：在那個視窗雙擊或按 F。', 'The preview window is not full screen yet: double-click it or press F there.')}</p>{/if}
 
   <h4>{t('掛畫顯示', 'Wall art')}</h4>
   <div class="seg">
@@ -78,7 +78,7 @@
    <button class:on={display.wallView === 'actual'} onclick={() => setWallView('actual')}>{t('實際尺寸投影', 'Real size')}</button>
   </div>
   {#if display.wallView === 'actual'}
-   <p class="hint">{t('把投影機對著客戶的牆，掛畫會以真實尺寸投影，方便確認大小。', 'Point the projector at a wall and the wall art is projected at its real size.')}</p>
+   <p class="hint">{t('把投影機對著要掛畫的牆，掛畫會以真實尺寸投影，方便確認大小。', 'Point the projector at a wall and the wall art is projected at its real size.')}</p>
    {#if fit}
     <p class="hint" class:warn={box && !fit.fits}>
      {t('投影範圍', 'Projected area')} {cm(fit.screen.w)} × {cm(fit.screen.h)} cm{#if box}{' · '}{t('目前組合', 'Arrangement')} {cm(box.w)} × {cm(box.h)} cm{#if !fit.fits}{' · ⚠ '}{t('超出投影範圍', 'larger than the projection')}{/if}{/if}
@@ -86,7 +86,7 @@
    {/if}
    <label class="toggle"><input type="checkbox" bind:checked={display.calibrate}/> {t('顯示校正尺', 'Show calibration ruler')}</label>
    {#if display.calibrate}
-    <p class="hint">{t(`客戶畫面上有一條 ${shownRuler} cm 的白線。用捲尺量它投在牆上的實際長度：`, `The client screen shows a ${shownRuler} cm line. Measure it on the wall:`)}</p>
+    <p class="hint">{t(`預覽視窗上有一條 ${shownRuler} cm 的白線。用捲尺量它投在牆上的實際長度：`, `The preview window shows a ${shownRuler} cm line. Measure it on the wall:`)}</p>
     <form class="present-row" onsubmit={e => {e.preventDefault(); apply();}}>
      <input type="number" min="1" step="0.5" bind:value={measured} placeholder={t('量到的長度', 'Measured')} aria-label={t('量到的長度 (cm)', 'Measured length (cm)')}/>
      <span>cm</span>
@@ -99,6 +99,6 @@
     </div>
    {/if}
   {/if}
-  <button class="btn block" onclick={closeDisplay}>{t('關閉客戶視窗', 'Close client window')}</button>
+  <button class="btn block" onclick={closeDisplay}>{t('關閉預覽視窗', 'Close the preview window')}</button>
  {/if}
 </div>

@@ -24,9 +24,13 @@ const ask = (o: Partial<SuggestOptions>, n = 5) => {
 test('suggestions keep every photo, differ from each other and rank best first', () => {
  const {list} = ask({});
  assert.ok(list.length >= 8, `got ${list.length}`);
- for (const s of list) assert.deepEqual(ids(s.items), ['p0', 'p1', 'p2', 'p3', 'p4']);
- for (let i = 1; i < list.length; i++) assert.ok(list[i - 1].score >= list[i].score);
- assert.ok(list.some(s => s.kind === 'clean') && list.some(s => s.kind === 'bold'));
+ for (const s of list) assert.deepEqual([...ids(s.items)].sort(), ['p0', 'p1', 'p2', 'p3', 'p4']);
+ // The airy layouts are mixed in near the top; the rest are ranked by score.
+ const ranked = list.filter(s => s.kind !== 'minimal');
+ for (let i = 1; i < ranked.length; i++) assert.ok(ranked[i - 1].score >= ranked[i].score);
+ assert.ok(list.some(s => s.kind === 'clean') && list.some(s => s.kind === 'bold') && list.some(s => s.kind === 'minimal'));
+ const minimal = ask({style: 'minimal'}).list;
+ assert.ok(minimal.length >= 3 && minimal.every(s => s.kind === 'minimal'));
 });
 
 test('options steer the suggestions', () => {
