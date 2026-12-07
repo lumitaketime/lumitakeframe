@@ -37,6 +37,8 @@ export function closeCache() {
  for (const record of [thumbUrls, assetUrls]) for (const k of Object.keys(record)) {URL.revokeObjectURL(record[k]); delete record[k];}
  project = '';
 }
+/** The stored thumbnail file of a photo (about 360 px on the long edge). */
+export function thumbBlob(id: string): Blob | undefined { return thumbBlobs.get(id); }
 export function addThumb(id: string, blob: Blob) { thumbUrls[id] = URL.createObjectURL(blob); thumbBlobs.set(id, blob); }
 export function addAsset(id: string, blob: Blob) { assetUrls[id] = URL.createObjectURL(blob); forget('asset', id); }
 export function dropAsset(id: string) { if (assetUrls[id]) URL.revokeObjectURL(assetUrls[id]); delete assetUrls[id]; forget('asset', id); }

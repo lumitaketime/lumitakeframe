@@ -74,15 +74,42 @@ export type Item = Block | TextItem | Decor;
 export interface Note { id: Id; x: number; y: number; text: string; from: 'client' | 'studio'; done: boolean; at: number }
 export interface Background { color: string; left?: string; right?: string; asset?: Id }
 export type SpreadKind = 'spread' | 'single' | 'cover';
+/** Templates for Instagram carousel slides (see social.ts). */
+export type SlideTemplate = 'single' | 'stagger' | 'tall' | 'bleed' | 'duo' | 'trio' | 'grid';
+export interface SlideLayout {
+ template: SlideTemplate;
+ /** Vertical place and horizontal side of a single photo. */
+ pos?: 'low' | 'mid' | 'high'; align?: 'left' | 'center' | 'right';
+ /** Mirrored stagger or trio; framed (not full height) tall photo; offset pair. */
+ mirror?: boolean; framed?: boolean; offset?: boolean;
+}
 export interface Spread {
  id: Id; kind: SpreadKind;
  /** Which side of the book a single page sits on. */
  side?: 'left' | 'right';
  items: Item[]; bg: Background; notes: Note[];
+ /** Instagram slides remember their template so the panel can offer its variations. */
+ slide?: SlideLayout;
+}
+export type DesignKind = 'album' | 'card' | 'social';
+export type SocialRatio = '4:5' | '3:4' | '1:1';
+export type SocialStyle = 'editorial' | 'bold' | 'collage';
+export interface SocialSettings {
+ ratio: SocialRatio; count: number; style: SocialStyle; bg: string;
+ /** Which photos the picker may choose from. */
+ source: 'all' | 'rated' | 'favorites' | 'selected'; minRating: number;
+ brain: 'local' | 'claude'; seed: number;
+ /** What the post is about, for the picker and the caption (optional). */
+ brief: string;
+ caption: string; hashtags: string[];
+ /** Why each photo was chosen, from the last pick. */
+ reasons: Record<Id, string>;
 }
 export interface Design {
- id: Id; kind: 'album' | 'card'; name: string; spec: Spec; spreads: Spread[];
+ id: Id; kind: DesignKind; name: string; spec: Spec; spreads: Spread[];
  cover?: Spread; revision?: number; created: number;
+ /** Instagram carousel settings and caption. */
+ social?: SocialSettings;
 }
 
 export type FrameStyle = 'none' | 'canvas' | 'black' | 'white' | 'oak' | 'walnut' | 'gold' | 'silver';

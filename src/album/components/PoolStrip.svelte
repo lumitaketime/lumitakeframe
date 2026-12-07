@@ -6,7 +6,7 @@
  import {t, ui} from '../i18n.svelte.ts';
  import {pageLabel, pageMap} from '../units.ts';
  import {dropTarget, type DragPayload} from '../drag.svelte.ts';
- import {addPhotos, photoCount} from '../actions.ts';
+ import {addPhotos, photoCount, newSpreadKind} from '../actions.ts';
  import {cardSideNames} from '../cards.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
 
@@ -41,7 +41,7 @@
   if (!id || !d || !p.photos.length) return;
   if (id === 'new') {
    store.edit(() => {
-    const s = store.addSpread(d.spreads.length, d.kind === 'card' ? d.spreads[0]?.kind ?? 'spread' : 'spread');
+    const s = store.addSpread(d.spreads.length, newSpreadKind());
     addPhotos(s, p.photos);
     store.spreadIndex = d.spreads.length - 1;
    });

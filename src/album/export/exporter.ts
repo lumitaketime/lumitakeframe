@@ -12,7 +12,7 @@ import {tagJpeg} from './jpeg.ts';
 import {ZipWriter} from './zip.ts';
 import {PdfWriter} from './pdf.ts';
 
-export type ExportMode = 'print' | 'splits' | 'web' | 'pdf';
+export type ExportMode = 'print' | 'splits' | 'web' | 'pdf' | 'social';
 export interface ExportOptions {
  mode: ExportMode; pages: number[]; quality: number; prefix: boolean; fileNames: boolean;
  webEdge: number; watermark: string; pdfPages: 'spread' | 'page'; pdfDpi: number; cover: boolean;
@@ -179,6 +179,15 @@ function jobs(design: Design, o: ExportOptions, base: string): Job[] {
   out.push({spread: design.cover, region: {x: 0, y: 0, w: g.w, h: g.h}, name: `${base}cover.jpg`, pages: []});
  }
  const split = o.mode === 'splits' || (o.mode === 'pdf' && o.pdfPages === 'page');
+ // Instagram slides are numbered 01, 02… in carousel order.
+ if (design.kind === 'social') {
+  design.spreads.forEach((s, i) => {
+   if (!wanted.has(map[i][0])) return;
+   const g = geometry(design.spec, s.kind);
+   out.push({spread: s, region: {x: 0, y: 0, w: g.w, h: g.h}, name: `${base}${pad(i + 1)}.jpg`, pages: map[i]});
+  });
+  return out;
+ }
  design.spreads.forEach((s, i) => {
   const pages = map[i].filter(p => wanted.has(p));
   if (!pages.length) return;
@@ -208,6 +217,11 @@ export async function runExport(project: Project, design: Design, o: ExportOptio
    const longest = Math.max(job.region.w, job.region.h);
    const dpi = o.webEdge / longest * 25.4;
    const r = await renderJpeg(project, design, job.spread, job.region, dpi, .85, false, false, o.watermark);
+   files.push({name: job.name, data: r.data});
+  } else if (o.mode === 'social') {
+   // Exact pixel size (1080 px wide), rendered from the originals.
+   const r = await renderJpeg(project, design, job.spread, job.region, design.spec.dpi, Math.min(.95, o.quality), true, false);
+   for (const f of r.fallbacks) if (!state.fallbacks.includes(f)) state.fallbacks.push(f);
    files.push({name: job.name, data: r.data});
   } else if (pdf) {
    const r = await renderJpeg(project, design, job.spread, job.region, o.pdfDpi, .86, false, o.fileNames);

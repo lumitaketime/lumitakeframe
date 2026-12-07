@@ -11,7 +11,7 @@
  import {spreadPhotos} from '../autodesign.ts';
  import {leaves} from '../layout.ts';
  import {joinSpreads, placePhotos, splitSpread} from '../timeline.ts';
- import {layoutContext as ctx} from '../actions.ts';
+ import {layoutContext as ctx, newSpreadKind} from '../actions.ts';
  import Icon from './Icon.svelte';
 
  let {onauto}: {onauto?: () => void} = $props();
@@ -20,6 +20,8 @@
  $effect(() => {try {localStorage.setItem(KEY, open ? 'open' : 'closed');} catch {/* optional */}});
 
  const design = $derived(store.design!);
+ /** Instagram posts are cut into slides rather than spreads. */
+ const post = $derived(design.kind === 'social');
  const groups = $derived(design.spreads.map(s => spreadPhotos(s)));
  const total = $derived(groups.reduce((n, g) => n + g.length, 0));
  let strip: HTMLDivElement | undefined = $state();
@@ -44,15 +46,15 @@
  function cut(i: number, at: number) {
   store.morphSeq++;
   store.edit(() => {splitSpread(design, i, at, ctx()); store.spreadIndex = i; store.selection = null;});
-  store.notify(t('已切成兩個跨頁，兩邊都重新排版了。', 'Cut into two spreads; both were laid out again.'), true);
+  store.notify(post ? t('已切成兩張，兩張都重新排版了。', 'Cut into two slides; both were laid out again.') : t('已切成兩個跨頁，兩邊都重新排版了。', 'Cut into two spreads; both were laid out again.'), true);
  }
  function join(i: number) {
   store.morphSeq++;
   store.edit(() => {joinSpreads(design, i, ctx()); store.spreadIndex = i; store.selection = null;});
-  store.notify(t('已合併成一個跨頁。', 'Joined into one spread.'), true);
+  store.notify(post ? t('已合併成一張。', 'Joined into one slide.') : t('已合併成一個跨頁。', 'Joined into one spread.'), true);
  }
  function addSpread() {
-  store.edit(() => {store.addSpread(design.spreads.length); store.spreadIndex = design.spreads.length - 1; store.selection = null;});
+  store.edit(() => {store.addSpread(design.spreads.length, newSpreadKind()); store.spreadIndex = design.spreads.length - 1; store.selection = null;});
   store.pool = false; store.view = 'designer';
  }
  function down(e: PointerEvent, i: number, id: string) {
@@ -99,17 +101,17 @@
   if (!open || !strip) return;
   strip.querySelector<HTMLElement>(`[data-group="${i}"]`)?.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'smooth'});
  });
- const label = (i: number) => design.spreads[i].kind === 'single' ? t('單頁', 'Page') : `${t('跨頁', 'Spread')} ${i + 1}`;
+ const label = (i: number) => post ? `${t('第 ', 'Slide ')}${i + 1}${t(' 張', '')}` : design.spreads[i].kind === 'single' ? t('單頁', 'Page') : `${t('跨頁', 'Spread')} ${i + 1}`;
 </script>
 
 <section class="timeline" class:closed={!open} aria-label={t('時間軸', 'Timeline')}>
  <div class="tl-head">
   <button class="tl-toggle" onclick={() => open = !open} aria-expanded={open}><Icon name={open ? 'down' : 'up'} size={14}/>{t('時間軸', 'Timeline')}</button>
-  <span class="tl-stats">{design.spreads.length} {t('個跨頁', 'spreads')} · {total} {t('張', 'photos')}</span>
-  {#if open}<span class="tl-hint">{t('在兩張照片之間點一下可切出新跨頁；點橘色切點合併；照片可直接拖進來。', 'Click between two photos to cut a new spread, click an orange cut to join, drag photos in.')}</span>{/if}
+  <span class="tl-stats">{design.spreads.length} {post ? t('張貼文', 'slides') : t('個跨頁', 'spreads')} · {total} {t('張照片', 'photos')}</span>
+  {#if open}<span class="tl-hint">{post ? t('在兩張照片之間點一下可切出新的一張；點橘色切點合併；照片可直接拖進來。', 'Click between two photos to cut a new slide, click an orange cut to join, drag photos in.') : t('在兩張照片之間點一下可切出新跨頁；點橘色切點合併；照片可直接拖進來。', 'Click between two photos to cut a new spread, click an orange cut to join, drag photos in.')}</span>{/if}
   <span class="tabs-fill"></span>
   {#if onauto}<button class="chip ghost" onclick={onauto}><Icon name="wand" size={15}/>{t('自動排版整本', 'Auto design')}</button>{/if}
-  <button class="chip ghost" onclick={addSpread}><Icon name="plus" size={15}/>{t('空白跨頁', 'Blank spread')}</button>
+  <button class="chip ghost" onclick={addSpread}><Icon name="plus" size={15}/>{post ? t('空白一張', 'Blank slide') : t('空白跨頁', 'Blank spread')}</button>
  </div>
  {#if open}
   <div class="tl-strip" bind:this={strip}>
@@ -118,7 +120,7 @@
    {/if}
    {#each design.spreads as s, i (s.id)}
     {#if i > 0}
-     <button class="tl-cut" onclick={() => join(i - 1)} aria-label={t(`合併跨頁 ${i} 和 ${i + 1}`, `Join spreads ${i} and ${i + 1}`)} title={t('點一下合併這兩個跨頁', 'Click to join these spreads')}><span></span></button>
+     <button class="tl-cut" onclick={() => join(i - 1)} aria-label={post ? t(`合併第 ${i} 和 ${i + 1} 張`, `Join slides ${i} and ${i + 1}`) : t(`合併跨頁 ${i} 和 ${i + 1}`, `Join spreads ${i} and ${i + 1}`)} title={post ? t('點一下合併這兩張', 'Click to join these slides') : t('點一下合併這兩個跨頁', 'Click to join these spreads')}><span></span></button>
     {/if}
     <div class="tl-group" class:on={i === store.spreadIndex} data-group={i}>
      <button class="tl-label" onclick={() => go(i)}>{label(i)}{#if s.notes.some(n => !n.done)}<i class="tl-note" aria-label={t('有修改備註', 'Has notes')}></i>{/if}</button>
@@ -126,7 +128,7 @@
       {#each groups[i] as id, j (id + j)}
        {#if j > 0}
         {#if marker && marker.i === i && marker.at === j}<span class="tl-marker"></span>{/if}
-        <button class="tl-gap" onclick={() => cut(i, j)} aria-label={t('在這裡切出新跨頁', 'Cut a new spread here')} title={t('在這裡切出新跨頁', 'Cut a new spread here')}><span>+</span></button>
+        <button class="tl-gap" onclick={() => cut(i, j)} aria-label={post ? t('在這裡切出新的一張', 'Cut a new slide here') : t('在這裡切出新跨頁', 'Cut a new spread here')} title={post ? t('在這裡切出新的一張', 'Cut a new slide here') : t('在這裡切出新跨頁', 'Cut a new spread here')}><span>+</span></button>
        {:else if marker && marker.i === i && marker.at === 0}<span class="tl-marker"></span>{/if}
        <button class="tl-thumb" data-thumb style:width="{width(id)}px" onclick={() => go(i, id)} onpointerdown={e => down(e, i, id)} title={store.photo(id)?.name}>
         {#if thumbUrls[id]}<img src={thumbUrls[id]} alt={store.photo(id)?.name ?? ''} draggable="false"/>{/if}
@@ -138,7 +140,7 @@
      </div>
     </div>
    {/each}
-   <button class="tl-add" onclick={addSpread} aria-label={t('新增空白跨頁', 'Add a blank spread')}><Icon name="plus" size={18}/></button>
+   <button class="tl-add" onclick={addSpread} aria-label={post ? t('新增空白的一張', 'Add a blank slide') : t('新增空白跨頁', 'Add a blank spread')}><Icon name="plus" size={18}/></button>
   </div>
  {/if}
 </section>

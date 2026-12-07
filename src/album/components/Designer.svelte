@@ -34,6 +34,8 @@
  let box = $state({w: 900, h: 560});
  const design = $derived(store.design!);
  const spread = $derived(store.spread!);
+ /** Instagram slides: photos sit in slide templates, so a drop adds to the slide and lays it out again. */
+ const post = $derived(design.kind === 'social');
  const g = $derived(geometry(design.spec, spread.kind));
  const k = $derived(Math.max(.05, Math.min((box.w - 56) / g.w, (box.h - 56) / g.h)));
  const cw = $derived(g.w * k), ch = $derived(g.h * k);
@@ -180,11 +182,12 @@
    const side = dropSide(hit.cell, x, y), c = hit.cell, s = hit.bi.b.spacing, bw = Math.max(1.4, 5 / k);
    const cell = {x: c.x, y: c.y, w: c.w, h: c.h};
    if (side === 'center') return {swap: cell, target: hit, side, at: cell, label: p.from ? t('交換位置', 'Swap places') : t('替換這張', 'Replace this photo')};
+   if (post) return p.from ? {} : {relay: true, at: cell, label: t('加入這一張並重新排版', 'Add to this slide and lay out again')};
    const bar = side === 'left' ? {x: c.x - s / 2 - bw / 2, y: c.y, w: bw, h: c.h} : side === 'right' ? {x: c.x + c.w + s / 2 - bw / 2, y: c.y, w: bw, h: c.h}
     : side === 'top' ? {x: c.x, y: c.y - s / 2 - bw / 2, w: c.w, h: bw} : {x: c.x, y: c.y + c.h + s / 2 - bw / 2, w: c.w, h: bw};
    return {bar, target: hit, side, at: cell, label: sideWord(side)};
   }
-  const inBlock = info.slice().reverse().find(bi => contains(bi.b, x, y));
+  const inBlock = post ? undefined : info.slice().reverse().find(bi => contains(bi.b, x, y));
   if (inBlock) {
    const c = inBlock.content, bw = Math.max(1.4, 5 / k);
    const side: Side = x < c.x ? 'left' : x > c.x + c.w ? 'right' : y < c.y ? 'top' : 'bottom';
@@ -194,7 +197,7 @@
   if (!free) {
    // In the grid a photo already on this spread stays where it is; new photos join the layout.
    if (p.from) return {};
-   return {relay: true, label: spread.items.some(i => i.t === 'block') ? t('加入並重新排版', 'Add and lay out again') : t('放進這個跨頁', 'Lay out on this spread')};
+   return {relay: true, label: spread.items.some(i => i.t === 'block') ? t('加入並重新排版', 'Add and lay out again') : post ? t('放進這一張', 'Lay out on this slide') : t('放進這個跨頁', 'Lay out on this spread')};
   }
   const r = newRect(x, y, p.photos.length);
   return {ghost: r, at: r, label: t('新增一組照片', 'New photo group')};
@@ -485,6 +488,8 @@
     if (!b) return;
     if (!removeLeaf(b, s.leaf)) spread.items = spread.items.filter(i => i.id !== b.id);
     else rebalance(b, store.aspectOf, false);
+    // A slide closes the gap: the photos left take the template that suits their number.
+    if (post) {const ids = spreadPhotos(spread); if (ids.length) relayout(spread, ids, layoutContext());}
    } else if (s.t === 'block' || s.t === 'text' || s.t === 'decor') spread.items = spread.items.filter(i => i.id !== s.id);
    store.selection = null;
   });
@@ -571,7 +576,7 @@
   }
   return out;
  });
- const label = $derived(store.spreadIndex === -1 ? t('封面', 'Cover') : design.kind === 'card' ? pageLabel(pagesOf[store.spreadIndex] ?? [1], cardSideNames(design), ui.lang) : t('第 ', 'Pages ') + pageLabel(pagesOf[store.spreadIndex] ?? [1]) + t(' 頁', ''));
+ const label = $derived(store.spreadIndex === -1 ? t('封面', 'Cover') : post ? `${t('第 ', 'Slide ')}${store.spreadIndex + 1}${t(' 張', '')}` : design.kind === 'card' ? pageLabel(pagesOf[store.spreadIndex] ?? [1], cardSideNames(design), ui.lang) : t('第 ', 'Pages ') + pageLabel(pagesOf[store.spreadIndex] ?? [1]) + t(' 頁', ''));
  const textItem = $derived(editing ? spread.items.find(i => i.id === editing) as TextItem | undefined : undefined);
  const singleShade = $derived(spread.kind === 'single' && spread.side ? spread.side : undefined);
 </script>
@@ -579,15 +584,15 @@
 <div class="designer">
  <div class="designer-bar">
   <div class="spread-nav">
-   <button class="icon-btn" onclick={() => go(-1)} disabled={store.spreadIndex <= (design.cover ? -1 : 0)} title={t('上一跨頁 (←)', 'Previous spread (←)')} aria-label={t('上一跨頁', 'Previous spread')}><Icon name="left"/></button>
+   <button class="icon-btn" onclick={() => go(-1)} disabled={store.spreadIndex <= (design.cover ? -1 : 0)} title={post ? t('上一張 (←)', 'Previous slide (←)') : t('上一跨頁 (←)', 'Previous spread (←)')} aria-label={post ? t('上一張', 'Previous slide') : t('上一跨頁', 'Previous spread')}><Icon name="left"/></button>
    <span class="spread-label">{label} <small>{store.spreadIndex + 1} / {design.spreads.length}</small></span>
-   <button class="icon-btn" onclick={() => go(1)} disabled={store.spreadIndex >= design.spreads.length - 1} title={t('下一跨頁 (→)', 'Next spread (→)')} aria-label={t('下一跨頁', 'Next spread')}><Icon name="right"/></button>
+   <button class="icon-btn" onclick={() => go(1)} disabled={store.spreadIndex >= design.spreads.length - 1} title={post ? t('下一張 (→)', 'Next slide (→)') : t('下一跨頁 (→)', 'Next spread (→)')} aria-label={post ? t('下一張', 'Next slide') : t('下一跨頁', 'Next spread')}><Icon name="right"/></button>
   </div>
-  {#if onoverview}<button class="chip ghost" onclick={onoverview} title={t('看整本的所有跨頁', 'See every spread of the book')}><Icon name="grid" size={15}/>{t('總覽', 'Overview')}</button>{/if}
+  {#if onoverview}<button class="chip ghost" onclick={onoverview} title={post ? t('看這篇貼文的每一張', 'See every slide of the post') : t('看整本的所有跨頁', 'See every spread of the book')}><Icon name="grid" size={15}/>{t('總覽', 'Overview')}</button>{/if}
   <span class="bar-sep"></span>
   <div class="bar-tools">
    <button class="chip ghost" onclick={addText} title={t('新增文字框 (T)', 'Add text box (T)')}><Icon name="text" size={15}/>{t('文字', 'Text')}</button>
-   <button class="chip ghost" onclick={onpicker} title={t('從版型庫挑一個版型', 'Pick from the layout library')}><Icon name="layout" size={15}/>{t('版型庫', 'Library')}</button>
+   {#if !post}<button class="chip ghost" onclick={onpicker} title={t('從版型庫挑一個版型', 'Pick from the layout library')}><Icon name="layout" size={15}/>{t('版型庫', 'Library')}</button>{/if}
    <button class="chip ghost" class:on={placingNote} aria-pressed={placingNote} onclick={() => placingNote = !placingNote} title={t('在跨頁上點一下放置修改備註', 'Click on the spread to place a revision note')}><Icon name="note" size={15}/>{t('備註', 'Note')}</button>
    <button class="chip ghost" onclick={mirrorSpread} disabled={empty} title={t('左右鏡像整個跨頁 (M)', 'Mirror the whole spread (M)')}><Icon name="mirror" size={15}/>{t('鏡像', 'Mirror')}</button>
    <button class="chip ghost" class:on={free} aria-pressed={free} onclick={toggleFree} title={t('開啟後可以把照片組拖到任何位置、自由縮放外框', 'When on, photo groups can go anywhere and their frames resize freely')}><Icon name="free" size={15}/>{t('自由擺放', 'Free placement')}</button>

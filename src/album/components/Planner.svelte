@@ -5,7 +5,7 @@
  import {t, ui} from '../i18n.svelte.ts';
  import {pageMap, pageLabel} from '../units.ts';
  import {dropTarget, type DragPayload} from '../drag.svelte.ts';
- import {addPhotos, photoCount, shuffleLayout, shuffleSpread} from '../actions.ts';
+ import {addPhotos, photoCount, shuffleLayout, shuffleSpread, newSpreadKind} from '../actions.ts';
  import {cardSideNames} from '../cards.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
  import Icon from './Icon.svelte';
@@ -58,7 +58,7 @@
   store.picked = [];
   store.notify(t(`已刪除 ${ids.length} 個跨頁`, `Deleted ${ids.length} spread(s)`), true);
  }
- function add(at: number) { store.edit(() => store.addSpread(at, design.kind === 'card' ? design.spreads[0]?.kind ?? 'spread' : 'spread')); }
+ function add(at: number) { store.edit(() => store.addSpread(at, newSpreadKind())); }
 
  // Reordering with the handle.
  function startMove(e: PointerEvent, s: Spread) {
@@ -88,14 +88,14 @@
   };
   el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
  }
- const label = (i: number) => design.kind === 'card' ? pageLabel(pages[i], sides, ui.lang) : pageLabel(pages[i]);
+ const label = (i: number) => design.kind === 'social' ? `${t('第 ', 'Slide ')}${i + 1}${t(' 張', '')}` : design.kind === 'card' ? pageLabel(pages[i], sides, ui.lang) : pageLabel(pages[i]);
 </script>
 
 <div class="planner">
  <div class="planner-bar">
-  <span class="muted">{design.spreads.length} {t('個跨頁', 'spreads')} · {store.pages(design)} {t('頁', 'pages')}</span>
+  <span class="muted">{#if design.kind === 'social'}{design.spreads.length} {t('張貼文', 'slides')}{:else}{design.spreads.length} {t('個跨頁', 'spreads')} · {store.pages(design)} {t('頁', 'pages')}{/if}</span>
   <label class="zoom">{t('每列', 'Per row')} <input type="range" min="1" max="4" step="1" bind:value={perRow}/> {perRow}</label>
-  <button class="chip ghost" onclick={() => add(design.spreads.length)}><Icon name="plus" size={15}/>{t('新增跨頁', 'Add spread')}</button>
+  <button class="chip ghost" onclick={() => add(design.spreads.length)}><Icon name="plus" size={15}/>{design.kind === 'social' ? t('新增一張', 'Add slide') : t('新增跨頁', 'Add spread')}</button>
   {#if store.picked.length > 1}<button class="chip ghost danger" onclick={() => remove(store.picked)}><Icon name="trash" size={15}/>{t(`刪除 ${store.picked.length} 個`, `Delete ${store.picked.length}`)}</button>{/if}
   <span class="tabs-fill"></span>
   {#if design.spreads.length}<button class="chip primary" onclick={() => open(Math.max(design.cover ? -1 : 0, Math.min(store.spreadIndex, design.spreads.length - 1)))}><Icon name="back" size={15}/>{t('回到排版', 'Back to the spread')}</button>{/if}
@@ -121,7 +121,7 @@
      <button class="tool handle" title={t('拖曳重新排序', 'Drag to reorder')} onpointerdown={e => startMove(e, s)}>⠿</button>
      <button class="tool" title={t('照片洗牌', 'Shuffle photos')} onclick={() => store.edit(() => shuffleSpread(s))}>⇄</button>
      <button class="tool" title={t('版型洗牌', 'Shuffle layout')} onclick={() => store.edit(() => shuffleLayout(s))}>⟳</button>
-     <button class="tool" title={t('版型挑選器', 'Layout picker')} onclick={() => onpicker(i)}>▦</button>
+     {#if design.kind !== 'social'}<button class="tool" title={t('版型挑選器', 'Layout picker')} onclick={() => onpicker(i)}>▦</button>{/if}
      <button class="tool" title={t('在後面插入跨頁', 'Insert spread after')} onclick={() => add(i + 1)}>＋</button>
      <button class="tool danger" title={t('刪除跨頁', 'Delete spread')} onclick={() => remove([s.id])}>✕</button>
     </div>

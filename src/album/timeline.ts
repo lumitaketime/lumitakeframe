@@ -5,16 +5,20 @@ import type {Defaults, Design, Item, Photo, Ratio, Spec, Spread} from './model.t
 import {spread as newSpread} from './model.ts';
 import type {AspectOf} from './layout.ts';
 import {designSpread, spreadPhotos} from './autodesign.ts';
+import {applySlide, autoLayout} from './social.ts';
 
 export interface LayoutContext {
  spec: Spec; ratio: Ratio; spacing: number; defaults: Defaults;
  aspectOf: AspectOf; photo: (id: string) => Photo | undefined;
+ /** Instagram slides use the slide templates instead of the album layouts. */
+ slides?: boolean;
 }
 
 const notBlock = (i: Item) => i.t !== 'block';
 
 /** Lays a spread out again with these photos, in this order. */
 export function relayout(s: Spread, ids: string[], c: LayoutContext, seed = 1) {
+ if (c.slides) {applySlide(s, autoLayout(ids, c.aspectOf, s.slide), ids, c.spec, c.aspectOf, c.defaults); return;}
  const photos = ids.map(c.photo).filter((p): p is Photo => !!p);
  const blocks = designSpread(s, c.spec, {photos, style: 'clean', variety: 0, seed}, {ratio: c.ratio, spacing: c.spacing, defaults: c.defaults}, c.aspectOf);
  s.items = [...s.items.filter(notBlock), ...blocks];
@@ -26,7 +30,7 @@ export function splitSpread(d: Design, index: number, at: number, c: LayoutConte
  if (!s) return undefined;
  const ids = spreadPhotos(s);
  if (at <= 0 || at >= ids.length) return undefined;
- const next = newSpread('spread');
+ const next = newSpread(c.slides ? 'single' : 'spread');
  next.bg = {...s.bg};
  d.spreads.splice(index + 1, 0, next);
  relayout(s, ids.slice(0, at), c, index + 1);

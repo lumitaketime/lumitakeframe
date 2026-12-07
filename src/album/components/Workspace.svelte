@@ -27,10 +27,17 @@
  import Suggest from './Suggest.svelte';
  import Timeline from './Timeline.svelte';
  import HelpSheet from './HelpSheet.svelte';
+ import SocialDialog from './SocialDialog.svelte';
+ import SocialPanel from './SocialPanel.svelte';
+ import SocialPreview from './SocialPreview.svelte';
  import Icon from './Icon.svelte';
  import {display} from '../presenter.svelte.ts';
+ import {SOCIAL_RATIOS} from '../social.ts';
 
  let spec = $state<null | 'album' | 'card' | 'resize'>(null);
+ /** The new Instagram post dialog and the phone preview of a post. */
+ let social = $state(false);
+ let igPreview = $state(false);
  let wizard = $state(false);
  let picker = $state<number | null>(null);
  let exporting = $state(false);
@@ -57,7 +64,7 @@
  const designing = $derived(!!design && store.view === 'designer' && !store.pool && (design.spreads.length > 0 || !!design.cover));
  const step = $derived(store.pool ? 1 : presenting ? 3 : 2);
 
- $effect(() => {store.modal = !!(spec || wizard || picker !== null || exporting || adding || renumbering || help);});
+ $effect(() => {store.modal = !!(spec || social || wizard || picker !== null || exporting || adding || renumbering || help || igPreview);});
  $effect(() => {if (focusNote) {sideTab = 'props'; sideOpen = true;}});
  onMount(() => {
   void loadProjectFonts();
@@ -124,13 +131,13 @@
  ]);
 
  const savedLabel = $derived(store.saving ? t('儲存中…', 'Saving…') : store.savedAt ? t('已儲存', 'Saved') : '');
- const pagesLabel = $derived(design ? `${design.spec.name ?? ''}${design.spec.name ? ' · ' : ''}${design.spreads.length} ${t('跨頁', 'spreads')} · ${store.pages(design)} ${t('頁', 'pages')}` : wall ? t('掛畫', 'Wall art') : show ? t('幻燈片', 'Slideshow') : '');
+ const pagesLabel = $derived(design?.kind === 'social' ? `Instagram ${design.social?.ratio ?? ''} · ${SOCIAL_RATIOS[design.social?.ratio ?? '4:5'].px.join(' × ')} px · ${design.spreads.length} ${t('張', 'slides')}` : design ? `${design.spec.name ?? ''}${design.spec.name ? ' · ' : ''}${design.spreads.length} ${t('跨頁', 'spreads')} · ${store.pages(design)} ${t('頁', 'pages')}` : wall ? t('掛畫', 'Wall art') : show ? t('幻燈片', 'Slideshow') : '');
  const screenLabel = $derived({follow: t('客戶：跟隨', 'Client: following'), hold: t('客戶：定格', 'Client: holding'), black: t('客戶：黑畫面', 'Client: black'), logo: t('客戶：工作室', 'Client: studio')}[display.screen]);
  const openNotes = $derived(design ? design.spreads.reduce((n, s) => n + s.notes.filter(x => !x.done).length, 0) : 0);
- const kindIcon = (kind: 'design' | 'card' | 'wall' | 'show', revision?: number) => kind === 'card' ? 'card' : kind === 'wall' ? 'wall' : kind === 'show' ? 'film' : revision ? 'redo' : 'album';
+ const kindIcon = (kind: 'design' | 'card' | 'social' | 'wall' | 'show', revision?: number) => kind === 'social' ? 'social' : kind === 'card' ? 'card' : kind === 'wall' ? 'wall' : kind === 'show' ? 'film' : revision ? 'redo' : 'album';
 </script>
 
-<div class="workspace" class:no-photos={!photosOpen || store.pool} class:no-side={!sideOpen || !designing} class:pool-mode={store.pool} class:has-timeline={!!design && design.kind === 'album' && !store.pool}>
+<div class="workspace" class:no-photos={!photosOpen || store.pool} class:no-side={!sideOpen || !designing} class:pool-mode={store.pool} class:has-timeline={!!design && design.kind !== 'card' && !store.pool}>
  <header class="topbar">
   <button class="icon-btn" onclick={home} title={t('回到專案清單', 'Back to projects')} aria-label={t('回到專案清單', 'Back to projects')}><Icon name="home"/></button>
   <div class="title-wrap">
@@ -154,7 +161,7 @@
           {#if kind === 'design'}
            <button onclick={() => revision(id)}>{t('建立修訂版本', 'New revision')}</button>
            <button onclick={() => store.edit(() => store.duplicateDesign(id))}>{t('複製', 'Duplicate')}</button>
-           <button onclick={() => {select(id); spec = 'resize';}}>{t('調整尺寸／換印廠', 'Resize / change lab')}</button>
+           {#if project.designs.find(d => d.id === id)?.kind !== 'social'}<button onclick={() => {select(id); spec = 'resize';}}>{t('調整尺寸／換印廠', 'Resize / change lab')}</button>{/if}
           {/if}
           {#if kind !== 'wall'}<button onclick={e => {(e.currentTarget as HTMLElement).closest('details')?.removeAttribute('open'); items = false; renumbering = id;}}>{t('依此順序輸出照片…', 'Export photos in this order…')}</button>{/if}
           <button class="danger" onclick={() => remove(id, item.name)}>{t('刪除', 'Delete')}</button>
@@ -167,6 +174,8 @@
      {#each project.designs.filter(d => d.kind === 'album') as d (d.id)}{@render entry(d.id, d, kindIcon('design', d.revision), 'design')}{/each}
      {#if project.designs.some(d => d.kind === 'card')}<h4>{t('卡片', 'Cards')}</h4>{/if}
      {#each project.designs.filter(d => d.kind === 'card') as d (d.id)}{@render entry(d.id, d, 'card', 'design')}{/each}
+     {#if project.designs.some(d => d.kind === 'social')}<h4>{t('IG 貼文', 'Instagram posts')}</h4>{/if}
+     {#each project.designs.filter(d => d.kind === 'social') as d (d.id)}{@render entry(d.id, d, 'social', 'design')}{/each}
      {#if project.walls.length}<h4>{t('掛畫', 'Wall art')}</h4>{/if}
      {#each project.walls as w (w.id)}{@render entry(w.id, w, 'wall', 'wall')}{/each}
      {#if project.shows.length}<h4>{t('幻燈片', 'Slideshows')}</h4>{/if}
@@ -203,6 +212,7 @@
      <div class="menu-pop" role="menu">
       <button role="menuitem" onclick={() => {more = false; store.browser = {open: true};}}><Icon name="cull" size={16}/>{t('選片：評分與標籤', 'Cull: rate and tag')}</button>
       {#if design?.kind === 'album'}<button role="menuitem" onclick={() => {more = false; wizard = true;}}><Icon name="wand" size={16}/>{t('自動排版整本', 'Auto design the album')}</button>{/if}
+      {#if design?.kind === 'social'}<button role="menuitem" disabled={!design.spreads.length} onclick={() => {more = false; igPreview = true;}}><Icon name="eye" size={16}/>{t('IG 預覽', 'Post preview')}</button>{/if}
       {#if design}<button role="menuitem" disabled={!design.spreads.length} onclick={() => {more = false; store.theater = true;}}><Icon name="play" size={16}/>{t('劇院模式 (Tab)', 'Theater (Tab)')}</button>{/if}
       <button role="menuitem" onclick={() => {more = false; presenting = true;}}><Icon name="screen" size={16}/>{t('客戶螢幕', 'Client screen')}</button>
       <hr/>
@@ -257,6 +267,7 @@
     <div class="card-grid">
      <button class="choice" onclick={() => spec = 'album'}><Icon name="album" size={22}/><strong>{t('相簿', 'Album')}</strong><small>{t('跨頁相簿、雜誌冊、父母本', 'Albums, magazines and parent albums')}</small></button>
      <button class="choice" onclick={() => spec = 'card'}><Icon name="card" size={22}/><strong>{t('卡片', 'Card')}</strong><small>{t('謝卡、喜帖、明信片', 'Thank-you cards, invitations, postcards')}</small></button>
+     <button class="choice" onclick={() => social = true}><Icon name="social" size={22}/><strong>{t('IG 貼文', 'Instagram post')}</strong><small>{t('輪播貼文，自動選圖與排版', 'Carousel posts, photos picked and laid out for you')}</small></button>
      <button class="choice" onclick={addWall}><Icon name="wall" size={22}/><strong>{t('掛畫', 'Wall art')}</strong><small>{t('客廳情境模擬、組合牆', 'Room previews and clusters')}</small></button>
      <button class="choice" onclick={addShow}><Icon name="film" size={22}/><strong>{t('幻燈片', 'Slideshow')}</strong><small>{t('配樂與節拍同步，輸出 MP4', 'Beat-synced music, MP4 export')}</small></button>
     </div>
@@ -267,19 +278,19 @@
  {#if designing && sideOpen}
   <aside class="side-panel" aria-label={t('版型與屬性', 'Layouts and properties')}>
    <div class="side-tabs" role="tablist">
-    <button role="tab" aria-selected={sideTab === 'layouts'} class:on={sideTab === 'layouts'} onclick={() => sideTab = 'layouts'}>{t('版型變化', 'Layouts')}</button>
+    <button role="tab" aria-selected={sideTab === 'layouts'} class:on={sideTab === 'layouts'} onclick={() => sideTab = 'layouts'}>{design?.kind === 'social' ? t('IG 版面', 'Post') : t('版型變化', 'Layouts')}</button>
     <button role="tab" aria-selected={sideTab === 'props'} class:on={sideTab === 'props'} onclick={() => sideTab = 'props'}>{t('屬性', 'Properties')}</button>
    </div>
    <div class="side-body">
-    {#if sideTab === 'layouts'}<Suggest/>{:else}<Inspector oncrop={id => designer?.startCrop(id)} bind:focusNote/>{/if}
+    {#if sideTab === 'layouts'}{#if design?.kind === 'social' && design.social}<SocialPanel onpreview={() => igPreview = true}/>{:else}<Suggest/>{/if}{:else}<Inspector oncrop={id => designer?.startCrop(id)} bind:focusNote/>{/if}
    </div>
   </aside>
  {/if}
 
  {#if store.pool}
   <div class="bottom"><PoolStrip/></div>
- {:else if design?.kind === 'album'}
-  <div class="bottom timeline-host"><Timeline onauto={() => wizard = true}/></div>
+ {:else if design && design.kind !== 'card'}
+  <div class="bottom timeline-host"><Timeline onauto={design.kind === 'album' ? () => wizard = true : undefined}/></div>
  {/if}
 </div>
 
@@ -290,6 +301,7 @@
    <div class="card-grid">
     <button class="choice" onclick={() => {adding = false; spec = 'album';}}><Icon name="album" size={22}/><strong>{t('相簿', 'Album')}</strong><small>{t('跨頁相簿、雜誌冊、父母本', 'Albums, magazines and parent albums')}</small></button>
     <button class="choice" onclick={() => {adding = false; spec = 'card';}}><Icon name="card" size={22}/><strong>{t('卡片', 'Card')}</strong><small>{t('謝卡、喜帖、明信片', 'Thank-you cards, invitations, postcards')}</small></button>
+    <button class="choice" onclick={() => {adding = false; social = true;}}><Icon name="social" size={22}/><strong>{t('IG 貼文', 'Instagram post')}</strong><small>{t('1080 px 輪播貼文，自動選圖、排版與文案', '1080 px carousel posts with picked photos, layouts and a caption')}</small></button>
     <button class="choice" onclick={addWall}><Icon name="wall" size={22}/><strong>{t('掛畫', 'Wall art')}</strong><small>{t('客廳情境模擬、組合牆、框與畫布', 'Room previews, clusters, frames and canvas')}</small></button>
     <button class="choice" onclick={addShow}><Icon name="film" size={22}/><strong>{t('幻燈片', 'Slideshow')}</strong><small>{t('配樂與節拍同步，輸出 MP4', 'Beat-synced music, MP4 export')}</small></button>
    </div>
@@ -297,6 +309,8 @@
  </div>
 {/if}
 {#if spec}<SpecDialog mode={spec} onclose={() => spec = null} onwizard={() => wizard = true}/>{/if}
+{#if social}<SocialDialog onclose={() => social = false}/>{/if}
+{#if igPreview && design?.kind === 'social'}<SocialPreview onclose={() => igPreview = false}/>{/if}
 {#if wizard && design}<Wizard onclose={() => wizard = false}/>{/if}
 {#if picker !== null && design && (picker === -1 ? design.cover : design.spreads[picker])}<QuickPicker index={picker} onclose={() => picker = null}/>{/if}
 {#if exporting && design}<ExportDialog onclose={() => exporting = false} onphotos={() => {exporting = false; renumbering = design.id;}}/>{/if}

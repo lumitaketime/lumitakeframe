@@ -34,6 +34,17 @@ https://github.com/Vanilagy/mp4-muxer/tree/v5.2.2
 License: licenses/mp4-muxer.txt
 Used by the Lumitake Album slideshow to write MP4 files in the browser.
 
+Anthropic TypeScript SDK (@anthropic-ai/sdk) 1.17.0 — Apache-2.0
+https://github.com/anthropics/anthropic-sdk-typescript
+License: licenses/anthropic-sdk.txt (Apache-2.0, followed by the MIT License
+that still covers versions and contributions from before the change)
+Loaded as a separate chunk only when a user turns on Claude photo picking for
+Instagram posts with their own API key. Not modified.
+OpenTelemetry API (@opentelemetry/api) 1.10.0 — Apache-2.0
+https://github.com/open-telemetry/opentelemetry-js
+License: licenses/opentelemetry-api.txt
+Bundled in the same chunk as a dependency of the Anthropic SDK. Not modified.
+
 Lumitake Album for Mac (desktop/) additionally includes:
 Electron 45.6.1 — MIT
 https://github.com/electron/electron/tree/v45.6.1

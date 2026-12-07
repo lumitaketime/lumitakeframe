@@ -11,7 +11,7 @@
  import {importFiles, importing} from '../importer.svelte.ts';
  import {isPhotoFile} from '../images.ts';
  import {pickFiles} from '../assets.ts';
- import {addPhotos} from '../actions.ts';
+ import {addPhotos, newSpreadKind} from '../actions.ts';
  import {CELL, PITCH, clusterAt, columnsFor, fitBox, fitView, gridPositions, inRect, placeNew, poolOrder, readingOrder, slotBounds, zoomAt, MAX_ZOOM, MIN_ZOOM, type PoolSort, type Pos, type View} from '../pool.ts';
  import type {Photo} from '../model.ts';
 
@@ -349,7 +349,7 @@
   const ids = readingOrder(pos, [...sel]);
   store.edit(() => {
    if (newSpread || !store.spread) {
-    const s = store.addSpread(d.spreads.length, d.kind === 'card' ? d.spreads[0]?.kind ?? 'spread' : 'spread');
+    const s = store.addSpread(d.spreads.length, newSpreadKind());
     addPhotos(s, ids); store.spreadIndex = d.spreads.length - 1;
    } else addPhotos(store.spread, ids);
   });

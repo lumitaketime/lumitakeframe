@@ -1,0 +1,108 @@
+// Making and remaking Instagram posts in the app: measures thumbnails for the local brain, asks
+// the chosen brain for photos, and lays the slides out. Claude is used only when the post is set
+// to it, a key is saved and the user agreed to send thumbnails; any failure falls back to the
+// local brain with a message, so a post is always made.
+import type {Design, Photo, SocialSettings, Spec, Spread} from './model.ts';
+import {store} from './store.svelte.ts';
+import {ui} from './i18n.svelte.ts';
+import {currentProject, thumbBlob} from './cache.svelte.ts';
+import {spreadPhotos} from './autodesign.ts';
+import {applySlide, buildSlides, imageFeatures, pickLocal, planSlides, slideSpread, socialSpec, sourcePhotos, targetCount, type PhotoFeatures, type PickResult} from './social.ts';
+import {claudeBrain, claudeConsent, claudeKey, ClaudeError} from './claude.ts';
+
+const measured = new Map<string, PhotoFeatures>();
+let measuredFor = '';
+/** Sharpness, exposure, colour and a near-duplicate hash for each photo, from its stored thumbnail. */
+export async function featuresFor(photos: Photo[], progress?: (done: number, total: number) => void): Promise<Map<string, PhotoFeatures>> {
+ if (measuredFor !== currentProject()) {measured.clear(); measuredFor = currentProject();}
+ const todo = photos.filter(p => !measured.has(p.id) && thumbBlob(p.id));
+ const canvas = document.createElement('canvas');
+ const ctx = canvas.getContext('2d', {willReadFrequently: true});
+ let done = 0;
+ for (const p of todo) {
+  const blob = thumbBlob(p.id);
+  if (!blob || !ctx) continue;
+  try {
+   const wide = p.width >= p.height;
+   const bmp = await createImageBitmap(blob, wide ? {resizeWidth: 96, resizeQuality: 'medium'} : {resizeHeight: 96, resizeQuality: 'medium'});
+   canvas.width = bmp.width; canvas.height = bmp.height;
+   ctx.drawImage(bmp, 0, 0);
+   bmp.close();
+   measured.set(p.id, imageFeatures(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height));
+  } catch {/* unreadable thumbnail: scored without it */}
+  if (++done % 24 === 0) {progress?.(done, todo.length); await new Promise(r => setTimeout(r, 0));}
+ }
+ canvas.width = canvas.height = 0;
+ return new Map(photos.filter(p => measured.has(p.id)).map(p => [p.id, measured.get(p.id)!]));
+}
+
+export interface MadePost { spreads: Spread[]; pick: PickResult; brain: 'local' | 'claude'; warning?: string }
+/** Chooses photos and builds the slides for these settings; does not change the project. */
+export async function makePost(s: SocialSettings, spec: Spec, status?: (text: string) => void): Promise<MadePost> {
+ const project = store.project!, zh = ui.lang === 'zh';
+ const pool = sourcePhotos(project.photos, s, store.photoSel);
+ const count = targetCount(s.count, s.style, pool.length);
+ status?.(zh ? '正在分析照片…' : 'Looking at the photos…');
+ const features = await featuresFor(pool, (d, n) => status?.(zh ? `正在分析照片 ${d}/${n}…` : `Looking at photos ${d}/${n}…`));
+ const req = {pool, count, style: s.style, ratio: s.ratio, brief: s.brief, features, seed: s.seed, lang: ui.lang};
+ let pick: PickResult | undefined, brain: 'local' | 'claude' = 'local', warning: string | undefined;
+ if (s.brain === 'claude' && pool.length) {
+  const key = claudeKey();
+  if (!key) warning = zh ? '還沒有設定 Claude API key，這次用本機選圖。' : 'No Claude API key is saved; used the local picker.';
+  else if (!claudeConsent()) warning = zh ? '尚未同意上傳縮圖給 Claude，這次用本機選圖。' : 'Sending thumbnails to Claude is not allowed yet; used the local picker.';
+  else {
+   try {
+    pick = await claudeBrain({key, aspectOf: store.aspectOf, thumb: thumbBlob, onstatus: status}).pick(req);
+    brain = 'claude';
+   } catch (e) {
+    warning = e instanceof ClaudeError ? e.message : (zh ? 'Claude 選圖失敗，已改用本機選圖。' : 'Claude could not pick; used the local picker.');
+    if (e instanceof ClaudeError && e.kind !== 'refusal') warning += zh ? '（已改用本機選圖）' : ' (used the local picker)';
+   }
+  }
+ }
+ pick ??= pickLocal(req, store.aspectOf);
+ const spreads = buildSlides(pick, id => store.photo(id), s.count, s.style, spec, store.aspectOf, store.user.defaults, s.bg, s.seed);
+ // The planner may leave out a photo that fits no slide well; report only the photos placed.
+ const placed = new Set(spreads.flatMap(spreadPhotos));
+ pick = {...pick, ids: pick.ids.filter(id => placed.has(id))};
+ return {spreads, pick, brain, warning};
+}
+
+/** Puts a made post into a design: its slides, reasons and (when the brain wrote one) caption. */
+export function applyPost(d: Design, made: MadePost) {
+ const s = d.social!;
+ d.spreads = made.spreads;
+ s.reasons = made.pick.reasons;
+ if (made.pick.caption) s.caption = made.pick.caption;
+ if (made.pick.hashtags?.length) s.hashtags = made.pick.hashtags;
+ store.spreadIndex = 0; store.selection = null;
+}
+
+/** Lays the same photos out again with the current style and slide count (no new pick). */
+export function replan(d: Design) {
+ const s = d.social!;
+ const ids = d.spreads.flatMap(spreadPhotos);
+ const photos = ids.map(id => store.photo(id)).filter((p): p is Photo => !!p);
+ const plans = planSlides(photos, s.count, s.style, store.aspectOf, {seed: s.seed, keepFirst: true, keepLast: true});
+ d.spreads = plans.map(p => slideSpread(p, d.spec, store.aspectOf, store.user.defaults, s.bg));
+ store.spreadIndex = Math.min(store.spreadIndex, d.spreads.length - 1); store.selection = null;
+}
+
+/** Changes the post's shape (4:5, 3:4, 1:1); every slide keeps its photos and template. */
+export function setRatio(d: Design, ratio: SocialSettings['ratio']) {
+ const next = socialSpec(ratio);
+ d.spec = {...d.spec, pageH: next.pageH, name: next.name};
+ d.social!.ratio = ratio;
+ for (const sp of d.spreads) applySlide(sp, sp.slide ?? {template: 'single', pos: 'mid', align: 'center'}, spreadPhotos(sp), d.spec, store.aspectOf, store.user.defaults);
+}
+
+/** Background colour of every slide. */
+export function setBackground(d: Design, color: string) {
+ d.social!.bg = color;
+ for (const sp of d.spreads) sp.bg = {...sp.bg, color};
+}
+
+/** Caption and hashtags as one text, ready to paste into Instagram. */
+export function captionText(s: SocialSettings): string {
+ return [s.caption.trim(), s.hashtags.join(' ')].filter(Boolean).join('\n\n');
+}

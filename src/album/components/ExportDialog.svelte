@@ -8,13 +8,17 @@
  import {missingOriginals, relinkFiles, links} from '../importer.svelte.ts';
  import {pickFiles} from '../assets.ts';
  import {geometry} from '../units.ts';
+ import {captionText} from '../post.ts';
+ import Icon from './Icon.svelte';
 
  let {onclose, onphotos}: {onclose: () => void; onphotos?: () => void} = $props();
  const project = store.project!;
  const design = store.design!;
  const total = pageCount(design);
  const saved = (() => {try {return JSON.parse(localStorage.getItem('album-export') ?? 'null') as Partial<ExportOptions> | null;} catch {return null;}})();
- let mode = $state<ExportMode>(saved?.mode ?? 'print');
+ /** Instagram posts export numbered 1080 px slides (or a proof PDF). */
+ const post = design.kind === 'social';
+ let mode = $state<ExportMode>(post ? (saved?.mode === 'pdf' ? 'pdf' : 'social') : saved?.mode === 'social' ? 'print' : saved?.mode ?? 'print');
  let range = $state('');
  let quality = $state(saved?.quality ?? .95);
  let prefix = $state(saved?.prefix ?? true);
@@ -31,7 +35,7 @@
  const cancel = {cancel: false};
  const pages = $derived(parseRanges(range, total));
  const missing = $derived.by(() => {void links.tick; return missingOriginals();});
- const fromOriginals = $derived(mode === 'print' || mode === 'splits');
+ const fromOriginals = $derived(mode === 'print' || mode === 'splits' || mode === 'social');
 
  /** Photos printed below the recommended resolution on the chosen pages. */
  const lowRes = $derived.by(() => {
@@ -50,12 +54,17 @@
  });
  const sizeLabel = $derived.by(() => {
   const g = geometry(design.spec, 'spread'), dpi = design.spec.dpi;
+  if (mode === 'social') {const s = geometry(design.spec, 'single'); return `${pxAt(s.w, dpi)} × ${pxAt(s.h, dpi)} px · ${design.spreads.length} ${t('張', 'slides')}`;}
   if (mode === 'web') return `${t('長邊', 'Long edge')} ${webEdge} px`;
   if (mode === 'pdf') return `${pdfDpi} DPI · ${pdfPages === 'page' ? t('單頁', 'single pages') : t('跨頁', 'spreads')}`;
   if (mode === 'splits') return `${pxAt(design.spec.pageW + design.spec.bleed * 2, dpi)} × ${pxAt(g.h, dpi)} px · ${dpi} DPI`;
   return `${pxAt(g.w, dpi)} × ${pxAt(g.h, dpi)} px · ${dpi} DPI`;
  });
 
+ async function copyCaption() {
+  if (!design.social) return;
+  try {await navigator.clipboard.writeText(captionText(design.social)); store.notify(t('已複製文案。', 'Caption copied.'));} catch {store.notify(t('無法複製，請手動選取文字。', 'Could not copy; select the text by hand.'));}
+ }
  async function relink(folder: boolean) { relinkFiles(await pickFiles('image/*,.heic,.heif', true, folder)); }
  async function start() {
   if (!pages) return;
@@ -75,7 +84,10 @@
    store.notify(t('匯出失敗：', 'Export failed: ') + (e instanceof Error ? e.message : String(e)));
   } finally {running = false; progress = null;}
  }
- const modes: [ExportMode, string, string, string, string][] = [
+ const modes: [ExportMode, string, string, string, string][] = post ? [
+  ['social', 'IG 圖片', 'Instagram images', '每張一個 JPG（1080 px 寬），依輪播順序編號 01、02…', 'One 1080 px JPG per slide, numbered 01, 02… in carousel order'],
+  ['pdf', '客戶校對 PDF', 'Proof PDF', '一份 PDF，給客戶看稿', 'One PDF for the client to review'],
+ ] : [
   ['print', '印刷跨頁', 'Print spreads', '整個跨頁一個檔案，含出血，用原檔輸出', 'One file per spread with bleed, from originals'],
   ['splits', '單頁分割', 'Split pages', '每頁一個檔案（印廠要求分頁時使用）', 'One file per page, for labs that want split pages'],
   ['web', '網頁／社群', 'Web & social', 'sRGB 小尺寸 JPG，可加浮水印', 'Small sRGB JPGs with an optional watermark'],
@@ -96,7 +108,13 @@
   <div class="spec-grid">
    <label class="field">{t('頁碼範圍', 'Pages')}<input bind:value={range} placeholder={t(`全部 1–${total}，例如 1-4, 9, 12-20`, `All 1–${total}, e.g. 1-4, 9, 12-20`)} class:invalid={!pages}/>{#if !pages}<em class="warn">{t('格式不正確或超出頁數', 'Invalid or out of range')}</em>{/if}</label>
    {#if design.cover && design.spec.cover}<label class="toggle"><input type="checkbox" bind:checked={cover}/> {t('包含封面', 'Include cover')}</label>{/if}
-   {#if mode === 'print' || mode === 'splits'}
+   {#if mode === 'social'}
+    <label class="field">{t('JPG 品質', 'JPEG quality')} <span>{Math.round(quality * 100)}</span><input type="range" min=".7" max=".95" step=".01" bind:value={quality}/></label>
+    {#if design.social && (design.social.caption || design.social.hashtags.length)}
+     <label class="field">{t('文案', 'Caption')}<textarea rows="4" readonly value={captionText(design.social)}></textarea></label>
+     <button class="chip" onclick={copyCaption}><Icon name="copy" size={14}/>{t('複製文案', 'Copy caption')}</button>
+    {/if}
+   {:else if mode === 'print' || mode === 'splits'}
     <label class="field">{t('JPG 品質', 'JPEG quality')} <span>{Math.round(quality * 100)}</span><input type="range" min=".7" max="1" step=".01" bind:value={quality}/></label>
     <label class="toggle"><input type="checkbox" bind:checked={fileNames}/> {t('在照片上印檔名（給客戶挑片用）', 'Print file names on photos (for client review)')}</label>
    {:else if mode === 'web'}
@@ -110,7 +128,7 @@
    <label class="toggle"><input type="checkbox" bind:checked={prefix}/> {t('檔名加上專案與相簿名稱', 'Prefix file names with project and album')}</label>
    {#if mode !== 'pdf' && canPickFolder()}<label class="toggle"><input type="checkbox" bind:checked={toFolder}/> {t('直接存到資料夾（不壓縮成 ZIP）', 'Save straight to a folder (no ZIP)')}</label>{/if}
   </div>
-  <p class="hint">{t('輸出', 'Output')}: {sizeLabel}{mode === 'print' || mode === 'splits' ? ' · sRGB · ' + t('內嵌色彩描述檔', 'embedded profile') : ''}</p>
+  <p class="hint">{t('輸出', 'Output')}: {sizeLabel}{fromOriginals ? ' · sRGB · ' + t('內嵌色彩描述檔', 'embedded profile') : ''}</p>
   {#if fromOriginals && missing > 0 && !project.storeOriginals}
    <div class="relink-bar">
     <span>⚠ {t(`${missing} 張原檔未連結，這些照片會用預覽圖輸出（解析度不足以印刷）。`, `${missing} originals are not linked; those photos would use preview images (not print quality).`)}</span>
@@ -122,7 +140,7 @@
    <details class="lowres">
     <summary>▲ {t(`${lowRes.length} 張照片低於建議解析度`, `${lowRes.length} photo(s) below the recommended resolution`)}</summary>
     <ul>{#each lowRes.slice(0, 40) as r, i (i)}<li><span>{t('頁', 'p.')} {r.page}</span> {r.name} <b>{r.ppi} ppi</b></li>{/each}</ul>
-    <p class="hint">{t(`建議至少 ${Math.round(design.spec.dpi * .75)} ppi；可縮小該照片或換張照片。`, `Aim for at least ${Math.round(design.spec.dpi * .75)} ppi; make the photo smaller or swap it.`)}</p>
+    <p class="hint">{post ? t('這些照片被放大超過原始解析度，在 Instagram 上可能變模糊；可縮小或換張照片。', 'These photos are enlarged beyond their resolution and may look soft on Instagram; make them smaller or swap them.') : t(`建議至少 ${Math.round(design.spec.dpi * .75)} ppi；可縮小該照片或換張照片。`, `Aim for at least ${Math.round(design.spec.dpi * .75)} ppi; make the photo smaller or swap it.`)}</p>
    </details>
   {/if}
   {#if progress}

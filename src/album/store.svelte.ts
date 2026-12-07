@@ -1,6 +1,6 @@
 // Application state: the open project, what is being edited, selection, undo history,
 // autosave and user-level data (lab specs, presets, pinned designs).
-import type {Block, Defaults, Design, Item, Leaf, Photo, Project, Show, Spec, Spread, SpreadKind, Wall} from './model.ts';
+import type {Block, Defaults, Design, DesignKind, Item, Leaf, Photo, Project, Show, Spec, Spread, SpreadKind, Wall} from './model.ts';
 import {baseDefaults, cloneFresh, project as newProject, spread as newSpread, uid} from './model.ts';
 import type {WizardOptions} from './autodesign.ts';
 import {leaves} from './layout.ts';
@@ -205,7 +205,7 @@ class Store {
  }
 
  // Designs.
- addDesign(kind: 'album' | 'card', name: string, spec: Spec, spreads: Spread[]): Design {
+ addDesign(kind: DesignKind, name: string, spec: Spec, spreads: Spread[]): Design {
   const d: Design = {id: uid(), kind, name, spec: copySpec(spec), spreads, created: Date.now()};
   this.project!.designs.push(d);
   this.currentId = d.id; this.view = 'planner'; this.spreadIndex = 0; this.selection = null;
@@ -235,7 +235,7 @@ class Store {
  addSpread(at: number, kind: SpreadKind = 'spread') {
   const d = this.design!;
   const s = newSpread(kind);
-  if (d.kind === 'album' && d.spreads.length) s.bg = {...d.spreads[Math.max(0, Math.min(at - 1, d.spreads.length - 1))].bg};
+  if (d.kind !== 'card' && d.spreads.length) s.bg = {...d.spreads[Math.max(0, Math.min(at - 1, d.spreads.length - 1))].bg};
   d.spreads.splice(at, 0, s);
   return s;
  }

@@ -13,6 +13,7 @@
  const label = $derived.by(() => {
   if (!design || store.spreadIndex === -1) return t('封面', 'Cover');
   const pages = pageMap(design)[store.spreadIndex] ?? [];
+  if (design.kind === 'social') return `${t('第 ', 'Slide ')}${store.spreadIndex + 1}${t(' 張', '')}`;
   return design.kind === 'card' ? pageLabel(pages, cardSideNames(design), ui.lang) : `${t('第', 'Pages ')}${pageLabel(pages)}${t(' 頁', '')}`;
  });
  const width = $derived.by(() => {
