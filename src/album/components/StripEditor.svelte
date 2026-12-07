@@ -752,8 +752,10 @@
  function autoFill() {
   if (!holes.length) return;
   const inPost = new Set(spreads.flatMap(spreadPhotos));
+  // Photos picked on the left go first; the rest of the photos not yet in this post follow in the order taken.
   const picked = store.photoSel.filter(id => !inPost.has(id) && store.photo(id));
-  const pool = picked.length ? picked.slice() : sortPhotos((store.project?.photos ?? []).filter(ph => !inPost.has(ph.id)), 'date').map(ph => ph.id);
+  const chosen = new Set(picked);
+  const pool = [...picked, ...sortPhotos((store.project?.photos ?? []).filter(ph => !inPost.has(ph.id) && !chosen.has(ph.id)), 'date').map(ph => ph.id)];
   const list = holes.slice();
   let placed = 0;
   store.morphSeq++;
@@ -768,7 +770,7 @@
   });
   closeFill(); clearSelection();
   if (!placed) store.notify(t('沒有可以放的照片了：先匯入照片，或在左側選取幾張。', 'No photos left to place: import some, or pick a few on the left.'));
-  else store.notify(picked.length ? t(`已用你選取的照片放好 ${placed} 個框。`, `Filled ${placed} frames with the photos you picked.`) : t(`已放好 ${placed} 個框（用這篇還沒用過的照片，依拍攝時間）。`, `Filled ${placed} frames with photos not yet in this post, in the order taken.`), true);
+  else store.notify(picked.length ? t(`已放好 ${placed} 個框：先用你選取的照片，其餘依拍攝時間補上。`, `Filled ${placed} frames: your picked photos first, then others in the order taken.`) : t(`已放好 ${placed} 個框（用這篇還沒用過的照片，依拍攝時間）。`, `Filled ${placed} frames with photos not yet in this post, in the order taken.`), true);
  }
 
  /** The layout sheet adds a new slide (or two) after the current one, or replaces the current one. */
@@ -1109,7 +1111,7 @@
    <button class="tool-btn" onclick={addText}><Icon name="text"/>{t('文字', 'Text')}</button>
    <button class="tool-btn" class:on={pop === 'presets' && sheetMode === 'add'} onclick={() => openSheet('add')} disabled={n >= MAX_SLIDES} title={t('在這一張後面加一張，先選版型', 'Add a slide after this one; pick its layout')} data-testid="tool-add-slide"><Icon name="plus"/>{t('加一張', 'Slide')}</button>
    <span class="bar-sep"></span>
-   {#if holes.length}<button class="tool-btn accent" onclick={autoFill} title={t('用左側選取的照片，或這篇還沒用過的照片，把空框放滿', 'Fill the empty frames with the photos picked on the left, or with photos not yet in this post')} data-testid="tool-autofill"><Icon name="wand"/>{t('自動放照片', 'Fill for me')}</button>{/if}
+   {#if holes.length}<button class="tool-btn accent" onclick={autoFill} title={t('先用左側選取的照片，再用這篇還沒用過的照片，把空框放滿', 'Fill the empty frames with the photos picked on the left first, then photos not yet in this post')} data-testid="tool-autofill"><Icon name="wand"/>{t('自動放照片', 'Fill for me')}</button>{/if}
    <button class="tool-btn" class:on={pop === 'layers'} onclick={() => togglePop('layers')}><Icon name="layers"/>{t('圖層', 'Layers')}</button>
   </div>
  {/if}
