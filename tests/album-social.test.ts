@@ -33,7 +33,8 @@ test('the planner fills the requested number of slides and places each photo at 
   assert.equal(plans.length, 8, style);
   const ids = plans.flatMap(p => p.photos);
   assert.equal(new Set(ids).size, ids.length, style);
-  for (const p of plans) assert.ok(p.photos.length >= 1);
+  // Only the second slide of a two-slide layout holds no photo of its own.
+  for (const p of plans) assert.ok(p.photos.length >= 1 || p.layout.pair === 'end');
  }
 });
 
@@ -41,8 +42,10 @@ test('neighbouring slides do not repeat a template when there is a choice', () =
  const list = photos(12), aspectOf = aspectFor(list);
  const plans = planSlides(list, 8, 'editorial', aspectOf, {seed: 1});
  let repeats = 0;
- for (let i = 1; i < plans.length; i++) if (plans[i].layout.template === plans[i - 1].layout.template) repeats++;
- assert.ok(repeats <= 1, plans.map(p => p.layout.template).join(','));
+ // The two slides of a pair share their template; compare each layout with the one before it.
+ const units = plans.filter(p => p.layout.pair !== 'end');
+ for (let i = 1; i < units.length; i++) if (units[i].layout.template === units[i - 1].layout.template) repeats++;
+ assert.ok(repeats <= 1, units.map(p => p.layout.template).join(','));
 });
 
 test('landscapes are never cropped to the full page or put in a tall portrait slot', () => {

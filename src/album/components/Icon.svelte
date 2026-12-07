@@ -2,6 +2,14 @@
  // Line icons drawn on a 24-unit grid with round caps, so every button speaks the same language.
  // Each entry is one or more SVG path strings; a leading "c" draws a circle as "c cx cy r".
  const P: Record<string, string[]> = {
+  layers: ['m12 3 9 5-9 5-9-5 9-5Z', 'm3 13 9 5 9-5'],
+  swap: ['M4 8h13l-3-3', 'M20 16H7l3 3'],
+  align: ['M4 4v16', 'M8 7h9a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H8z', 'M8 13h5a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H8z'],
+  palette: ['M12 3a9 9 0 1 0 0 18c1.2 0 1.6-.8 1.3-1.7-.4-1.2.3-2.3 1.6-2.3H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10Z', 'c 7.5 11 1', 'c 10 7 1', 'c 15 7.5 1'],
+  magnet: ['M5 4h4v7a3 3 0 0 0 6 0V4h4v7a7 7 0 0 1-14 0Z', 'M5 8h4', 'M15 8h4'],
+  select: ['M4 7V5a1 1 0 0 1 1-1h2', 'M17 4h2a1 1 0 0 1 1 1v2', 'M20 17v2a1 1 0 0 1-1 1h-2', 'M7 20H5a1 1 0 0 1-1-1v-2', 'M10 4h4', 'M10 20h4', 'M4 10v4', 'M20 10v4'],
+  minus: ['M5 12h14'],
+  span: ['M3 5h7v14H3z', 'M14 5h7v14h-7z', 'M6 12h12', 'm15 9 3 3-3 3', 'm9 9-3 3 3 3'],
   undo: ['M9 14 4 9l5-5', 'M4 9h10a6 6 0 0 1 0 12h-3'],
   redo: ['m15 14 5-5-5-5', 'M20 9H10a6 6 0 0 0 0 12h3'],
   help: ['c 12 12 9', 'M9.5 9.2a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8', 'M12 17h.01'],

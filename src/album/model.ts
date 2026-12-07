@@ -75,13 +75,19 @@ export interface Note { id: Id; x: number; y: number; text: string; from: 'clien
 export interface Background { color: string; left?: string; right?: string; asset?: Id }
 export type SpreadKind = 'spread' | 'single' | 'cover';
 /** Templates for Instagram carousel slides (see social.ts). */
-export type SlideTemplate = 'single' | 'stagger' | 'tall' | 'bleed' | 'duo' | 'trio' | 'grid';
+export type SlideTemplate = 'single' | 'stagger' | 'tall' | 'bleed' | 'duo' | 'trio' | 'grid'
+ /** Two-slide templates whose photos cross the seam between a slide and the next. */
+ | 'pano' | 'bridge' | 'peek' | 'weave';
 export interface SlideLayout {
  template: SlideTemplate;
+ /** A two-slide template is remembered on both slides: the first starts the pair, the second ends it. */
+ pair?: 'start' | 'end';
  /** Vertical place and horizontal side of a single photo. */
  pos?: 'low' | 'mid' | 'high'; align?: 'left' | 'center' | 'right';
  /** Mirrored stagger or trio; framed (not full height) tall photo; offset pair. */
  mirror?: boolean; framed?: boolean; offset?: boolean;
+ /** Photos were moved or resized by hand on the strip, so the slide no longer follows its template exactly. */
+ free?: boolean;
 }
 export interface Spread {
  id: Id; kind: SpreadKind;
@@ -94,8 +100,12 @@ export interface Spread {
 export type DesignKind = 'album' | 'card' | 'social';
 export type SocialRatio = '4:5' | '3:4' | '1:1';
 export type SocialStyle = 'editorial' | 'bold' | 'collage';
+/** How often the planner lets photos cross from one slide into the next. */
+export type SocialSpan = 'off' | 'some' | 'more';
 export interface SocialSettings {
  ratio: SocialRatio; count: number; style: SocialStyle; bg: string;
+ /** Layouts that run across two slides; older posts have none set and get 'some'. */
+ span?: SocialSpan;
  /** Which photos the picker may choose from. */
  source: 'all' | 'rated' | 'favorites' | 'selected'; minRating: number;
  brain: 'local' | 'claude'; seed: number;

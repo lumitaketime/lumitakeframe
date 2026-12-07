@@ -5,9 +5,11 @@
  import {geometry} from '../units.ts';
  import {image, images} from '../cache.svelte.ts';
  import {store} from '../store.svelte.ts';
+ import {composed} from '../strip.ts';
 
- let {spec, spread, items, width = 320, quality = 'thumb', guides = false, names = false, cls = ''}: {
-  spec: Spec; spread: Spread; items?: Item[]; width?: number; quality?: 'thumb' | 'proxy'; guides?: boolean; names?: boolean; cls?: string;
+ /** strip: on a post, also draw what the neighbouring slides carry across the seams (off for made-up previews). */
+ let {spec, spread, items, width = 320, quality = 'thumb', guides = false, names = false, cls = '', strip = true}: {
+  spec: Spec; spread: Spread; items?: Item[]; width?: number; quality?: 'thumb' | 'proxy'; guides?: boolean; names?: boolean; cls?: string; strip?: boolean;
  } = $props();
  let canvas: HTMLCanvasElement | undefined = $state();
  const g = $derived(geometry(spec, spread.kind));
@@ -20,7 +22,8 @@
   canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const view = items ? {...spread, items} : spread;
+  const d = store.design;
+  const view = strip && d?.kind === 'social' ? composed(d, spread, items) : items ? {...spread, items} : spread;
   drawSpread(ctx, {
    spec, spread: view, scale: canvas.width / g.w,
    aspectOf: store.aspectOf, sizeOf: store.sizeOf,

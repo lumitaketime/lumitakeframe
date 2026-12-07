@@ -5,7 +5,7 @@
  import type {SocialSettings} from '../model.ts';
  import {store} from '../store.svelte.ts';
  import {t} from '../i18n.svelte.ts';
- import {defaultSocial, MAX_SLIDES, SOCIAL_BACKGROUNDS as BGS, SOCIAL_RATIOS, SOCIAL_STYLES as STYLES, socialSpec, sourcePhotos} from '../social.ts';
+ import {defaultSocial, MAX_SLIDES, SOCIAL_BACKGROUNDS as BGS, SOCIAL_RATIOS, SOCIAL_SPANS, SOCIAL_STYLES as STYLES, socialSpec, sourcePhotos} from '../social.ts';
  import {applyPost, makePost} from '../post.ts';
  import ClaudeSettings from './ClaudeSettings.svelte';
  import Icon from './Icon.svelte';
@@ -23,7 +23,7 @@
  async function create() {
   if (!pool.length || busy) return;
   const settings = $state.snapshot(s) as SocialSettings;
-  try {localStorage.setItem(PREFS, JSON.stringify({ratio: settings.ratio, count: settings.count, style: settings.style, bg: settings.bg, source: settings.source, minRating: settings.minRating, brain: settings.brain}));} catch {/* optional */}
+  try {localStorage.setItem(PREFS, JSON.stringify({ratio: settings.ratio, count: settings.count, style: settings.style, span: settings.span, bg: settings.bg, source: settings.source, minRating: settings.minRating, brain: settings.brain}));} catch {/* optional */}
   busy = t('準備中…', 'Getting ready…');
   try {
    const spec = socialSpec(settings.ratio);
@@ -71,6 +71,14 @@
      <strong>{t(zh, en)}</strong><small>{t(dzh, den)}</small>
     </button>
    {/each}
+  </div>
+
+  <div class="social-row">
+   <span class="social-label">{t('跨頁', 'Across')}</span>
+   <div class="seg" role="group" aria-label={t('跨頁', 'Across slides')}>
+    {#each SOCIAL_SPANS as sp (sp.id)}<button class:on={(s.span ?? 'some') === sp.id} onclick={() => s.span = sp.id}>{t(sp.zh, sp.en)}</button>{/each}
+   </div>
+   <small class="hint">{t('照片跨過兩張之間的接縫，往左滑時接成一整幅', 'Photos cross the seam between slides and join up when swiped')}</small>
   </div>
 
   <div class="social-row">

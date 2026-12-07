@@ -4,7 +4,7 @@ import {designSpread, flipSpread, random, shuffleImages, spreadPhotos} from './a
 import {store} from './store.svelte.ts';
 import {geometry} from './units.ts';
 import {leaves, rebalance} from './layout.ts';
-import {applySlide, sameLayout, slideVariations} from './social.ts';
+import {applyPair, applySlide, healPairs, pairAt, pairVariations, sameLayout, slideVariations} from './social.ts';
 import {relayout as timelineRelayout, type LayoutContext} from './timeline.ts';
 
 function opts(s: Spread) {
@@ -17,7 +17,8 @@ export function photosOf(ids: string[]): Photo[] { return ids.map(id => store.ph
 
 /** Redesigns a spread with the given photos, keeping its text and elements. */
 export function relayout(s: Spread, ids: string[], style?: 'clean' | 'bold', seed = Math.floor(Math.random() * 1e9)) {
- if (store.design?.kind === 'social') {timelineRelayout(s, ids, layoutContext(), seed); return;}
+ const d = store.design;
+ if (d?.kind === 'social') {timelineRelayout(s, ids, layoutContext(), seed); healPairs(d.spreads, d.spec, store.aspectOf, store.user.defaults); return;}
  const rng = random(seed);
  const chosen = style ?? (rng() < .5 ? 'clean' : 'bold');
  const items = designSpread(s, store.design!.spec, {photos: photosOf(ids), style: chosen, variety: .9, seed}, opts(s), store.aspectOf);
@@ -26,6 +27,13 @@ export function relayout(s: Spread, ids: string[], style?: 'clean' | 'bold', see
 export function shuffleLayout(s: Spread) {
  const d = store.design;
  if (d?.kind === 'social') {
+  const pair = pairAt(d.spreads, d.spreads.indexOf(s));
+  if (pair) {
+   const choices = pairVariations(pair.ids.length).filter(l => !sameLayout(l, s.slide));
+   const pick = choices[Math.floor(Math.random() * choices.length)];
+   if (pick) applyPair(d.spreads[pair.start], d.spreads[pair.start + 1], pick, pair.ids, d.spec, store.aspectOf, store.user.defaults);
+   return;
+  }
   const ids = spreadPhotos(s), options = slideVariations(ids.length).filter(l => !sameLayout(l, s.slide));
   const next = options[Math.floor(Math.random() * options.length)];
   if (next) applySlide(s, next, ids, d.spec, store.aspectOf, store.user.defaults);

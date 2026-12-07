@@ -35,6 +35,8 @@ class Store {
  pool = $state(false);
  /** Items shown on the designer canvas instead of the spread's own, while hovering a suggestion. */
  preview = $state.raw<Item[] | null>(null);
+ /** Previewed items for several slides at once (a two-slide layout of a post), by slide index. */
+ previewAt = $state.raw<Record<number, Item[]> | null>(null);
  /** Bumped right before a layout change that the designer should animate. */
  morphSeq = $state(0);
  spreadIndex = $state(0);

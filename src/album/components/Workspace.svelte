@@ -10,6 +10,7 @@
  import {loadProjectFonts} from '../assets.ts';
  import Planner from './Planner.svelte';
  import Designer from './Designer.svelte';
+ import StripEditor from './StripEditor.svelte';
  import Inspector from './Inspector.svelte';
  import ImageWell from './ImageWell.svelte';
  import ImageBrowser from './ImageBrowser.svelte';
@@ -56,8 +57,11 @@
  /** Item whose photos are being exported in order. */
  let renumbering = $state<string | null>(null);
  let designer: Designer | undefined = $state();
+ /** Posts are edited as one long strip of slides instead of one spread at a time. */
+ let strip: StripEditor | undefined = $state();
  const project = $derived(store.project!);
  const design = $derived(store.design);
+ const editor = $derived(design?.kind === 'social' ? strip : designer);
  const wall = $derived(store.wall);
  const show = $derived(store.show);
  const current = $derived(design ?? wall ?? show);
@@ -77,7 +81,7 @@
    const el = e.target as HTMLElement;
    if (e.key === 'Escape' && (items || more)) {items = false; more = false; return;}
    if (el?.closest?.('input, textarea, select') || store.browser.open || store.modal || store.theater) return;
-   if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && store.design && store.view === 'designer') {e.preventDefault(); designer?.addText();}
+   if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && store.design && store.view === 'designer') {e.preventDefault(); editor?.addText();}
    if (e.key === '?' && !e.metaKey && !e.ctrlKey) {e.preventDefault(); help = true;}
   };
   addEventListener('keydown', key);
@@ -241,7 +245,11 @@
   {#if store.pool}
    <Pool/>
   {:else if designing}
-   <Designer bind:this={designer} onpicker={() => openPicker(store.spreadIndex)} oneditnote={id => {focusNote = id;}} onoverview={() => store.view = 'planner'}/>
+   {#if design?.kind === 'social'}
+    <StripEditor bind:this={strip} oneditnote={id => {focusNote = id;}} onoverview={() => store.view = 'planner'} onpreview={() => igPreview = true}/>
+   {:else}
+    <Designer bind:this={designer} onpicker={() => openPicker(store.spreadIndex)} oneditnote={id => {focusNote = id;}} onoverview={() => store.view = 'planner'}/>
+   {/if}
   {:else if design}
    <Planner onpicker={openPicker}/>
    {#if design.kind === 'album' && !design.spreads.length}
@@ -282,7 +290,7 @@
     <button role="tab" aria-selected={sideTab === 'props'} class:on={sideTab === 'props'} onclick={() => sideTab = 'props'}>{t('屬性', 'Properties')}</button>
    </div>
    <div class="side-body">
-    {#if sideTab === 'layouts'}{#if design?.kind === 'social' && design.social}<SocialPanel onpreview={() => igPreview = true}/>{:else}<Suggest/>{/if}{:else}<Inspector oncrop={id => designer?.startCrop(id)} bind:focusNote/>{/if}
+    {#if sideTab === 'layouts'}{#if design?.kind === 'social' && design.social}<SocialPanel onpreview={() => igPreview = true}/>{:else}<Suggest/>{/if}{:else}<Inspector oncrop={id => editor?.startCrop(id)} bind:focusNote/>{/if}
    </div>
   </aside>
  {/if}

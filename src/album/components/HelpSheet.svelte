@@ -16,6 +16,10 @@
   [['⇧', mod, 'Z'], '重做', 'Redo'],
   [['⌫'], '移除選取的照片或物件', 'Remove the selected photo or item'],
   [['Esc'], '取消選取、結束裁切', 'Deselect, finish cropping'],
+  [['⇧', '點選'], 'IG 貼文：選擇多個', 'Posts: select several'],
+  [['←', '↑', '→', '↓'], 'IG 貼文：微調選取的項目（加 ⇧ 一次 5 mm）', 'Posts: nudge the selection (with ⇧, 5 mm)'],
+  [[mod, 'D'], 'IG 貼文：複製選取的項目', 'Posts: duplicate the selection'],
+  [['⌥', '拖曳'], 'IG 貼文：拖曳時不對齊', 'Posts: drag without snapping'],
   [['?'], '開啟這份說明', 'Open this help'],
  ];
  const words: [string, string, string, string][] = [

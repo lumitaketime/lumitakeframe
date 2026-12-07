@@ -3,6 +3,7 @@
 import type {Design, Photo, Project, Rect, Spread, TextItem} from '../model.ts';
 import {blockLayout, placePhoto} from '../layout.ts';
 import {drawSpread, type DrawContext, type Source} from '../render.ts';
+import {composed} from '../strip.ts';
 import {geometry, pageMap} from '../units.ts';
 import {closeImage, decodeOriginal, scaleTo} from '../images.ts';
 import {image, ready} from '../cache.svelte.ts';
@@ -184,7 +185,8 @@ function jobs(design: Design, o: ExportOptions, base: string): Job[] {
   design.spreads.forEach((s, i) => {
    if (!wanted.has(map[i][0])) return;
    const g = geometry(design.spec, s.kind);
-   out.push({spread: s, region: {x: 0, y: 0, w: g.w, h: g.h}, name: `${base}${pad(i + 1)}.jpg`, pages: map[i]});
+   // Photos that cross a seam are cut at the slide edge, so the slides join up when swiped.
+   out.push({spread: composed(design, s), region: {x: 0, y: 0, w: g.w, h: g.h}, name: `${base}${pad(i + 1)}.jpg`, pages: map[i]});
   });
   return out;
  }
@@ -269,7 +271,8 @@ export async function saveToFolder(files: Output[]): Promise<boolean> {
 }
 
 /** Renders a spread at a size for slides and previews, from proxies. */
-export async function renderPreview(project: Project, design: Design, spread: Spread, longEdge: number): Promise<HTMLCanvasElement> {
+export async function renderPreview(project: Project, design: Design, shown: Spread, longEdge: number): Promise<HTMLCanvasElement> {
+ const spread = composed(design, shown);
  const g = geometry(design.spec, spread.kind);
  const k = longEdge / Math.max(g.w, g.h);
  const byId = new Map(project.photos.map(p => [p.id, p]));

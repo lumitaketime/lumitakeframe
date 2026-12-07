@@ -7,7 +7,7 @@ import {store} from './store.svelte.ts';
 import {ui} from './i18n.svelte.ts';
 import {currentProject, thumbBlob} from './cache.svelte.ts';
 import {spreadPhotos} from './autodesign.ts';
-import {applySlide, buildSlides, imageFeatures, pickLocal, planSlides, slideSpread, socialSpec, sourcePhotos, targetCount, type PhotoFeatures, type PickResult} from './social.ts';
+import {applyPair, applySlide, buildSlides, imageFeatures, pairAt, pickLocal, planSlides, planSpreads, socialSpec, sourcePhotos, targetCount, type PhotoFeatures, type PickResult} from './social.ts';
 import {claudeBrain, claudeConsent, claudeKey, ClaudeError} from './claude.ts';
 
 const measured = new Map<string, PhotoFeatures>();
@@ -61,7 +61,7 @@ export async function makePost(s: SocialSettings, spec: Spec, status?: (text: st
   }
  }
  pick ??= pickLocal(req, store.aspectOf);
- const spreads = buildSlides(pick, id => store.photo(id), s.count, s.style, spec, store.aspectOf, store.user.defaults, s.bg, s.seed);
+ const spreads = buildSlides(pick, id => store.photo(id), s.count, s.style, spec, store.aspectOf, store.user.defaults, s.bg, s.seed, s.span ?? 'some');
  // The planner may leave out a photo that fits no slide well; report only the photos placed.
  const placed = new Set(spreads.flatMap(spreadPhotos));
  pick = {...pick, ids: pick.ids.filter(id => placed.has(id))};
@@ -83,17 +83,32 @@ export function replan(d: Design) {
  const s = d.social!;
  const ids = d.spreads.flatMap(spreadPhotos);
  const photos = ids.map(id => store.photo(id)).filter((p): p is Photo => !!p);
- const plans = planSlides(photos, s.count, s.style, store.aspectOf, {seed: s.seed, keepFirst: true, keepLast: true});
- d.spreads = plans.map(p => slideSpread(p, d.spec, store.aspectOf, store.user.defaults, s.bg));
+ const plans = planSlides(photos, s.count, s.style, store.aspectOf, {seed: s.seed, keepFirst: true, keepLast: true, span: s.span ?? 'some'});
+ d.spreads = planSpreads(plans, d.spec, store.aspectOf, store.user.defaults, s.bg);
  store.spreadIndex = Math.min(store.spreadIndex, d.spreads.length - 1); store.selection = null;
 }
 
-/** Changes the post's shape (4:5, 3:4, 1:1); every slide keeps its photos and template. */
+/**
+ * Changes the post's shape (4:5, 3:4, 1:1); every slide keeps its photos and template. Slides
+ * arranged by hand keep their arrangement, each item at the same relative height.
+ */
 export function setRatio(d: Design, ratio: SocialSettings['ratio']) {
- const next = socialSpec(ratio);
+ const next = socialSpec(ratio), h0 = d.spec.pageH;
  d.spec = {...d.spec, pageH: next.pageH, name: next.name};
  d.social!.ratio = ratio;
- for (const sp of d.spreads) applySlide(sp, sp.slide ?? {template: 'single', pos: 'mid', align: 'center'}, spreadPhotos(sp), d.spec, store.aspectOf, store.user.defaults);
+ const keep = (sp: Spread, blocks = true) => {for (const it of sp.items) if (blocks || it.t !== 'block') it.y = (it.y + it.h / 2) * next.pageH / h0 - it.h / 2;};
+ for (let i = 0; i < d.spreads.length; i++) {
+  const sp = d.spreads[i], pair = pairAt(d.spreads, i);
+  if (pair && sp.slide) {
+   const b = d.spreads[i + 1];
+   if (sp.slide.free || b.slide?.free) {keep(sp); keep(b);}
+   else {keep(sp, false); keep(b, false); applyPair(sp, b, sp.slide, pair.ids, d.spec, store.aspectOf, store.user.defaults);}
+   i++; continue;
+  }
+  const ids = spreadPhotos(sp);
+  if (sp.slide?.free || (!sp.slide && ids.length)) keep(sp);
+  else {keep(sp, false); if (ids.length) applySlide(sp, sp.slide ?? {template: 'single', pos: 'mid', align: 'center'}, ids, d.spec, store.aspectOf, store.user.defaults);}
+ }
 }
 
 /** Background colour of every slide. */

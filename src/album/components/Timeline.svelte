@@ -134,7 +134,12 @@
         {#if thumbUrls[id]}<img src={thumbUrls[id]} alt={store.photo(id)?.name ?? ''} draggable="false"/>{/if}
        </button>
       {:else}
-       <button class="tl-empty" onclick={() => go(i)}>{t('拖照片進來', 'Drop photos')}</button>
+       {#if post && s.slide?.pair === 'end' && groups[i - 1]?.length}
+        <!-- The second half of a two-slide layout whose photos all belong to the first. -->
+        <button class="tl-empty tl-continued" onclick={() => go(i)}>{t('接續上一張', 'Continues')}</button>
+       {:else}
+        <button class="tl-empty" onclick={() => go(i)}>{t('拖照片進來', 'Drop photos')}</button>
+       {/if}
       {/each}
       {#if marker && marker.i === i && marker.at === groups[i].length && groups[i].length}<span class="tl-marker"></span>{/if}
      </div>

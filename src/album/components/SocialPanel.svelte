@@ -1,6 +1,7 @@
 <script lang="ts">
  // Right-hand panel for an Instagram post. "This slide": the templates its photos can take (hover
- // to preview, click to apply, ↑ ↓ to step), and why each photo was chosen. "Post": slide count,
+ // to preview, click to apply, ↑ ↓ to step), two-slide layouts with the next slide (photos cross
+ // the seam), and why each photo was chosen. "Post": slide count, how often slides join up,
  // style, size and background (laid out again on the spot), picking again with the local picker
  // or Claude, and the caption with hashtags, ready to copy.
  import {onMount} from 'svelte';
@@ -9,7 +10,7 @@
  import {t} from '../i18n.svelte.ts';
  import {thumbUrls} from '../cache.svelte.ts';
  import {spreadPhotos} from '../autodesign.ts';
- import {MAX_SLIDES, SOCIAL_BACKGROUNDS, SOCIAL_RATIOS, SOCIAL_STYLES, TEMPLATE_NAMES, applySlide, sameLayout, slideBlocks, slideVariations} from '../social.ts';
+ import {MAX_SLIDES, SOCIAL_BACKGROUNDS, SOCIAL_RATIOS, SOCIAL_SPANS, SOCIAL_STYLES, TEMPLATE_NAMES, applyPair, applySlide, healPairs, pairAt, pairBlocks, pairVariations, sameLayout, shapeOf, slideBlocks, slideVariations, splitPair} from '../social.ts';
  import {applyPost, captionText, makePost, replan, setBackground, setRatio} from '../post.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
  import ClaudeSettings from './ClaudeSettings.svelte';
@@ -28,6 +29,42 @@
  let row: HTMLDivElement | undefined = $state();
  let rowW = $state(260);
  const cardW = $derived(Math.max(80, Math.floor((rowW - 10 - 12) / 2)));
+ const index = $derived(store.spreadIndex);
+ /** The pair this slide is in, or the one it could make with the next slide. */
+ const pair = $derived(pairAt(design.spreads, index));
+ const next = $derived(design.spreads[index + 1]);
+ const link = $derived(pair ? undefined : next && !pairAt(design.spreads, index + 1) ? {start: index, ids: [...ids, ...spreadPhotos(next)]} : undefined);
+ const two = $derived(pair ?? link);
+ // A photo that is not a landscape is only offered as a band across the two slides, never cropped edge to edge.
+ const pairOptions = $derived(two ? pairVariations(two.ids.length).filter(l => l.template !== 'pano' || l.framed || shapeOf(store.aspectOf(two.ids[0])) === 'land') : []);
+ /** The two halves of a two-slide layout, each with its slide's own text and elements. */
+ function pairItems(l: SlideLayout): [Item[], Item[]] {
+  const p = two!, W = design.spec.pageW, a = design.spreads[p.start], b = design.spreads[p.start + 1];
+  const blocks = pairBlocks(l, p.ids, design.spec, store.aspectOf, store.user.defaults);
+  return [[...blocks, ...a.items.filter(i => i.t !== 'block')], [...blocks.map(bk => ({...bk, x: bk.x - W})), ...b.items.filter(i => i.t !== 'block')]];
+ }
+ function previewPair(l: SlideLayout | null) {
+  store.morphSeq++;
+  if (!l || !two) {store.previewAt = null; return;}
+  const [a, b] = pairItems(l);
+  store.previewAt = {[two.start]: a, [two.start + 1]: b};
+ }
+ function applyPairLayout(l: SlideLayout) {
+  const p = two;
+  if (!p) return;
+  store.morphSeq++;
+  store.previewAt = null;
+  store.edit(() => {
+   applyPair(design.spreads[p.start], design.spreads[p.start + 1], l, p.ids, design.spec, store.aspectOf, store.user.defaults);
+   // Linking may take the next slide out of a pair it was in.
+   healPairs(design.spreads, design.spec, store.aspectOf, store.user.defaults);
+   store.selection = null;
+  });
+ }
+ function split() {
+  store.morphSeq++;
+  store.edit(() => {splitPair(design.spreads, index, design.spec, store.aspectOf, store.user.defaults); store.selection = null;});
+ }
  $effect(() => {
   if (!row) return;
   const ro = new ResizeObserver(([e]) => {rowW = Math.max(120, Math.floor(e.contentRect.width));});
@@ -46,18 +83,25 @@
   store.preview = null;
   store.edit(() => {applySlide(spread, l, ids, design.spec, store.aspectOf, store.user.defaults); store.selection = null;});
  }
+ const pairLabel = (l: SlideLayout) => {
+  const n = TEMPLATE_NAMES[l.template], base = t(n.zh, n.en);
+  if (l.framed) return t('跨頁橫幅 · 上下留白', 'Panorama band · white above and below');
+  return l.mirror ? `${base} · ${t('反向', 'flipped')}` : base;
+ };
  function key(e: KeyboardEvent) {
   const el = e.target as HTMLElement;
-  if (tab !== 'slide' || el?.closest?.('input, textarea, select, [contenteditable="true"]') || store.modal || store.browser.open || store.theater || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.defaultPrevented || tab !== 'slide' || el?.closest?.('input, textarea, select, [contenteditable="true"]') || store.modal || store.browser.open || store.theater || e.metaKey || e.ctrlKey || e.altKey) return;
   const arrows = (e.key === 'ArrowDown' || e.key === 'ArrowUp') && (!store.selection || store.selection.t === 'leaf');
   if (e.key !== ',' && e.key !== '.' && !arrows) return;
   e.preventDefault();
-  if (!options.length) return;
-  const at = options.findIndex(l => sameLayout(l, spread.slide));
+  const list = pair ? pairOptions : options;
+  if (!list.length) return;
+  const at = list.findIndex(l => sameLayout(l, spread.slide));
   const forward = e.key === '.' || e.key === 'ArrowDown';
-  apply(options[forward ? (at + 1) % options.length : (at <= 0 ? options.length - 1 : at - 1)]);
+  const l = list[forward ? (at + 1) % list.length : (at <= 0 ? list.length - 1 : at - 1)];
+  if (pair) applyPairLayout(l); else apply(l);
  }
- onMount(() => {addEventListener('keydown', key); return () => {removeEventListener('keydown', key); store.preview = null;};});
+ onMount(() => {addEventListener('keydown', key); return () => {removeEventListener('keydown', key); store.preview = null; store.previewAt = null;};});
 
  /** Changes a post setting inside one undo step, then lays the post out again when asked. */
  function change(fn: (x: SocialSettings) => void, relayout = false) {
@@ -102,6 +146,27 @@
  </div>
 
  {#if tab === 'slide'}
+  {#snippet pairCards(list: SlideLayout[], current: boolean)}
+   <div class="suggest-list pair-list" role="group" aria-label={t('跨頁版型', 'Layouts across two slides')} onpointerleave={() => previewPair(null)}>
+    {#each list as l, i (i)}
+     {@const on = current && sameLayout(l, spread.slide)}
+     {@const [a, b] = pairItems(l)}
+     <button class="suggest-card pair-card" class:on aria-pressed={on} data-testid="pair-layout" onpointerenter={e => {if (e.pointerType === 'mouse') previewPair(l);}} onclick={() => applyPairLayout(l)}>
+      <span class="pair-halves">
+       <SpreadCanvas spec={design.spec} spread={design.spreads[two!.start]} items={a} width={cardW} strip={false}/>
+       <SpreadCanvas spec={design.spec} spread={design.spreads[two!.start + 1]} items={b} width={cardW} strip={false}/>
+      </span>
+      <small>{pairLabel(l)}</small>
+     </button>
+    {/each}
+   </div>
+  {/snippet}
+  {#if pair}
+   <h4 class="panel-h">{t(`跨頁版型 · 第 ${pair.start + 1}–${pair.start + 2} 張`, `Across slides ${pair.start + 1}–${pair.start + 2}`)}</h4>
+   <p class="hint">{t('這兩張連在一起排，照片跨過接縫，滑動時會接起來。', 'These two slides are laid out together; photos cross the seam and join up when swiped.')}</p>
+   {@render pairCards(pairOptions, true)}
+   <div class="row-buttons"><button class="chip ghost" onclick={split} data-testid="split-pair"><Icon name="scissors" size={14}/>{t('拆成兩張', 'Split into two slides')}</button></div>
+  {:else}
   <div class="suggest-list" bind:this={row} style:--cols={2} role="group" aria-label={t('這一張的版面', 'Layouts for this slide')} onpointerleave={() => preview(null)}>
    {#each options as l, i (i)}
     {@const on = sameLayout(l, spread.slide)}
@@ -113,7 +178,12 @@
     <p class="hint">{t('這一張還沒有照片，從左側拖照片進來，或在下方時間軸切出新的一張。', 'This slide has no photos yet. Drag photos in from the left, or cut a new slide on the timeline below.')}</p>
    {/each}
   </div>
-  <p class="hint suggest-keys">{t('滑過預覽，點一下套用；↑ ↓ 切換。', 'Hover to preview, click to apply; ↑ ↓ to step.')}</p>
+  {#if link && pairOptions.length}
+   <h4 class="panel-h">{t(`與第 ${index + 2} 張連成跨頁`, `Join with slide ${index + 2}`)}</h4>
+   {@render pairCards(pairOptions, false)}
+  {/if}
+  {/if}
+  <p class="hint suggest-keys">{t('滑過預覽，點一下套用；↑ ↓ 切換。也可以在畫布上直接把照片拖過接縫。', 'Hover to preview, click to apply; ↑ ↓ to step. You can also drag a photo across the seam on the canvas.')}</p>
   {#if ids.some(id => s.reasons[id])}
    <h4 class="panel-h">{t('為什麼選這些照片', 'Why these photos')}</h4>
    <ul class="reasons">
@@ -136,6 +206,12 @@
    {#if s.count > used}<p class="hint warn">{t('照片不夠排滿，按「重新選圖」挑更多照片。', 'Not enough photos for every slide; use Pick again to choose more.')}</p>{/if}
    <div class="style-chips" role="group" aria-label={t('風格', 'Style')}>
     {#each SOCIAL_STYLES as st (st.id)}<button class="chip" class:on={s.style === st.id} aria-pressed={s.style === st.id} title={t(st.dzh, st.den)} onclick={() => change(x => {x.style = st.id;}, true)}>{t(st.zh, st.en)}</button>{/each}
+   </div>
+   <div class="social-row">
+    <span class="social-label" title={t('照片跨過兩張之間的接縫，滑動時接成一整幅', 'Photos cross the seam between two slides and join up when swiped')}>{t('跨頁', 'Across')}</span>
+    <div class="seg small" role="group" aria-label={t('跨頁', 'Across slides')}>
+     {#each SOCIAL_SPANS as sp (sp.id)}<button class:on={(s.span ?? 'some') === sp.id} onclick={() => change(x => {x.span = sp.id;}, true)}>{t(sp.zh, sp.en)}</button>{/each}
+    </div>
    </div>
    <div class="social-row">
     <span class="social-label">{t('尺寸', 'Size')}</span>

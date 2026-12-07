@@ -5,7 +5,7 @@ import type {Defaults, Design, Item, Photo, Ratio, Spec, Spread} from './model.t
 import {spread as newSpread} from './model.ts';
 import type {AspectOf} from './layout.ts';
 import {designSpread, spreadPhotos} from './autodesign.ts';
-import {applySlide, autoLayout} from './social.ts';
+import {applySlide, autoLayout, healPairs} from './social.ts';
 
 export interface LayoutContext {
  spec: Spec; ratio: Ratio; spacing: number; defaults: Defaults;
@@ -15,6 +15,8 @@ export interface LayoutContext {
 }
 
 const notBlock = (i: Item) => i.t !== 'block';
+/** Posts: a slide laid out on its own takes its partner out of a two-slide layout too. */
+function heal(d: Design, c: LayoutContext) { if (c.slides) healPairs(d.spreads, c.spec, c.aspectOf, c.defaults); }
 
 /** Lays a spread out again with these photos, in this order. */
 export function relayout(s: Spread, ids: string[], c: LayoutContext, seed = 1) {
@@ -35,6 +37,7 @@ export function splitSpread(d: Design, index: number, at: number, c: LayoutConte
  d.spreads.splice(index + 1, 0, next);
  relayout(s, ids.slice(0, at), c, index + 1);
  relayout(next, ids.slice(at), c, index + 2);
+ heal(d, c);
  return next;
 }
 
@@ -46,6 +49,7 @@ export function joinSpreads(d: Design, index: number, c: LayoutContext): boolean
  a.notes.push(...b.notes);
  d.spreads.splice(index + 1, 1);
  relayout(a, ids, c, index + 1);
+ heal(d, c);
  return true;
 }
 
@@ -64,6 +68,7 @@ export function takeOut(d: Design, keep: number, photoIds: string[], c: LayoutCo
   const ids = spreadPhotos(s);
   if (ids.some(id => moving.has(id))) relayout(s, ids.filter(id => !moving.has(id)), c, i + 1);
  });
+ heal(d, c);
 }
 
 /**
@@ -81,6 +86,7 @@ export function placePhotos(d: Design, index: number, at: number, photoIds: stri
  const ids = before.filter(id => !moving.has(id));
  ids.splice(Math.max(0, Math.min(ids.length, at - shift)), 0, ...photoIds);
  relayout(target, ids, c, index + 1);
+ heal(d, c);
 }
 
 /** Takes one photo off a spread and lays out what remains. */
@@ -88,4 +94,5 @@ export function removePhoto(d: Design, index: number, photo: string, c: LayoutCo
  const s = d.spreads[index];
  if (!s) return;
  relayout(s, spreadPhotos(s).filter(id => id !== photo), c, index + 1);
+ heal(d, c);
 }
