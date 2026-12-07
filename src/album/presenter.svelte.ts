@@ -4,7 +4,7 @@ import {store} from './store.svelte.ts';
 import {t} from './i18n.svelte.ts';
 import {sessionOriginals} from './images.ts';
 import {inApp} from './desktop.ts';
-import {CHANNEL, DEFAULT_PX_PER_CM, freeze, sceneOf, type DisplayState, type PresenterView, type Scene, type ScreenMode, type ToClient, type ToPresenter, type WallView} from './present.ts';
+import {CHANNEL, DEFAULT_PX_PER_CM, freeze, sceneOf, spreadIndexOf, type DisplayState, type PresenterView, type Scene, type ScreenMode, type ToClient, type ToPresenter, type WallView} from './present.ts';
 
 const SETTINGS = 'album-display';
 const saved = (() => {try {return JSON.parse(localStorage.getItem(SETTINGS) ?? 'null') as {pxPerCm?: number; ruler?: number; wallView?: WallView} | null;} catch {return null;}})();
@@ -61,6 +61,11 @@ export function initPresenter(): () => void {
   if (m.type === 'bye') {display.connected = false; return;}
   lastSeen = Date.now(); display.connected = true;
   if (m.type === 'status') {display.size = {w: m.w, h: m.h}; display.fullscreen = m.fullscreen;}
+  // Pages turned in the preview window turn here too while it follows this window.
+  if (m.type === 'goto' && display.screen === 'follow' && !store.browser.open && store.design?.id === m.design) {
+   const i = spreadIndexOf(store.design, m.spread);
+   if (i !== undefined && i !== store.spreadIndex) {store.spreadIndex = i; store.selection = null;}
+  }
   // A new client loads the project from storage, so save pending edits first.
   if (m.type === 'hello') void store.flush().then(() => post({type: 'state', state: $state.snapshot(state()) as DisplayState}));
  };

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {baseDefaults, spread, type Design, type Photo} from '../src/album/model.ts';
 import {ALBUM_PRESETS} from '../src/album/units.ts';
 import {spreadPhotos} from '../src/album/autodesign.ts';
-import {joinSpreads, placePhotos, placements, relayout, removePhoto, splitSpread, type LayoutContext} from '../src/album/timeline.ts';
+import {joinSpreads, moveSpreads, placePhotos, placements, relayout, removePhoto, reorderSpreads, splitSpread, type LayoutContext} from '../src/album/timeline.ts';
 
 function photos(n: number): Photo[] {
  return Array.from({length: n}, (_, i) => ({id: 'p' + i, name: `IMG_${i}.jpg`, width: i % 3 ? 3000 : 2000, height: i % 3 ? 2000 : 3000, taken: 1000 + i, rating: 0, favorite: false, tags: [], size: 1, type: 'image/jpeg'}) as unknown as Photo);
@@ -64,4 +64,29 @@ test('placing within the same spread reorders around the moved photo', () => {
  assert.equal(spreadPhotos(d.spreads[0]).length, 4);
  removePhoto(d, 0, order[0], ctx);
  assert.deepEqual([...spreadPhotos(d.spreads[0])].sort(), order.slice(1).sort());
+});
+
+test('whole spreads move to a new place in the book, photos and all', () => {
+ const d = album([['p0', 'p1'], ['p2'], ['p3', 'p4'], ['p5']]);
+ const [a, b, c, e] = d.spreads.map(s => s.id);
+ // Spread 3 dragged to the front, then spread 1 to the end.
+ assert.equal(reorderSpreads(d, [c], 0, ctx), 0);
+ assert.deepEqual(d.spreads.map(s => s.id), [c, a, b, e]);
+ assert.equal(reorderSpreads(d, [a], 4, ctx), 3);
+ assert.deepEqual(d.spreads.map(s => s.id), [c, b, e, a]);
+ assert.deepEqual(ids(d), [['p3', 'p4'], ['p2'], ['p5'], ['p0', 'p1']]);
+ // Dropping a spread where it already is changes nothing.
+ assert.equal(reorderSpreads(d, [b], 1, ctx), undefined);
+ assert.equal(reorderSpreads(d, [b], 2, ctx), undefined);
+ // Several spreads keep their own order.
+ assert.deepEqual(moveSpreads(d.spreads, [a, c], 2).map(s => s.id), [b, c, a, e]);
+});
+
+test('a slide moves with its partner in a two-slide layout, and nothing lands between them', () => {
+ const s = ['a', 'b', 'c', 'd', 'e'].map(id => ({...spread('single'), id}));
+ s[1].slide = {pair: 'start'} as never; s[2].slide = {pair: 'end'} as never;
+ const order = (at: number, ...ids: string[]) => moveSpreads(s, ids, at).map(x => x.id).join('');
+ assert.equal(order(5, 'c'), 'adebc', 'taking the end of a pair takes the pair');
+ assert.equal(order(2, 'e'), 'aebcd', 'dropped inside the pair: before it');
+ assert.equal(order(0, 'b'), 'bcade');
 });

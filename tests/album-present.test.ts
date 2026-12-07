@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {actualSize, bounds, calibrate, freeze, gridOf, playhead, rulerLength, sceneOf} from '../src/album/present.ts';
+import {actualSize, bounds, calibrate, freeze, gridOf, playhead, rulerLength, sceneOf, settleAsked, spreadIndexOf} from '../src/album/present.ts';
 
 test('client display follows the image browser before the item being edited', () => {
  const base = {design: 'd', spread: 's', wall: 'w'};
@@ -56,4 +56,22 @@ test('photo grids use the largest cells', () => {
  assert.deepEqual(gridOf(6, 1920, 1080), {cols: 3, rows: 2});
  assert.deepEqual(gridOf(12, 1920, 1080), {cols: 4, rows: 3});
  assert.deepEqual(gridOf(3, 1080, 1920), {cols: 1, rows: 3});
+});
+
+test('pages turned in the preview window find their spread in the editor', () => {
+ const d = {cover: {id: 'c'}, spreads: [{id: 'a'}, {id: 'b'}]};
+ assert.equal(spreadIndexOf(d, 'c'), -1);
+ assert.equal(spreadIndexOf(d, 'b'), 1);
+ assert.equal(spreadIndexOf(d, 'x'), undefined);
+ assert.equal(spreadIndexOf({spreads: [{id: 'a'}]}, 'c'), undefined);
+});
+
+test('the preview keeps its own turns until the main window has shown them', () => {
+ // Two quick turns: the answer to the first keeps the second waiting.
+ assert.deepEqual(settleAsked(['b', 'c'], 'b', 'a'), {asked: ['c'], follow: false});
+ assert.deepEqual(settleAsked(['c'], 'c', 'b'), {asked: [], follow: true});
+ // A state sent before the turn arrived changes nothing.
+ assert.deepEqual(settleAsked(['b'], 'a', 'a'), {asked: ['b'], follow: false});
+ // The main window went somewhere else by itself: follow it.
+ assert.deepEqual(settleAsked(['b'], 'd', 'a'), {asked: [], follow: true});
 });

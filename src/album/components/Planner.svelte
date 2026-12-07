@@ -60,14 +60,24 @@
  }
  function add(at: number) { store.edit(() => store.addSpread(at, newSpreadKind())); }
 
- // Reordering with the handle.
- function startMove(e: PointerEvent, s: Spread) {
-  e.preventDefault(); e.stopPropagation();
+ // Reordering: drag a spread by its picture (with a mouse) or by the handle. Picked spreads move together.
+ let dragged = false;
+ function startMove(e: PointerEvent, s: Spread, armed = false) {
+  if (e.button !== 0 || (armed && e.pointerType === 'touch')) return;
+  if (!armed) {e.preventDefault(); e.stopPropagation();}
   const ids = store.picked.includes(s.id) ? design.spreads.filter(x => store.picked.includes(x.id)).map(x => x.id) : [s.id];
-  moving = {ids, at: design.spreads.findIndex(x => x.id === s.id)};
+  const from = design.spreads.findIndex(x => x.id === s.id), sx = e.clientX, sy = e.clientY;
+  let started = !armed;
+  if (started) moving = {ids, at: from};
   const el = e.currentTarget as HTMLElement;
   el.setPointerCapture(e.pointerId);
   const move = (ev: PointerEvent) => {
+   if (!started) {
+    if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+    started = true; moving = {ids, at: from};
+   }
+   // Near the top and bottom the grid scrolls by itself.
+   if (host) {const r = host.getBoundingClientRect(); if (ev.clientY < r.top + 40) host.scrollTop -= 14; else if (ev.clientY > r.bottom - 40) host.scrollTop += 14;}
    const cards = [...host!.querySelectorAll<HTMLElement>('[data-index]')];
    let at = cards.length;
    for (const c of cards) {
@@ -79,12 +89,19 @@
   const up = () => {
    el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
    const m = moving; moving = null;
-   if (!m) return;
+   if (!m || !started) return;
+   if (armed) {dragged = true; setTimeout(() => {dragged = false;}, 0);}
    const moved = design.spreads.filter(x => m.ids.includes(x.id));
    const before = design.spreads.slice(0, m.at).filter(x => !m.ids.includes(x.id)).length;
    const rest = design.spreads.filter(x => !m.ids.includes(x.id));
    const next = [...rest.slice(0, before), ...moved, ...rest.slice(before)];
-   if (next.some((x, i) => x !== design.spreads[i])) store.edit(() => {design.spreads = next;});
+   if (next.some((x, i) => x !== design.spreads[i])) {
+    const current = store.spread;
+    store.edit(() => {design.spreads = next;});
+    // The spread being edited stays the one being edited.
+    const i = current ? design.spreads.indexOf(current) : -1;
+    if (i >= 0) store.spreadIndex = i;
+   }
   };
   el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
  }
@@ -114,7 +131,7 @@
    {#if moving && moving.at === i}<div class="insert-marker"></div>{/if}
    <div class="spread-card" class:picked={store.picked.includes(s.id)} class:current={store.spreadIndex === i} class:target={target === s.id} class:single={s.kind === 'single'} class:single-right={s.kind === 'single' && s.side === 'right'} data-spread={s.id} data-index={i}>
     <div class="card-head"><span>{label(i)}</span><small>{photoCount(s)} {t('張', 'photos')}{s.notes.some(n => !n.done) ? ' · ✎' + s.notes.filter(n => !n.done).length : ''}</small></div>
-    <button class="card-canvas" onclick={e => select(e, s, i)} ondblclick={() => open(i)} aria-label={t('開啟跨頁', 'Open spread') + ' ' + label(i)}>
+    <button class="card-canvas" onclick={e => {if (!dragged) select(e, s, i);}} ondblclick={() => open(i)} onpointerdown={e => startMove(e, s, true)} title={t('點選；拖曳換位置；雙擊開啟', 'Click to pick, drag to move, double-click to open')} aria-label={t('開啟跨頁', 'Open spread') + ' ' + label(i)}>
      <SpreadCanvas spec={design.spec} spread={s} width={s.kind === 'single' && design.kind === 'album' ? cardW / 2 : cardW} names={store.showNames}/>
     </button>
     <div class="card-tools">

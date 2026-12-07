@@ -178,6 +178,7 @@
  let scrollTimer: ReturnType<typeof setTimeout> | undefined;
  /** After scrolling stops, the slide in the middle becomes the one being edited once the old one is mostly out of view. */
  function scrolled() {
+  scrollX = host?.scrollLeft ?? 0;
   clearTimeout(scrollTimer);
   scrollTimer = setTimeout(() => {
    if (!host || action || store.selection || multi.length || cropping) return;
@@ -907,6 +908,38 @@
  const px = (r: Rect) => `left:${r.x * k}px;top:${r.y * k}px;width:${r.w * k}px;height:${r.h * k}px`;
  const pickedRects = $derived(picked.map(find).filter((f): f is {i: number; it: Item} => !!f).map(f => ({id: f.it.id, r: onStrip(f.i, f.it, W)})));
  const selBox = $derived(pickedRects.length ? bounds(pickedRects.map(p => p.r)) : null);
+ /**
+  * The quick tools sit above the selection, or below it when the strip's top edge would cut them
+  * off, or just inside its top when neither side has room; never on the handles.
+  */
+ let scrollX = $state(0);
+ /**
+  * Panels for the selected items open beside them rather than over them: on the right when the
+  * selection is left of the middle, on the left otherwise.
+  */
+ const popAt = $derived.by(() => {
+  if (!selBox) return undefined;
+  const a = selBox.x * k + pad - scrollX, b = (selBox.x + selBox.w) * k + pad - scrollX;
+  const half = Math.min(220, box.w / 2 - 12);
+  if (b < box.w / 2 - half || a > box.w / 2 + half) return undefined;
+  // The wider free side, with the panel no wider than the room there.
+  const left = a - 24, right = box.w - b - 24;
+  const side = right >= left ? 'r' : 'l', room = Math.max(left, right);
+  return room >= 250 ? {cls: `side-${side}`, w: Math.min(400, room)} : undefined;
+ });
+ const popSide = $derived(popAt?.cls ?? '');
+ const popW = $derived(popAt ? `${popAt.w}px` : null);
+ const miniAt = $derived.by(() => {
+  if (!selBox) return {y: 0, below: false};
+  // The visible band in strip pixels: the strip sits centred in the host (16 px padding above,
+  // 92 below, where the tool bar takes the lowest 78); zoomed in, it runs past both edges.
+  const spare = (box.h - sh) / 2, H = 40;
+  const ceil = 4 - (16 + spare), floor = sh + spare + 14;
+  const top = selBox.y * k, bottom = (selBox.y + selBox.h) * k;
+  if (top - 12 - H >= ceil) return {y: top - 12, below: false};
+  if (bottom + 12 + H <= floor) return {y: bottom + 12, below: true};
+  return {y: Math.min(Math.max(top + 16, ceil), floor - H), below: true};
+ });
  /** The photo of a group of several, outlined inside its group. */
  const leafRect = $derived.by(() => {
   const f = single, l = selLeaf;
@@ -983,7 +1016,7 @@
      </div>
     {/if}
     {#if selBox && !action && !cropping && !editing}
-     <div class="mini-bar" style="left:{(selBox.x + selBox.w / 2) * k}px;top:{selBox.y * k - 10}px" role="toolbar" aria-label={t('快速工具', 'Quick tools')}>
+     <div class="mini-bar" class:below={miniAt.below} style="left:{(selBox.x + selBox.w / 2) * k}px;top:{miniAt.y}px" role="toolbar" aria-label={t('快速工具', 'Quick tools')} data-testid="mini-bar">
       <button class="icon-btn small" onpointerdown={e => e.stopPropagation()} onclick={removePicked} title={t('刪除 (⌫)', 'Delete (⌫)')} aria-label={t('刪除', 'Delete')}><Icon name="trash" size={15}/></button>
       <button class="icon-btn small" onpointerdown={e => e.stopPropagation()} onclick={duplicatePicked} title={t('複製 (⌘D)', 'Duplicate (⌘D)')} aria-label={t('複製', 'Duplicate')}><Icon name="copy" size={15}/></button>
      </div>
@@ -1163,7 +1196,7 @@
    </div>
   </div>
  {:else if pop === 'replace' || pop === 'add'}
-  <div class="strip-pop" role="dialog" aria-label={pop === 'add' ? t('加入照片', 'Add a photo') : t('替換照片', 'Replace photo')}>
+  <div class="strip-pop {pop === 'add' ? '' : popSide}" style:width={pop === 'add' ? null : popW} role="dialog" aria-label={pop === 'add' ? t('加入照片', 'Add a photo') : t('替換照片', 'Replace photo')}>
    <h5>{pop === 'add' ? t(`加到第 ${store.spreadIndex + 1} 張`, `Add to slide ${store.spreadIndex + 1}`) : t('換成哪一張？', 'Replace with')}</h5>
    <div class="pop-grid">
     {#each photos as ph (ph.id)}
@@ -1175,7 +1208,7 @@
    <p class="hint">{t('淡色的是這篇已經用過的照片。也可以直接從左側拖照片到任何位置。', 'Faded photos are already in the post. You can also drag photos from the left to any spot.')}</p>
   </div>
  {:else if pop === 'position' && single}
-  <div class="strip-pop" role="dialog" aria-label={t('位置', 'Position')} data-testid="pop-position">
+  <div class="strip-pop {popSide}" style:width={popW} role="dialog" aria-label={t('位置', 'Position')} data-testid="pop-position">
    <h5>{t('在這一張裡對齊', 'Align on its slide')}</h5>
    <div class="align-grid">
     <button class="chip" onclick={() => alignSlide('left')}>{t('靠左', 'Left')}</button>
@@ -1199,7 +1232,7 @@
    <p class="hint">{t('直接拖曳也可以：拖過接縫就跨到下一張，會自動對齊邊線與中線。', 'Or just drag: across a seam it spans into the next slide, snapping to edges and centres.')}</p>
   </div>
  {:else if pop === 'style' && single}
-  <div class="strip-pop" role="dialog" aria-label={t('樣式', 'Style')} data-testid="pop-style">
+  <div class="strip-pop {popSide}" style:width={popW} role="dialog" aria-label={t('樣式', 'Style')} data-testid="pop-style">
    {#if selBlock}
     {@const b = selBlock}
     <label class="pop-row"><span>{t('外框', 'Border')}</span><input type="range" min="0" max="4" step=".1" value={b.stroke} oninput={e => b.stroke = +e.currentTarget.value} onchange={() => store.commit()}/><small>{b.stroke.toFixed(1)} mm</small></label>
@@ -1234,7 +1267,7 @@
   </div>
  {:else if pop === 'layers'}
   {@const cur = spreads[store.spreadIndex]}
-  <div class="strip-pop" role="dialog" aria-label={t('圖層', 'Layers')}>
+  <div class="strip-pop {popSide}" style:width={popW} role="dialog" aria-label={t('圖層', 'Layers')}>
    {#if single}
     <div class="row-buttons layer-moves">
      <button class="chip" onclick={() => layer('top')}>{t('移到最上', 'To front')}</button>
@@ -1257,7 +1290,7 @@
    </ul>
   </div>
  {:else if pop === 'align' && picked.length > 1}
-  <div class="strip-pop" role="dialog" aria-label={t('對齊', 'Align')}>
+  <div class="strip-pop {popSide}" style:width={popW} role="dialog" aria-label={t('對齊', 'Align')}>
    <h5>{t('對齊選取的項目', 'Align the selection')}</h5>
    <div class="align-grid">
     <button class="chip" onclick={() => alignGroup('left')}>{t('靠左', 'Left')}</button>

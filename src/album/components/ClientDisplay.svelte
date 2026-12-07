@@ -1,7 +1,8 @@
 <script lang="ts">
  // Client window for a projector, TV or second monitor. It shows the spread, photos, wall art
  // or slideshow that the presenter chooses, read from the same local project, and never
- // changes the project.
+ // changes the project. Spreads can be turned here too: the main window follows while this
+ // window follows it, and stays put while it holds.
  import {onMount} from 'svelte';
  import type {Photo, Show} from '../model.ts';
  import {store} from '../store.svelte.ts';
@@ -12,7 +13,8 @@
  import {closeImage, decodeOriginal, sessionOriginals} from '../images.ts';
  import {builtinRoomImage, drawPrint, drawWall, outer, roomInfo} from '../wall.ts';
  import {ASPECTS, drawFrame, musicOf, prepareSlides, timeline, type Sources} from '../show.ts';
- import {CHANNEL, actualSize, bounds, gridOf, playhead, rulerLength, type DisplayState, type Scene, type ToClient, type ToPresenter} from '../present.ts';
+ import {CHANNEL, actualSize, bounds, gridOf, playhead, rulerLength, settleAsked, type DisplayState, type Scene, type ToClient, type ToPresenter} from '../present.ts';
+ import {turn, type TurnStyle} from '../turn.svelte.ts';
  import type {Source} from '../render.ts';
  import PageTurn from './PageTurn.svelte';
 
@@ -31,25 +33,51 @@
  const visible = $derived(!st ? 'wait' : st.screen === 'black' ? 'black' : st.screen === 'logo' || scene.t === 'none' || !store.project ? 'logo' : scene.t);
  const canvasScene = $derived(visible === 'photo' || visible === 'photos' || visible === 'wall' || visible === 'show');
 
+ /** A spread turned to in this window, until the main window shows it (or moves on by itself). */
+ let here = $state<{design: string; spread: string} | null>(null);
+ let asked: string[] = [], lastSpread = '', lastScreen = '';
  const spreadView = $derived.by(() => {
   if (scene.t !== 'spread') return undefined;
   const d = store.project?.designs.find(x => x.id === scene.design);
-  const s = d && (d.spreads.find(x => x.id === scene.spread) ?? (d.cover?.id === scene.spread ? d.cover : undefined));
-  if (!d || !s) return undefined;
+  if (!d) return undefined;
   const views = d.cover ? [d.cover, ...d.spreads] : d.spreads;
-  return {d, s, views, index: views.indexOf(s)};
+  const want = here?.design === d.id ? here.spread : scene.spread;
+  const s = views.find(x => x.id === want) ?? views.find(x => x.id === scene.spread);
+  if (!s) return undefined;
+  // Albums turn their pages; posts and cards slide from one to the next.
+  const style: TurnStyle | undefined = d.kind === 'album' ? undefined : turn.style === 'none' ? 'none' : 'slide';
+  return {d, s, views, index: views.indexOf(s), style};
  });
+ function send(m: ToPresenter) { try {channel?.postMessage(m);} catch {/* closing */} }
+ function turnTo(i: number) {
+  const v = spreadView;
+  if (!v) return;
+  const to = v.views[Math.max(0, Math.min(v.views.length - 1, i))];
+  if (!to || to.id === v.s.id) return;
+  here = {design: v.d.id, spread: to.id};
+  if (st?.screen === 'follow') {asked.push(to.id); send({type: 'goto', design: v.d.id, spread: to.id});}
+ }
+ /** Takes in a state from the main window: answered turns settle, and a move of its own wins. */
+ function follow(s: DisplayState) {
+  const shown = s.scene.t === 'spread' ? s.scene.spread : '';
+  if (s.screen !== lastScreen) {here = null; asked = [];}
+  else if (here) {
+   const r = settleAsked(asked, shown, lastSpread);
+   asked = r.asked;
+   if (r.follow) here = null;
+  }
+  lastSpread = shown; lastScreen = s.screen;
+ }
 
  onMount(() => {
   loadPrefs();
   document.documentElement.dataset.theme = 'dark';
   document.title = 'Lumitake Album — ' + t('預覽視窗', 'Preview window');
   channel = new BroadcastChannel(CHANNEL);
-  const send = (m: ToPresenter) => {try {channel?.postMessage(m);} catch {/* closing */}};
   channel.onmessage = (e: MessageEvent<ToClient>) => {
    const m = e.data;
    if (m.type === 'close') {window.close(); return;}
-   if (m.type === 'state') {st = m.state; waiting = false; void load(m.state.project, m.state.saved);}
+   if (m.type === 'state') {follow(m.state); st = m.state; waiting = false; void load(m.state.project, m.state.saved);}
   };
   const status = () => send({type: 'status', w: innerWidth, h: innerHeight, fullscreen: !!document.fullscreenElement});
   send({type: 'hello'}); status();
@@ -57,7 +85,13 @@
   const wait = setTimeout(() => {if (!st) waiting = true;}, 4000);
   const resize = () => {size = {w: innerWidth, h: innerHeight}; status();};
   const fs = () => {full = !!document.fullscreenElement; status();};
-  const key = (e: KeyboardEvent) => {if (e.key === 'f' || e.key === 'F') toggleFull();};
+  const key = (e: KeyboardEvent) => {
+   if (e.key === 'f' || e.key === 'F') {toggleFull(); return;}
+   if (visible !== 'spread' || !spreadView || e.metaKey || e.ctrlKey || e.altKey) return;
+   const d = e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
+   if (d) {e.preventDefault(); wake(); turnTo(spreadView.index + d);}
+   else if (e.key === 'Home' || e.key === 'End') {e.preventDefault(); turnTo(e.key === 'Home' ? 0 : spreadView.views.length - 1);}
+  };
   const bye = () => send({type: 'bye'});
   addEventListener('resize', resize);
   document.addEventListener('fullscreenchange', fs);
@@ -240,9 +274,13 @@
  {:else if visible === 'spread'}
   {#if spreadView}
    <div class="display-center">
-    <!-- Albums turn their pages as the main window moves on; other designs change straight away. -->
-    {#key spreadView.d.id}<PageTurn spec={spreadView.d.spec} views={spreadView.d.kind === 'album' ? spreadView.views : [spreadView.s]} index={spreadView.d.kind === 'album' ? spreadView.index : 0} margin={.94} cls="display-spread"/>{/key}
+    <!-- Pages turn as the main window moves on, and by hand here: drag a page corner, click an edge, swipe or use the arrow keys. -->
+    {#key spreadView.d.id}<PageTurn spec={spreadView.d.spec} views={spreadView.views} index={spreadView.index} margin={.94} interactive style={spreadView.style} cls="display-spread" onturn={turnTo}/>{/key}
    </div>
+   {#if !idle && spreadView.views.length > 1}
+    {#if spreadView.index > 0}<button class="display-nav prev" onclick={() => turnTo(spreadView!.index - 1)} ondblclick={e => e.stopPropagation()} aria-label={t('上一頁', 'Previous')} data-testid="display-prev">‹</button>{/if}
+    {#if spreadView.index < spreadView.views.length - 1}<button class="display-nav next" onclick={() => turnTo(spreadView!.index + 1)} ondblclick={e => e.stopPropagation()} aria-label={t('下一頁', 'Next')} data-testid="display-next">›</button>{/if}
+   {/if}
   {/if}
  {:else if canvasScene}
   <canvas bind:this={canvas} class="display-canvas" style:width="{size.w}px" style:height="{size.h}px"></canvas>
@@ -255,6 +293,8 @@
   </div>
  {/if}
  {#if !idle && !full && visible !== 'wait'}
-  <div class="display-hint">{t('雙擊或按 F 進入全螢幕 · 內容由主畫面控制', 'Double-click or press F for full screen · controlled from the main window')}</div>
+  <div class="display-hint">{visible === 'spread'
+   ? t('拖曳頁角、點左右兩側、滑動或按 ← → 翻頁 · 雙擊空白處或按 F 全螢幕', 'Turn pages by dragging a corner, clicking either side, swiping or with ← → · double-click empty space or press F for full screen')
+   : t('雙擊或按 F 進入全螢幕 · 內容由主畫面控制', 'Double-click or press F for full screen · controlled from the main window')}</div>
  {/if}
 </div>

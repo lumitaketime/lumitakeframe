@@ -161,6 +161,8 @@ export class CurlGL {
   return this.paperTex;
  }
  drop(t?: WebGLTexture) {if (t && t !== this.paperTex) this.gl.deleteTexture(t);}
+ /** Gives the context back, so views that come and go do not pile up WebGL contexts. */
+ dispose() {try {this.gl.getExtension('WEBGL_lose_context')?.loseContext();} catch {/* already gone */}}
 
  draw(f: TurnFrame) {
   const gl = this.gl, u = this.u, cv = gl.canvas as HTMLCanvasElement;

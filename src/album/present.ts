@@ -38,7 +38,26 @@ export interface DisplayState {
  original?: Blob;
 }
 export type ToClient = {type: 'state'; state: DisplayState} | {type: 'close'};
-export type ToPresenter = {type: 'hello'} | {type: 'status'; w: number; h: number; fullscreen: boolean} | {type: 'bye'};
+/** goto: the preview window turned to another spread of the design on show; the main window follows. */
+export type ToPresenter = {type: 'hello'} | {type: 'status'; w: number; h: number; fullscreen: boolean} | {type: 'bye'} | {type: 'goto'; design: string; spread: string};
+
+/** The editor's spread index for a spread id: -1 for the cover, undefined when the design has no such spread. */
+export function spreadIndexOf(d: {cover?: {id: string}; spreads: {id: string}[]}, spread: string): number | undefined {
+ if (d.cover?.id === spread) return -1;
+ const i = d.spreads.findIndex(s => s.id === spread);
+ return i >= 0 ? i : undefined;
+}
+
+/**
+ * Turns the preview window asked for that the main window has not shown yet. A state naming one
+ * of them answers it and the ones before; any other new spread means the main window moved on by
+ * itself, and the preview follows it again.
+ */
+export function settleAsked(asked: string[], shown: string, before: string): {asked: string[]; follow: boolean} {
+ const k = asked.indexOf(shown);
+ if (k >= 0) {const rest = asked.slice(k + 1); return {asked: rest, follow: !rest.length};}
+ return shown !== before ? {asked: [], follow: true} : {asked, follow: false};
+}
 
 /** About 96 CSS pixels per inch, the usual desktop monitor, before calibration. */
 export const DEFAULT_PX_PER_CM = 96 / 2.54;

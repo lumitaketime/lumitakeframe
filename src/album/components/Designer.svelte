@@ -7,13 +7,14 @@
  import {designArea, geometry, pageMap, pageLabel} from '../units.ts';
  import {image, images} from '../cache.svelte.ts';
  import {store} from '../store.svelte.ts';
- import {dropTarget, armDrag, type DragPayload} from '../drag.svelte.ts';
+ import {dropTarget, armDrag, drag, type DragPayload} from '../drag.svelte.ts';
  import {t, ui} from '../i18n.svelte.ts';
  import {cardSideNames} from '../cards.ts';
  import {spreadPhotos} from '../autodesign.ts';
  import {flip, layoutContext} from '../actions.ts';
  import {relayout, takeOut} from '../timeline.ts';
  import Icon from './Icon.svelte';
+ import PageTurn from './PageTurn.svelte';
 
  let {onpicker, oneditnote, onoverview}: {onpicker: () => void; oneditnote?: (id: string) => void; onoverview?: () => void} = $props();
  /**
@@ -56,9 +57,9 @@
  onMount(() => {
   const ro = new ResizeObserver(([e]) => {box = {w: e.contentRect.width, h: e.contentRect.height};});
   ro.observe(host!);
-  const off = dropTarget({el: () => canvas, over, leave: () => {feedback = null;}, drop});
+  const offs = [dropTarget({el: () => canvas, over, leave: () => {feedback = null;}, drop}), dropTarget(spring(-1)), dropTarget(spring(1))];
   window.addEventListener('keydown', key);
-  return () => {ro.disconnect(); off(); window.removeEventListener('keydown', key);};
+  return () => {ro.disconnect(); for (const off of offs) off(); clearTimeout(springTimer); window.removeEventListener('keydown', key);};
  });
 
  // Layout changes from suggestions glide: each photo moves from where it was drawn to its new frame.
@@ -208,20 +209,50 @@
   const w = Math.min(area.w, area.w * (n > 1 ? .9 : .55)), h = Math.min(area.h, area.h * (n > 1 ? .7 : .55));
   return {x: Math.max(0, Math.min(g.w - w, x - w / 2)), y: Math.max(0, Math.min(g.h - h, y - h / 2)), w, h};
  }
+ // Holding a dragged photo over ‹ or › turns to the spread before or after, to drop it there.
+ let prevBtn: HTMLButtonElement | undefined = $state(), nextBtn: HTMLButtonElement | undefined = $state();
+ let springing = $state(0);
+ let springTimer: ReturnType<typeof setTimeout> | undefined;
+ function spring(d: number) {
+  const stop = () => {springing = 0; clearTimeout(springTimer);};
+  return {
+   el: () => d < 0 ? prevBtn : nextBtn,
+   over: (_x: number, _y: number, p: DragPayload) => {
+    if (p.asset || springing === d) return true;
+    springing = d; clearTimeout(springTimer);
+    const fire = () => {go(d); springTimer = setTimeout(fire, 900);};
+    springTimer = setTimeout(fire, 550);
+    return true;
+   },
+   leave: stop, drop: stop,
+  };
+ }
+ /** A photo dragged from another spread comes in as a new photo here; it leaves that spread on drop. */
+ const here = (p: DragPayload): DragPayload => p.from && p.from.spread !== spread.id ? {...p, from: undefined} : p;
+ function takeAway(from: DragPayload['from']) {
+  if (!from || from.spread === spread.id) return;
+  const src = [design.cover, ...design.spreads].find(s => s?.id === from.spread);
+  const b = src?.items.find(i => i.id === from.block) as Block | undefined;
+  if (!src || !b || !findLeaf(b.root, from.leaf)) return;
+  if (!removeLeaf(b, from.leaf)) src.items = src.items.filter(i => i.id !== b.id);
+  else rebalance(b, store.aspectOf, false);
+ }
  function over(cx: number, cy: number, p: DragPayload) {
+  p = here(p);
   const {x, y} = mm({clientX: cx, clientY: cy});
   const a = analyse(x, y, p) as Feedback;
   feedback = {bar: a.bar, swap: a.swap, ghost: a.ghost, whole: a.whole, relay: a.relay, label: a.label, at: a.at};
   return true;
  }
- function drop(cx: number, cy: number, p: DragPayload) {
+ function drop(cx: number, cy: number, dragged: DragPayload) {
   feedback = null;
+  const p = here(dragged), away = dragged.from;
   const {x, y} = mm({clientX: cx, clientY: cy});
   const a = analyse(x, y, p) as {target?: {bi: BlockInfo; cell: Cell}; side?: Side | 'center'; append?: BlockInfo; ghost?: Rect; whole?: boolean; relay?: boolean};
   if (!p.asset && !a.target && !a.append && !a.ghost && !a.relay) return;
   const index = design.spreads.indexOf(spread);
   // A photo dragged from another spread on the timeline moves here rather than appearing twice.
-  const moveFromTimeline = () => {if (p.origin === 'timeline' && !p.from) takeOut(design, index, p.photos, layoutContext());};
+  const moveFromTimeline = () => {if (p.origin === 'timeline' && !p.from) takeOut(design, index, p.photos, layoutContext()); takeAway(away);};
   if (a.relay) {
    store.morphSeq++;
    store.edit(() => {
@@ -554,8 +585,24 @@
   const corners = (['tl', 'tr', 'bl', 'br'] as const).filter(c => (c.includes('l') ? e.l : e.r) || (c.includes('t') ? e.t : e.b));
   return {b: bi.b, leaf: cell.leaf, cell: {x: cell.x, y: cell.y, w: cell.w, h: cell.h} as Rect, clip, corners};
  });
- /** The floating toolbar sits above the selected photo, or below it near the top edge. */
- const barAt = $derived(sel ? {x: (sel.clip.x + sel.clip.w / 2) * k, y: sel.clip.y * k < 46 ? (sel.clip.y + sel.clip.h) * k + 8 : sel.clip.y * k - 42} : null);
+ /**
+  * The photo toolbar goes where it covers nothing the photo needs: above it, else below it, else
+  * inside it under the corner handles. It stays in the visible part of the stage, clear of the
+  * hint along the bottom and of revision notes.
+  */
+ let barW = $state(330), barH = $state(38);
+ const barAt = $derived.by(() => {
+  if (!sel) return null;
+  const room = Math.max(0, (box.h - ch) / 2) + 12, gap = 14, H = barH || 38, W = barW || 330;
+  const x = Math.max(W / 2 - 14, Math.min(cw - W / 2 + 14, (sel.clip.x + sel.clip.w / 2) * k));
+  const top = sel.clip.y * k, bottom = (sel.clip.y + sel.clip.h) * k;
+  const ceil = 4 - room, floor = ch + room - 4 - (cropping || placingNote || drag.active ? 46 : 0);
+  const outside = [top - gap - H, bottom + gap].filter(y => y >= ceil && y + H <= floor);
+  const spots = [...outside, top + 18, bottom - 18 - H];
+  const pins = spread.notes.map(n => ({x: n.x * k, y: n.y * k}));
+  const clear = (y: number) => !pins.some(p => Math.abs(p.x - x) < W / 2 + 14 && p.y > y - 14 && p.y < y + H + 14);
+  return {x, y: spots.find(clear) ?? spots[0]};
+ });
  function setFill(v: boolean) {
   const b = sel?.b;
   if (!b) return;
@@ -576,6 +623,13 @@
   }
   return out;
  });
+ // Albums turn their pages when the spread changes, as in theater mode and the preview window. The
+ // turn plays over the stage, which hides meanwhile; adding, cutting or joining spreads starts afresh.
+ const album = $derived(design.kind === 'album');
+ const views = $derived(design.cover ? [design.cover, ...design.spreads] : design.spreads);
+ const offset = $derived(design.cover ? 1 : 0);
+ const structure = $derived(`${design.id}:${design.cover?.id ?? ''}:${design.spreads.map(s => s.id).join(',')}`);
+ let turning = $state(false);
  const label = $derived(store.spreadIndex === -1 ? t('封面', 'Cover') : post ? `${t('第 ', 'Slide ')}${store.spreadIndex + 1}${t(' 張', '')}` : design.kind === 'card' ? pageLabel(pagesOf[store.spreadIndex] ?? [1], cardSideNames(design), ui.lang) : t('第 ', 'Pages ') + pageLabel(pagesOf[store.spreadIndex] ?? [1]) + t(' 頁', ''));
  const textItem = $derived(editing ? spread.items.find(i => i.id === editing) as TextItem | undefined : undefined);
  const singleShade = $derived(spread.kind === 'single' && spread.side ? spread.side : undefined);
@@ -584,9 +638,9 @@
 <div class="designer">
  <div class="designer-bar">
   <div class="spread-nav">
-   <button class="icon-btn" onclick={() => go(-1)} disabled={store.spreadIndex <= (design.cover ? -1 : 0)} title={post ? t('上一張 (←)', 'Previous slide (←)') : t('上一跨頁 (←)', 'Previous spread (←)')} aria-label={post ? t('上一張', 'Previous slide') : t('上一跨頁', 'Previous spread')}><Icon name="left"/></button>
+   <button class="icon-btn" class:spring={springing === -1} bind:this={prevBtn} onclick={() => go(-1)} disabled={store.spreadIndex <= (design.cover ? -1 : 0)} title={post ? t('上一張 (←)', 'Previous slide (←)') : t('上一跨頁 (←)', 'Previous spread (←)')} aria-label={post ? t('上一張', 'Previous slide') : t('上一跨頁', 'Previous spread')}><Icon name="left"/></button>
    <span class="spread-label">{label} <small>{store.spreadIndex + 1} / {design.spreads.length}</small></span>
-   <button class="icon-btn" onclick={() => go(1)} disabled={store.spreadIndex >= design.spreads.length - 1} title={post ? t('下一張 (→)', 'Next slide (→)') : t('下一跨頁 (→)', 'Next spread (→)')} aria-label={post ? t('下一張', 'Next slide') : t('下一跨頁', 'Next spread')}><Icon name="right"/></button>
+   <button class="icon-btn" class:spring={springing === 1} bind:this={nextBtn} onclick={() => go(1)} disabled={store.spreadIndex >= design.spreads.length - 1} title={post ? t('下一張 (→)', 'Next slide (→)') : t('下一跨頁 (→)', 'Next spread (→)')} aria-label={post ? t('下一張', 'Next slide') : t('下一跨頁', 'Next spread')}><Icon name="right"/></button>
   </div>
   {#if onoverview}<button class="chip ghost" onclick={onoverview} title={post ? t('看這篇貼文的每一張', 'See every slide of the post') : t('看整本的所有跨頁', 'See every spread of the book')}><Icon name="grid" size={15}/>{t('總覽', 'Overview')}</button>{/if}
   <span class="bar-sep"></span>
@@ -606,7 +660,7 @@
  </div>
  <div class="stage-host" bind:this={host}>
   <!-- Moves and releases are handled here, so drags that start on a handle (captured there) reach them too. -->
-  <div class="spread-stage" class:previewing={!!store.preview} style:width="{cw}px" style:height="{ch}px" role="presentation" onpointermove={pointermove} onpointerup={pointerup} onpointercancel={pointerup}>
+  <div class="spread-stage" class:previewing={!!store.preview} class:turning style:width="{cw}px" style:height="{ch}px" role="presentation" onpointermove={pointermove} onpointerup={pointerup} onpointercancel={pointerup}>
    <canvas bind:this={canvas} class="spread-canvas" style:width="{cw}px" style:height="{ch}px"
     onpointerdown={pointerdown} ondblclick={dblclick} onwheel={wheel}></canvas>
    <div class="overlay" aria-hidden="true">
@@ -638,7 +692,8 @@
      {#if it.t !== 'block'}<div class="item-outline" style={px(it)}></div>{/if}
      {#if it.t !== 'block' || free}
       <div class="handles" style={px(it)}>
-       {#if it.t === 'block'}
+       <!-- With a photo selected, the move handle is part of its toolbar so the two never cover each other. -->
+       {#if it.t === 'block' && !sel}
         <button class="grab-bar" title={t('拖曳移動，雙擊讓外框貼合照片', 'Drag to move; double-click to fit the frame to the photos')} onpointerdown={e => handleDown(e, it, 'move')} ondblclick={() => fitFrame(it)}><Icon name="move" size={14}/></button>
        {/if}
        {#each ['tl', 'tr', 'bl', 'br'] as c (c)}<span role="presentation" class="handle {c}" class:text={it.t !== 'block'} onpointerdown={e => handleDown(e, it, c)}></span>{/each}
@@ -670,8 +725,13 @@
      <div class="stage-empty"><Icon name="images" size={30} stroke={1.4}/><b>{t('把照片拖到這裡', 'Drag photos here')}</b><span>{t('從左側照片面板或下方時間軸拖進來，會自動排好版面。', 'From the photos panel or the timeline; they are laid out for you.')}</span></div>
     {/if}
    </div>
-   {#if sel && !feedback && !textItem}
-    <div class="leaf-bar" style="left:clamp(150px, {barAt!.x}px, calc(100% - 150px));top:{barAt!.y}px" role="toolbar" aria-label={t('照片工具', 'Photo tools')}>
+   {#if sel && !feedback && !textItem && !drag.active}
+    <div class="leaf-bar" style="left:{barAt!.x}px;top:{barAt!.y}px" bind:offsetWidth={barW} bind:offsetHeight={barH} role="toolbar" aria-label={t('照片工具', 'Photo tools')} data-testid="leaf-bar">
+     {#if free && cropping !== sel.leaf.id}
+      <button class="chip ghost bar-grab" title={t('拖曳移動這組照片；雙擊讓外框貼合照片', 'Drag to move this photo group; double-click to fit the frame to the photos')}
+       onpointerdown={e => handleDown(e, sel.b, 'move')} ondblclick={() => fitFrame(sel.b)} data-testid="bar-grab"><Icon name="move" size={14}/>{t('移動', 'Move')}</button>
+      <span class="bar-div"></span>
+     {/if}
      {#if cropping === sel.leaf.id}
       <Icon name="search" size={14}/>
       <input type="range" min="1" max="6" step=".01" bind:value={sel.leaf.zoom} onchange={() => store.commit()} aria-label={t('縮放', 'Zoom')}/>
@@ -694,8 +754,16 @@
      {@attach el => {el.focus(); el.select();}}></textarea>
    {/if}
   </div>
+  {#if album}
+   {#key structure}
+    <div class="designer-turn" aria-hidden="true" data-testid="designer-turn">
+     <PageTurn spec={design.spec} views={views} index={store.spreadIndex + offset} pad={56} still={false} cls="designer-turn-book" onbusy={b => turning = b}/>
+    </div>
+   {/key}
+  {/if}
  </div>
  {#if cropping}<p class="stage-hint">{t('拖曳調整構圖，滾輪或滑桿縮放；點外面或按 Esc 完成。', 'Drag to reposition, scroll or use the slider to zoom; click outside or press Esc when done.')}</p>
  {:else if placingNote}<p class="stage-hint">{t('在跨頁上點一下放置備註。', 'Click on the spread to place a note.')}</p>
+ {:else if drag.active && drag.count > 0 && design.spreads.length > 1}<p class="stage-hint">{t('換跨頁：停在上方 ‹ › 會翻頁，或放到下方時間軸', 'Another spread: hold over ‹ › above, or drop on the timeline')}</p>
  {:else if !empty && !store.selection}<p class="stage-hint quiet">{t('拖曳照片之間的縫隙調整大小 · 點照片看工具 · 雙擊裁切', 'Drag the gaps between photos to resize · click a photo for tools · double-click to crop')}</p>{/if}
 </div>

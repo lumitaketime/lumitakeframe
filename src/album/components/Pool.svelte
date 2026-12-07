@@ -42,6 +42,7 @@
  let zoom = $state(1);
  let fileOver = $state(false);
  let count = $state({sel: 0});
+ let actionsLow = $state(false);
  /** Smart groups: the menu, the analysis behind it, and a title being renamed. */
  let groupMenu = $state(false);
  let analysis = $state<{done: number; total: number} | null>(null);
@@ -150,6 +151,7 @@
   const visible = new Set<string>();
   const quality = px > 300 * dpr ? 'proxy' : px > 130 * dpr ? 'thumb' : 'mini';
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = quality === 'mini' ? 'medium' : 'high';
+  let selTop = Infinity;
   const pass = (selected: boolean) => {
    for (const it of items) {
     if (sel.has(it.id) !== selected) continue;
@@ -157,6 +159,7 @@
     if (cx + it.w / 2 < vx0 || cx - it.w / 2 > vx1 || cy + it.h / 2 + 30 < vy0 || cy - it.h / 2 > vy1) continue;
     visible.add(it.id);
     const x = (cx - it.w / 2) * k + ox, y = (cy - it.h / 2) * k + oy, w = it.w * k, h = it.h * k;
+    if (selected) selTop = Math.min(selTop, y / dpr);
     const faded = dim(it.photo);
     if (faded) ctx.globalAlpha = .16;
     const src = quality === 'mini' ? mini(it.id, it.w / it.h) : (image(quality, it.id) ?? mini(it.id, it.w / it.h));
@@ -168,6 +171,9 @@
   };
   pass(false); pass(true);
   paintTitles(ctx, now, dpr, k, ox, oy);
+  // The bar for the selection moves to the bottom when it would cover the selected photos.
+  const low = selTop < 66;
+  if (low !== actionsLow) actionsLow = low;
   if (gesture.t === 'marquee') {
    const g = gesture, x = Math.min(g.x0, g.x1) * k + ox, y = Math.min(g.y0, g.y1) * k + oy;
    const w = Math.abs(g.x1 - g.x0) * k, h = Math.abs(g.y1 - g.y0) * k;
@@ -618,7 +624,7 @@
     {@attach el => {el.focus(); el.select();}}/>
   {/if}
   {#if count.sel && store.design}
-   <div class="pool-actions">
+   <div class="pool-actions" class:low={actionsLow || groupMenu} data-testid="pool-actions">
     <span>{t(`已選 ${count.sel} 張`, `${count.sel} selected`)}</span>
     {#if store.spread}<button class="chip" onclick={() => toAlbum(false)} title="Enter">＋ {t('加到目前跨頁', 'Add to current spread')}</button>{/if}
     <button class="chip primary" onclick={() => toAlbum(true)} title="Shift+Enter">＋ {t('放入新跨頁', 'New spread')}</button>

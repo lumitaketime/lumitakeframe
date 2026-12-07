@@ -5,7 +5,7 @@ import type {Defaults, Design, Item, Photo, Ratio, SocialStyle, Spec, Spread} fr
 import {spread as newSpread} from './model.ts';
 import type {AspectOf} from './layout.ts';
 import {designSpread, spreadPhotos} from './autodesign.ts';
-import {applySlide, autoLayout, healPairs, pageOf} from './social.ts';
+import {applySlide, autoLayout, healPairs, pageOf, pairAt} from './social.ts';
 
 export interface LayoutContext {
  spec: Spec; ratio: Ratio; spacing: number; defaults: Defaults;
@@ -97,4 +97,34 @@ export function removePhoto(d: Design, index: number, photo: string, c: LayoutCo
  if (!s) return;
  relayout(s, spreadPhotos(s).filter(id => id !== photo), c, index + 1);
  heal(d, c);
+}
+
+/**
+ * The spreads in their new order after moving the ones with these ids (keeping their own order)
+ * to before the spread now at `at`; `at` past the end puts them last. A slide moves with its
+ * partner in a two-slide layout, and nothing lands between the two.
+ */
+export function moveSpreads(spreads: Spread[], ids: string[], at: number): Spread[] {
+ const moving = new Set(ids);
+ spreads.forEach((_, i) => {
+  if (!moving.has(spreads[i].id)) return;
+  const p = pairAt(spreads, i);
+  if (p) {moving.add(spreads[p.start].id); moving.add(spreads[p.start + 1].id);}
+ });
+ // An insertion point inside a pair moves to the pair's start.
+ const p = pairAt(spreads, at);
+ if (p && p.start + 1 === at && !moving.has(spreads[at].id)) at = p.start;
+ const moved = spreads.filter(s => moving.has(s.id));
+ const rest = spreads.filter(s => !moving.has(s.id));
+ const before = spreads.slice(0, Math.max(0, at)).filter(s => !moving.has(s.id)).length;
+ return [...rest.slice(0, before), ...moved, ...rest.slice(before)];
+}
+
+/** Moves spreads as moveSpreads does; returns the new index of the first one moved, or undefined when nothing changed. */
+export function reorderSpreads(d: Design, ids: string[], at: number, c: LayoutContext): number | undefined {
+ const next = moveSpreads(d.spreads, ids, at);
+ if (next.every((s, i) => s === d.spreads[i])) return undefined;
+ d.spreads = next;
+ heal(d, c);
+ return next.findIndex(s => ids.includes(s.id));
 }

@@ -10,12 +10,18 @@
  import {store} from '../store.svelte.ts';
  import {autoPath, commits, constrain, curlOf, endOf, spring, type V2} from '../curl.ts';
  import {CurlGL, type Face, type TurnFrame} from '../curlgl.ts';
- import {playedStyle, turn as prefs} from '../turn.svelte.ts';
+ import {playedStyle, turn as prefs, type TurnStyle} from '../turn.svelte.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
 
- /** views: the cover (if any) and the spreads, in order; index: the one to show; margin: share of the box a spread may fill. */
- let {spec, views, index, margin = .92, interactive = false, onturn, cls = ''}: {
-  spec: Spec; views: Spread[]; index: number; margin?: number; interactive?: boolean; onturn?: (i: number) => void; cls?: string;
+ /**
+  * views: the cover (if any) and the spreads, in order; index: the one to show; margin: share of
+  * the box a spread may fill, or pad: pixels left free around it (as the editor's stage does).
+  * still: show the spread when no turn plays (the editor draws its own); onbusy: a turn starts
+  * or ends; style: plays this instead of the album setting.
+  */
+ let {spec, views, index, margin = .92, pad, interactive = false, still = true, onturn, onbusy, style: only, cls = ''}: {
+  spec: Spec; views: Spread[]; index: number; margin?: number; pad?: number; interactive?: boolean; still?: boolean;
+  onturn?: (i: number) => void; onbusy?: (busy: boolean) => void; style?: TurnStyle; cls?: string;
  } = $props();
 
  interface Rect { x: number; y: number; w: number; h: number }
@@ -51,6 +57,10 @@
  const dpr = () => Math.min(2, window.devicePixelRatio || 1);
  function rectOf(i: number): Rect {
   const g = geometry(spec, views[clampI(i)].kind);
+  if (pad !== undefined) {
+   const w = Math.max(1, Math.min(bw - pad, (bh - pad) * g.w / g.h)), h = w * g.h / g.w;
+   return {x: (bw - w) / 2, y: (bh - h) / 2, w, h};
+  }
   const w = Math.max(1, Math.floor(Math.min(bw * margin, bh * margin * g.w / g.h))), h = Math.round(w * g.h / g.w);
   return {x: Math.round((bw - w) / 2), y: Math.round((bh - h) / 2), w, h};
  }
@@ -102,7 +112,7 @@
  }
 
  function begin(from: number, to: number, quick: boolean) {
-  const style = playedStyle(prefs.style);
+  const style = playedStyle(only ?? prefs.style);
   if (style === 'none' || from === to || !bw || !views[from] || !views[to]) {shown = to; return;}
   if (style === 'curl') {
    const fwd = to > from, t = curlTurn(fwd ? from : to, fwd ? to : from);
@@ -241,7 +251,7 @@
 
  // Turning by hand.
  let press: {x: number; y: number; zone: 'next' | 'prev' | null; drag: boolean; hist: {x: number; y: number; t: number}[]} | undefined;
- const at = (e: PointerEvent): V2 => {const b = root!.getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top};};
+ const at = (e: MouseEvent): V2 => {const b = root!.getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top};};
  function zoneAt(p: V2): 'next' | 'prev' | null {
   if (!rect || !view || p.y < rect.y || p.y > rect.y + rect.h) return null;
   const g = geometry(spec, view.kind), page = g.fold !== undefined ? rect.w / 2 : rect.w, hot = .2 * page;
@@ -254,7 +264,7 @@
   if (i !== goal) onturn?.(i);
  }
  function grab(zone: 'next' | 'prev', p: V2): boolean {
-  if (playedStyle(prefs.style) !== 'curl') return false;
+  if (playedStyle(only ?? prefs.style) !== 'curl') return false;
   const lo = zone === 'next' ? shown : shown > 0 ? shown - 1 : undefined;
   const hi = zone === 'next' ? (shown + 1 < views.length ? shown + 1 : undefined) : shown;
   const t = curlTurn(lo, hi);
@@ -313,18 +323,27 @@
   if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
  }
 
+ // Tell the page around when a turn covers it.
+ $effect(() => {
+  const busy = mode !== null;
+  untrack(() => onbusy?.(busy));
+ });
  onMount(() => () => {
   if (raf) cancelAnimationFrame(raf);
   if (cur?.style === 'curl') for (const x of cur.textures) gl?.drop(x);
   cur = undefined;
+  gl?.dispose(); gl = undefined;
+  if (mode) onbusy?.(false);
  });
+ /** A double-click on a page edge turns two pages; it is not meant for the window around. */
+ function dbl(e: MouseEvent) { if (interactive && zoneAt(at(e))) e.stopPropagation(); }
 </script>
 
 <div class="turn" role="presentation" bind:this={root} bind:clientWidth={bw} bind:clientHeight={bh} class:interactive
- onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={() => press = undefined}
+ onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={() => press = undefined} ondblclick={dbl}
  data-turn={mode ?? 'still'} data-shown={shown}>
  {#if book}<div class="turn-book {cls}" style:left="{book.x}px" style:top="{book.y}px" style:width="{book.w}px" style:height="{book.h}px"></div>{/if}
- {#if rect && view}
+ {#if still && rect && view}
   <div class="turn-still" style:left="{rect.x}px" style:top="{rect.y}px" style:visibility={mode ? 'hidden' : 'visible'}>
    {#key view.id}<SpreadCanvas spec={spec} spread={view} width={rect.w} quality="proxy" cls={cls}/>{/key}
   </div>

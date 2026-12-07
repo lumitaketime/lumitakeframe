@@ -42,7 +42,7 @@
     <ol class="help-steps">
      <li><b>{t('整理照片', 'Photos')}</b>{t('匯入整個資料夾，在圖池或選片裡挑選、評分、排順序；圖池的「✦ 智慧分組」可先依場景、連拍、色調等分堆，之後照片仍可自由拖動。', 'Import the whole folder, then pick, rate and order photos on the pool board or in Cull; Smart groups on the pool sorts them into heaps by scene, bursts, colour and more, which you can still rearrange freely.')}</li>
      <li><b>{t('排版設計', 'Design')}</b>{t('用自動排版產生整本（「極簡留白」每個跨頁一兩張照片），再用時間軸切分跨頁、右側挑版型、在畫布上拖拉微調。', 'Auto design the book (Minimal puts one or two photos on each spread), then cut spreads on the timeline, pick layouts on the right and fine-tune on the canvas.')}</li>
-     <li><b>{t('預覽校稿', 'Preview')}</b>{t('開啟預覽視窗或劇院模式（Tab）逐頁翻閱：可抓住頁面邊緣用手翻，在跨頁上留下修改備註。', 'Open the preview window or theater mode (Tab) and turn the pages, by hand from the page edge if you like, leaving notes on spreads.')}</li>
+     <li><b>{t('預覽校稿', 'Preview')}</b>{t('開啟預覽視窗或劇院模式（Tab）逐頁翻閱：可抓住頁角用手翻（預覽視窗翻頁時主畫面會跟著換），在跨頁上留下修改備註。', 'Open the preview window or theater mode (Tab) and turn the pages, by hand from a page corner if you like (the main window follows the preview window), leaving notes on spreads.')}</li>
      <li><b>{t('輸出', 'Export')}</b>{t('輸出印刷檔，或依相簿順序重新編號輸出 JPEG。', 'Export print files, or the JPEGs renumbered in album order.')}</li>
     </ol>
     <h3>{t('IG 貼文', 'Instagram posts')}</h3>
@@ -57,6 +57,9 @@
      <li>{t('把照片拖到另一張照片中央＝替換或交換；拖到邊緣＝插在那一側；拖到空白處＝加入並重新排版。', 'Drop a photo on the middle of another to replace or swap, on an edge to insert on that side, on empty space to add and lay out again.')}</li>
      <li>{t('拖曳照片之間的縫隙＝兩邊一起調整大小；選取照片後拖四個角＝縮放這張。', 'Drag the gap between photos to resize both; select a photo and drag its corners to resize it.')}</li>
      <li>{t('雙擊照片＝裁切構圖，拖曳移動、滑桿或滾輪縮放。', 'Double-click a photo to crop: drag to move, use the slider or scroll to zoom.')}</li>
+     <li>{t('拖著照片停在上方 ‹ › 約半秒＝翻到前後跨頁再放；也可以直接放到時間軸上的任何跨頁。', 'Hold a dragged photo over ‹ › above for half a second to turn to the spread before or after and drop it there, or drop it on any spread in the timeline.')}</li>
+     <li>{t('時間軸上抓住跨頁名稱左右拖＝整個跨頁換位置；總覽裡直接拖縮圖也可以。', 'Drag a spread by its name along the timeline to move the whole spread; in the overview, drag its picture.')}</li>
+     <li>{t('自由擺放開啟時，選取照片後工具列最前面的「✥ 移動」＝拖動整組。', 'With free placement on, Move at the front of the photo toolbar drags the whole group.')}</li>
     </ul>
    </section>
    <section>

@@ -79,7 +79,8 @@
 {/if}
 
 {#if drag.active}
- <div class="drag-ghost" style:left="{drag.x}px" style:top="{drag.y}px" aria-hidden="true">
+ <!-- Beside the pointer, not under it, so the spot being aimed at stays in sight; above it near the bottom of the window. -->
+ <div class="drag-ghost" class:up={drag.y > innerHeight - 110} style:left="{drag.x}px" style:top="{drag.y}px" aria-hidden="true">
   {#if drag.thumb}<img src={drag.thumb} alt=""/>{:else if drag.label}<span>{drag.label}</span>{/if}
   {#if drag.count > 1}<b>{drag.count}</b>{/if}
  </div>
