@@ -55,7 +55,9 @@ test('the desktop app opens, imports photos in its workers and keeps them after 
   expect(workers.some(u => u.startsWith('app://lumitake/assets/preview.worker')), workers.join('\n')).toBe(true);
   await expect.poll(async () => (await storedProjects(page))[0]?.photos.length).toBe(4);
   // File › New Project works from inside a project: it saves, goes home and opens the dialog.
-  const item = await app.evaluate(({Menu}) => Menu.getApplicationMenu()?.items.flatMap(m => m.submenu?.items ?? []).find(i => i.accelerator === 'Shift+CmdOrCtrl+N')?.label);
+  // Typed by hand: the verify job type-checks without the desktop app's packages.
+  type Item = {label: string; accelerator?: string; submenu?: {items: Item[]} | null};
+  const item = await app.evaluate(({Menu}) => (Menu.getApplicationMenu()?.items as Item[] | undefined)?.flatMap((m: Item) => m.submenu?.items ?? []).find((i: Item) => i.accelerator === 'Shift+CmdOrCtrl+N')?.label);
   expect(item).toBe('新增專案…');
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].webContents.send('menu', 'newProject'));
   await expect(page.getByRole('dialog', {name: '新增專案'})).toBeVisible();
