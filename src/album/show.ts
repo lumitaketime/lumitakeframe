@@ -147,80 +147,11 @@ export async function mixMusic(project: Project, music: Asset[], total: number, 
 }
 
 export const canEncodeVideo = () => typeof VideoEncoder === 'function' && typeof VideoFrame === 'function';
-async function videoConfig(w: number, h: number): Promise<{config: VideoEncoderConfig; codec: 'avc' | 'vp9'} | undefined> {
- const tries: [string, 'avc' | 'vp9'][] = [['avc1.640028', 'avc'], ['avc1.4d0028', 'avc'], ['avc1.42e028', 'avc'], ['vp09.00.40.08', 'vp9']];
- for (const [codec, kind] of tries) {
-  const config: VideoEncoderConfig = {codec, width: w, height: h, bitrate: w * h * 5, framerate: FPS, ...(kind === 'avc' ? {avc: {format: 'avc'}} : {})};
-  try {if ((await VideoEncoder.isConfigSupported(config)).supported) return {config, codec: kind};} catch {/* try the next codec */}
- }
- return undefined;
-}
-async function audioConfig(sampleRate: number): Promise<{config: AudioEncoderConfig; codec: 'aac' | 'opus'} | undefined> {
- if (typeof AudioEncoder !== 'function') return undefined;
- for (const [codec, kind] of [['mp4a.40.2', 'aac'], ['opus', 'opus']] as const) {
-  const config: AudioEncoderConfig = {codec, sampleRate, numberOfChannels: 2, bitrate: 192000};
-  try {if ((await AudioEncoder.isConfigSupported(config)).supported) return {config, codec: kind};} catch {/* try the next codec */}
- }
- return undefined;
-}
 
 export interface VideoProgress { done: number; total: number; stage: string }
-/** Encodes the show as an MP4 file (H.264 or VP9 video, AAC or Opus audio). */
+/** Encodes the show as an MP4 file; the encoder (./video.ts with mediabunny) loads on first use. */
 export async function exportVideo(project: Project, show: Show, studio: string, progress: (p: VideoProgress) => void, cancel: {cancel: boolean}): Promise<Blob | undefined> {
- const {w: W, h: H} = ASPECTS[show.aspect];
- const music = musicOf(project, show), tl = timeline(show, music);
- if (!tl.total) return undefined;
- progress({done: 0, total: 1, stage: 'prepare'});
- const sources = await prepareSlides(project, show, Math.max(W, H));
- const video = await videoConfig(W, H);
- if (!video) throw new Error('video codec');
- const sampleRate = 48000;
- const audio = music.length ? await audioConfig(sampleRate) : undefined;
- const pcm = audio ? await mixMusic(project, music, tl.total, sampleRate) : undefined;
- // The MP4 writer loads only when a video is exported.
- const {ArrayBufferTarget, Muxer} = await import('mp4-muxer');
- const muxer = new Muxer({
-  target: new ArrayBufferTarget(), fastStart: 'in-memory', firstTimestampBehavior: 'offset',
-  video: {codec: video.codec, width: W, height: H, frameRate: FPS},
-  ...(audio && pcm ? {audio: {codec: audio.codec, numberOfChannels: 2, sampleRate}} : {}),
- });
- let failure: Error | undefined;
- const venc = new VideoEncoder({output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => failure = e as Error});
- venc.configure(video.config);
- const canvas = document.createElement('canvas');
- canvas.width = W; canvas.height = H;
- const ctx = canvas.getContext('2d', {alpha: false})!;
- const frames = Math.ceil(tl.total * FPS);
- try {
-  for (let f = 0; f < frames; f++) {
-   if (cancel.cancel || failure) break;
-   drawFrame(ctx, W, H, show, tl, f / FPS, sources, studio, project.name);
-   const frame = new VideoFrame(canvas, {timestamp: Math.round(f * 1e6 / FPS), duration: Math.round(1e6 / FPS)});
-   venc.encode(frame, {keyFrame: f % (FPS * 2) === 0});
-   frame.close();
-   while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4));
-   if (f % 15 === 0) {progress({done: f, total: frames, stage: 'video'}); await new Promise(r => setTimeout(r, 0));}
-  }
-  await venc.flush();
-  if (audio && pcm && !cancel.cancel && !failure) {
-   progress({done: frames, total: frames, stage: 'audio'});
-   const aenc = new AudioEncoder({output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error: e => failure = e as Error});
-   aenc.configure(audio.config);
-   const L = pcm.getChannelData(0), R = pcm.getChannelData(1), step = 4096;
-   for (let i = 0; i < pcm.length; i += step) {
-    const n = Math.min(step, pcm.length - i), data = new Float32Array(n * 2);
-    data.set(L.subarray(i, i + n), 0); data.set(R.subarray(i, i + n), n);
-    const ad = new AudioData({format: 'f32-planar', sampleRate, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(i * 1e6 / sampleRate), data});
-    aenc.encode(ad); ad.close();
-    while (aenc.encodeQueueSize > 20) await new Promise(r => setTimeout(r, 2));
-   }
-   await aenc.flush(); aenc.close();
-  }
- } finally {if (venc.state !== 'closed') venc.close(); canvas.width = canvas.height = 0;}
- if (failure) throw failure;
- if (cancel.cancel) return undefined;
- muxer.finalize();
- return new Blob([muxer.target.buffer], {type: 'video/mp4'});
+ return (await import('./video.ts')).encodeShow(project, show, studio, progress, cancel);
 }
 
 /** Real-time fallback for browsers without WebCodecs: records the canvas and music. */
