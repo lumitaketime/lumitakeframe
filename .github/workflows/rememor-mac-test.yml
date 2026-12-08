@@ -5,6 +5,7 @@ name: Re'memor Mac App（測試用）
 # App 裡包的是建置當下的引擎與介面；想要一份包含最新功能的測試版，改動這個檔案（例如下面這行日期）再推送即可。
 # 下載的是 .dmg（不再是 zip 裡面包 zip）。
 # 上次要求重新建置：2026-11-22（自動分類、同時掃描、目錄備份）
+# 先跑測試（test），通過才建置 Mac App（mac）。
 on:
   push:
     branches: [rememor]
@@ -23,7 +24,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 先跑測試：後端自動測試、介面檢查（型別、寫死的色碼與文字、語言檔）與建置。沒通過就不做 DMG，
+  # 免得把壞掉的版本交給本人安裝。
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安裝影片與照片工具
+        run: sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl ffmpeg
+      - name: 後端自動測試
+        working-directory: image-library
+        run: |
+          pip install -e ".[test]"
+          python -m unittest discover -s tests
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: image-library/web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 介面檢查與建置
+        working-directory: image-library/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+          pnpm build
+
   mac:
+    needs: test
     runs-on: macos-latest  # 指定 macos-15 時常常排不到機器、macos-14 已停用；用 GitHub 目前的預設 Mac
     steps:
       - uses: actions/checkout@v4
