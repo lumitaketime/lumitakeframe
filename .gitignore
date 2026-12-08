@@ -6,3 +6,5 @@ dist/
 *.heic
 test-results/
 playwright-report/
+# Synthetic HEIC test photos (made by e2e/fixtures/make-heic.py) are the only HEIC files committed.
+!e2e/fixtures/synthetic-*.heic

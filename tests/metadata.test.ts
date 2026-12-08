@@ -24,3 +24,16 @@ test('full resolution geometry preserves pixels, and instant cover crops without
  const fill=outputGeometry(4000,3000,'Instant Square','cover');assert.equal('w' in fill&&fill.w,3000);
  const fit=outputGeometry(4000,3000,'Instant Square','contain');assert.equal('w' in fit&&fit.w,4000);
 });
+
+test('HEIC keeps its EXIF with relative (libheif) and absolute (Apple) item offsets',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const {loadExif}=await import('../src/metadata.ts');
+ for(const name of ['synthetic-landscape.heic','synthetic-absolute.heic']){
+  const data=await loadExif(new Uint8Array(readFileSync(new URL(`../e2e/fixtures/${name}`,import.meta.url))));
+  assert.equal(data.Make,'Synthetic',name);
+  assert.equal(data.Model,'Test Camera',name);
+  assert.equal(data.FNumber,'f/2.8',name);
+  assert.equal(data.ISO,'ISO200',name);
+  assert.ok(data.CreateDate?.startsWith('2026-10-10'),name);
+ }
+});
