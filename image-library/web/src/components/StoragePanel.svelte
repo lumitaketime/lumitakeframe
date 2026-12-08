@@ -225,8 +225,6 @@
   .reclaim-list li { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--outline-variant); }
   .reclaim-list li span:last-child { color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
   .small-btn { margin-left: auto; width: 36px; height: 36px; }
-  .skeleton { height: 90px; border-radius: var(--corner-medium); background: var(--surface); animation: pulse 1.2s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .5; } }
   .total { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 8px; }
   .total b { font-size: var(--text-large-title); font-weight: 500; font-variant-numeric: tabular-nums; }
   .bar { display: flex; height: 12px; border-radius: var(--corner-full); overflow: hidden; background: var(--surface); gap: 2px; }

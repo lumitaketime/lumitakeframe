@@ -145,9 +145,9 @@
         <p class="mac-callout sub">{job ? t("insight.running") : t("insight.noWords")}</p>
       {:else}
         <div class="split">
-          <div class="cloud" role="list">
+          <div class="cloud" role="group" aria-label={t("insight.cloud")}>
             {#each data.words as w (w.word)}
-              <button type="button" role="listitem" class="w {sizeOf(w)}" class:on={word?.word === w.word} style:color={colorOf(w.category)}
+              <button type="button" class="w {sizeOf(w)}" class:on={word?.word === w.word} style:color={colorOf(w.category)}
                 title={t("insight.wordTip", { folders: formatNumber(w.folders), files: formatNumber(w.files), cat: nameOf(w.category) })}
                 onclick={() => pick(w)}>{w.word}</button>
             {/each}

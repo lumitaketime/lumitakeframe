@@ -57,7 +57,6 @@
 </div>
 
 <style>
-  .page-head a.icon-btn { color: var(--on-surface); }
   h1 { display: flex; align-items: center; gap: 8px; }
   h1 :global(svg) { color: var(--primary); }
   .sub { margin: -8px 0 16px 52px; }
