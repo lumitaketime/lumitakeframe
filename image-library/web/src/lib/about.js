@@ -1,34 +1,31 @@
-/** 「關於」頁的資料。版本號由伺服器回報（跟著每次發佈自動更新）。 */
+/**
+ * 「關於」頁的資料。版本號由伺服器回報（跟著每次發佈自動更新）。
+ * 介面文字都在語言檔（about.*）；這裡只放不需要翻譯的名稱、網址與授權代號。
+ */
 export const ABOUT = {
   name: "Re'memor",
-  tagline: "硬碟目錄、去重與全文檢索",
   author: "Lumi taketime",
   year: "2026",
   email: "lumitaketime@gmail.com",
   license: {
-    name: "創用 CC 姓名標示－非商業性－相同方式分享 4.0 國際（CC BY-NC-SA 4.0）",
     short: "CC BY-NC-SA 4.0",
-    url: "https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hant",
-    summary: [
-      "姓名標示：轉載、分享或改作時，必須標示原作者 Lumi taketime，並附上授權條款連結。",
-      "非商業性：不得用於商業目的。",
-      "相同方式分享：改作後的作品必須以相同的條款釋出。",
-    ],
+    url: { "zh-Hant": "https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hant", en: "https://creativecommons.org/licenses/by-nc-sa/4.0/deed.en" },
+    terms: ["by", "nc", "sa"], // 語言檔 about.term.by …
   },
 };
 
-// 內含或會下載的第三方元件與資料（各自依原授權）
+// 內含或會下載的第三方元件與資料（各自依原授權）。key 有值的名稱需要翻譯（語言檔 about.tp.<key>），其他是專有名稱
 export const THIRD_PARTY = [
-  ["Svelte、Vite", "MIT"],
-  ["Tauri（Mac App 外殼）", "MIT / Apache-2.0"],
-  ["Python、FastAPI、Uvicorn", "PSF / MIT / BSD"],
-  ["Pillow、NumPy", "MIT-CMU / BSD"],
-  ["ONNX Runtime", "MIT"],
-  ["ExifTool（Phil Harvey）", "Artistic License / GPL"],
-  ["GeoNames 離線地名資料", "CC BY 4.0"],
-  ["Material Design Icons、Roboto 字型", "Apache-2.0"],
-  ["Manrope 字型（文字標誌）", "SIL Open Font License 1.1"],
-  ["Ollama 與所選的 AI 模型（例如 Gemma）", "MIT／各模型自己的授權條款"],
-  ["InsightFace 人臉模型", "僅限非商業研究用途"],
-  ["CLIP 圖像搜尋模型（多語言）", "MIT 等，依所選模型"],
+  { name: "Svelte、Vite", license: "MIT" },
+  { key: "tauri", license: "MIT / Apache-2.0" },
+  { name: "Python、FastAPI、Uvicorn", license: "PSF / MIT / BSD" },
+  { name: "Pillow、NumPy", license: "MIT-CMU / BSD" },
+  { name: "ONNX Runtime", license: "MIT" },
+  { name: "ExifTool (Phil Harvey)", license: "Artistic License / GPL" },
+  { key: "geonames", license: "CC BY 4.0" },
+  { key: "icons", license: "Apache-2.0" },
+  { key: "manrope", license: "SIL Open Font License 1.1" },
+  { key: "ollama", licenseKey: "ollama" },
+  { key: "insightface", licenseKey: "insightface" },
+  { key: "clip", licenseKey: "clip" },
 ];

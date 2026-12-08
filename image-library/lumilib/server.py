@@ -31,7 +31,7 @@ from .auth import COOKIE, SESSION_DAYS, Auth
 from .config import CONFIG_KEYS, Config
 from .jobs import JobRunner
 from .media import BROWSER_VIDEO, MediaError, encode, exiftool, load_image, thumb_path, tool_status, write_thumbnail
-from .models import annotated, doc_suggest, machine_info, recommend, recommend_assistant, same_model, search_model, vision_model
+from .models import annotated, auto_vision, doc_suggest, machine_info, recommend, recommend_assistant, same_model, search_model, vision_model
 from .search import STACK_COUNT_SQL, search, summarize, tag_covers, top_tags
 
 WEB_DIR = Path(__file__).parent / "web"
@@ -1385,12 +1385,13 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
     @app.get("/api/analysis/schedule")
     def analysis_schedule_status():
         """排程說明與現在能不能分析（設定頁顯示用）。"""
-        from .schedule import analysis_allowed, battery_percent, describe, effective, idle_minutes, on_ac_power
+        from .schedule import analysis_allowed, analysis_block, battery_percent, describe, effective, idle_minutes, on_ac_power
 
         s = effective(cfg)
         ok, reason = analysis_allowed(cfg)
+        code, params = analysis_block(cfg)  # 介面依代碼用本人的語言說明
         idle = idle_minutes()
-        return {**s, "summary": describe(s), "ok": ok, "reason": reason, "on_ac": on_ac_power(),
+        return {**s, "summary": describe(s), "ok": ok, "reason": reason, "code": code, "params": params, "on_ac": on_ac_power(),
                 "battery_now": battery_percent(), "idle_now": round(idle, 1) if idle is not None else None}
 
     @app.get("/api/analysis/errors")
@@ -3226,7 +3227,9 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
             "recommended": annotated(machine["ram_gb"], names, feed_state.get("live_sizes")),
             "feed": modelfeed.public(feed_state, machine["ram_gb"], names, bool(cfg.model_check)),
             "assistant_pick": recommend_assistant(machine["ram_gb"]),
-            "active": {"vision": vision_model(cfg, names), "vision_auto": not cfg.vision_model, "embed": cfg.embed_model, "text": cfg.text_model},
+            # vision_pick：選「自動」時現在會用哪一個（已下載、這台跑得動、品質最好的）
+            "active": {"vision": vision_model(cfg, names), "vision_auto": not cfg.vision_model,
+                       "vision_pick": auto_vision(names, machine["ram_gb"]), "embed": cfg.embed_model, "text": cfg.text_model},
             "ollama_url": cfg.ollama_url,
         }
 

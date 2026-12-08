@@ -1,11 +1,17 @@
 <script>
   /**
    * 設定：左邊分類、右邊內容（手冊「設定」）。一般、目錄、掃描、文字與搜尋是檔案目錄的設定；
-   * 照片、連線與系統沿用照片圖庫原有的設定（PhotoSettings）。
    * 改了就生效，不需要按「儲存」。所有設定與資料都在這台電腦上，不上傳。
    */
   import { Alert, Button, Checkbox, Icon, List, ListRow, PopUpButton, ProgressIndicator, RadioGroup, SegmentedControl, Toggle } from "../ui/index.js";
-  import PhotoSettings from "./PhotoSettings.svelte";
+  import PhotoAiSettings from "../views/PhotoAiSettings.svelte";
+  import PhotoFaceSettings from "../views/PhotoFaceSettings.svelte";
+  import PhotoSearchSettings from "../views/PhotoSearchSettings.svelte";
+  import PhotoOrganizeSettings from "../views/PhotoOrganizeSettings.svelte";
+  import PhotoLookSettings from "../views/PhotoLookSettings.svelte";
+  import PhotoAdvancedSettings from "../views/PhotoAdvancedSettings.svelte";
+  import AboutPane from "../views/AboutPane.svelte";
+  import StoragePanel from "../components/StoragePanel.svelte";
   import CatalogLocation from "../views/CatalogLocation.svelte";
   import CatalogBackup from "../views/CatalogBackup.svelte";
   import SyncSettings from "../views/SyncSettings.svelte";
@@ -398,18 +404,27 @@
         segments={["ai", "recog", "search", "organize", "library"].map((v) => ({ value: v, label: t(`set.photos.${v}`) }))} />
       {#if photoTab === "ai"}
         <OllamaSetup showRunning={false} />
+        <PhotoAiSettings {settings} {set} />
         <ModelUpdates />
         <ModelCompare />
+      {:else if photoTab === "recog"}
+        <PhotoFaceSettings {settings} {set} />
+      {:else if photoTab === "search"}
+        <PhotoSearchSettings {settings} {set} />
+      {:else if photoTab === "organize"}
+        <PhotoOrganizeSettings {settings} {set} />
+      {:else}
+        <PhotoLookSettings {settings} {set} />
       {/if}
-      <div class="legacy"><PhotoSettings embedded section={photoTab} /></div>
 
     {:else if shown === "system"}
       <PhoneSettings />
       {#if app.server?.local}<ShareLinksSettings />{/if}
-      <div class="legacy"><PhotoSettings embedded section="system" hidePhone /></div>
+      <div class="legacy"><StoragePanel /></div>
+      <PhotoAdvancedSettings {settings} {set} />
 
     {:else if shown === "about"}
-      <div class="legacy"><PhotoSettings embedded section="about" /></div>
+      <AboutPane />
       {#if isMacApp}<QuickLookTimes />{/if}
     {/if}
   </div>

@@ -46,9 +46,16 @@ const RAW = {
     "set.ai.think", "und.settings", "und.auto"],
   classify: ["cat.set.list", "cat.set.add", "cat.set.restore", "cat.look.title", "cat.set.title", "cat.choice.rules_auto", "cat.choice.ai_auto",
     "cat.choice.read_text", "cat.set.cloud", "rule.title", "prof.title"],
-  system: ["phone.title", "phone.allow"],
+  system: ["phone.title", "phone.allow", "padv.ollama", "padv.text", "padv.prompt", "padv.custom", "padv.tools"],
+  about: ["about.terms", "about.third"],
 };
-const PHOTO = { ai: ["set.photos.ai", "cmp.title"], recog: ["set.photos.recog"], search: ["set.photos.search"], organize: ["set.photos.organize"], library: ["set.photos.library"] };
+const PHOTO = {
+  ai: ["set.photos.ai", "cmp.title", "pai.when", "pai.auto", "pai.model", "pai.detail", "pai.language", "pai.installed", "pai.embed"],
+  recog: ["set.photos.recog", "pface.enabled", "pface.strict", "pface.models"],
+  search: ["set.photos.search", "psearch.rewrite", "psearch.clip"],
+  organize: ["set.photos.organize", "porg.ratingBar", "porg.stackOn", "porg.dup", "porg.large"],
+  library: ["set.photos.library", "plook.grid"],
+};
 
 export const INDEX = [
   ...Object.entries(RAW).flatMap(([cat, keys]) => keys.map((key) => ({ cat, sub: "", key }))),

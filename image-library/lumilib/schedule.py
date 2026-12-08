@@ -139,24 +139,39 @@ def describe(s: dict) -> str:
     return f"{d} {t}" + (f"，{'且'.join(conds)}時" if conds else "")
 
 
-def analysis_allowed(cfg: Config, now: datetime | None = None) -> tuple[bool, str]:
+def analysis_block(cfg: Config, now: datetime | None = None) -> tuple[str, dict]:
+    """現在為什麼不能分析：(代碼, 參數)；可以分析時代碼是空字串。介面依代碼用本人的語言顯示。
+    window＝等待排程時段、battery＝用電池中、low＝電量不夠（pct、min）、busy＝有人在用電腦（idle）。"""
     s = effective(cfg)
     if s["mode"] != "schedule":
-        return True, ""
+        return "", {}
     now = now or datetime.now()
     if not _in_window(s, now):
-        return False, f"等待排程時段（{describe({**s, 'ac': False, 'battery': 0, 'idle': 0})}）"
+        return "window", {}
     if s["ac"] and not on_ac_power():
-        return False, "使用電池中，接上電源後會自動繼續"
+        return "battery", {}
     if s["battery"]:
         pct = battery_percent()
         if pct is not None and not on_ac_power() and pct < s["battery"]:
-            return False, f"電量 {pct}%，低於 {s['battery']}%"
+            return "low", {"pct": pct, "min": s["battery"]}
     if s["idle"]:
         idle = idle_minutes()
         if idle is not None and idle < s["idle"]:
-            return False, f"有人正在使用電腦，閒置 {s['idle']} 分鐘後會自動繼續"
-    return True, ""
+            return "busy", {"idle": s["idle"]}
+    return "", {}
+
+
+def analysis_allowed(cfg: Config, now: datetime | None = None) -> tuple[bool, str]:
+    code, p = analysis_block(cfg, now)
+    if not code:
+        return True, ""
+    s = effective(cfg)
+    return False, {
+        "window": lambda: f"等待排程時段（{describe({**s, 'ac': False, 'battery': 0, 'idle': 0})}）",
+        "battery": lambda: "使用電池中，接上電源後會自動繼續",
+        "low": lambda: f"電量 {p.get('pct')}%，低於 {p.get('min')}%",
+        "busy": lambda: f"有人正在使用電腦，閒置 {p.get('idle')} 分鐘後會自動繼續",
+    }[code]()
 
 
 # 舊名稱相容

@@ -89,3 +89,51 @@ export function formatDuration(sec) {
   if (hours < 24) return t("time.hours", { n: formatNumber(hours < 10 ? Math.round(hours * 10) / 10 : Math.round(hours)) });
   return t("time.days", { n: formatNumber(Math.round((hours / 24) * 10) / 10) });
 }
+
+/** 一串名稱：「甲、乙、丙」／"A, B, C"（分隔符號依語言） */
+export function joinList(items) {
+  return (items || []).filter((x) => x !== null && x !== undefined && x !== "").join(t("common.listSep"));
+}
+
+/** 加上引號：「名稱」／“name” */
+export function quote(s) {
+  return t("common.quoted", { s });
+}
+
+/** 括號附註：名稱（說明）／name (note) */
+export function paren(s) {
+  return t("common.paren", { s });
+}
+
+/** 標題接說明：甲：乙／A: B */
+export function colon(a, b) {
+  return t("common.colon", { a, b });
+}
+
+/** 月份：2024年3月／March 2024；month 是「YYYY-MM」 */
+export function formatMonth(month) {
+  const [y, m] = String(month || "").split("-").map(Number);
+  if (!y || !m) return t("format.dateUnknown");
+  return new Intl.DateTimeFormat(intlTag(), { year: "numeric", month: "long" }).format(new Date(y, m - 1, 1));
+}
+
+/** 某一天（含星期）：3月5日 週二／Tue, Mar 5；withYear 時加上年份 */
+export function formatDay(date, withYear = false) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (isNaN(d)) return t("format.dateUnknown");
+  const opts = { month: "long", day: "numeric", weekday: "short" };
+  if (withYear) opts.year = "numeric";
+  return new Intl.DateTimeFormat(intlTag(), opts).format(d);
+}
+
+/** 星期幾的簡稱：1＝星期一 … 7＝星期日（「一」／Mon） */
+export function formatWeekday(isoDay) {
+  // 2024 年 1 月 1 日是星期一
+  return new Intl.DateTimeFormat(intlTag(), { weekday: i18n.locale === "zh-Hant" ? "narrow" : "short" }).format(new Date(2024, 0, Number(isoDay)));
+}
+
+/** 語言檔裡有這個鍵就用，沒有就用 fallback（例如引擎提供的模型說明） */
+export function tOr(key, fallback, params) {
+  const has = key in (PACKS[i18n.locale] || {}) || key in zhHant;
+  return has ? t(key, params) : fallback;
+}
