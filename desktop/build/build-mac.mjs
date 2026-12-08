@@ -11,6 +11,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {packager} from '@electron/packager';
+import {stageWebApp} from './stage.mjs';
 
 const desk = path.resolve(import.meta.dirname, '..');
 const root = path.resolve(desk, '..');
@@ -30,11 +31,7 @@ function tool(env, name) {
 
 // 1. The web app, served from inside the Mac app (no service worker needed there).
 step('Building the web app');
-run(path.join(root, 'node_modules/.bin/vite'), ['build'], {cwd: root});
-const app = path.join(desk, 'app');
-fs.rmSync(app, {recursive: true, force: true});
-fs.cpSync(path.join(root, 'dist'), app, {recursive: true});
-fs.rmSync(path.join(app, 'sw.js'), {force: true});
+stageWebApp();
 
 fs.mkdirSync(out, {recursive: true});
 const made = [];

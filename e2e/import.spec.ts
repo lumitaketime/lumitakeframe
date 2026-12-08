@@ -28,6 +28,8 @@ for (const where of ['worker', 'page'] as const) {
   await skipTours(page);
   if (where === 'page') await page.addInitScript(() => {delete (window as {OffscreenCanvas?: unknown}).OffscreenCanvas;});
   const errors = watchErrors(page);
+  const workers: string[] = [];
+  page.on('worker', w => workers.push(w.url()));
   await newProject(page);
   // 1: landscape. 2: stored landscape, tagged to turn 90°. 3: portrait pixels.
   const files = await makePhotos(page, 3, [1]);
@@ -39,8 +41,7 @@ for (const where of ['worker', 'page'] as const) {
   expect(byName['TEST_0001.jpg']).toMatchObject({width: 1500, height: 1000, proxy: [1500, 1000], thumb: [360, 240]});
   expect(byName['TEST_0002.jpg']).toMatchObject({width: 1000, height: 1500, proxy: [1000, 1500], thumb: [240, 360]});
   expect(byName['TEST_0003.jpg']).toMatchObject({width: 1000, height: 1500, proxy: [1000, 1500], thumb: [240, 360]});
-  const usedWorker = await page.evaluate(() => performance.getEntriesByType('resource').some(e => e.name.includes('preview.worker')));
-  expect(usedWorker).toBe(where === 'worker');
+  expect(workers.some(u => u.includes('preview.worker')), workers.join('\n')).toBe(where === 'worker');
   expect(errors, errors.join('\n')).toEqual([]);
  });
 }

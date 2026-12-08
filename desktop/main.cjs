@@ -21,6 +21,8 @@ const TYPES = {
  '.otf': 'font/otf', '.txt': 'text/plain; charset=utf-8', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.icc': 'application/vnd.iccprofile',
 };
 
+// The app's end-to-end test (desktop/test) starts each run from a fresh profile.
+if (process.env.LUMITAKE_USER_DATA) app.setPath('userData', process.env.LUMITAKE_USER_DATA);
 protocol.registerSchemesAsPrivileged([{scheme: SCHEME, privileges: {standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true}}]);
 if (!app.requestSingleInstanceLock()) app.quit();
 

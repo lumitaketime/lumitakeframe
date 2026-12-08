@@ -1,0 +1,68 @@
+name: Mac app
+# Builds the Mac app and its .dmg on macOS for Apple silicon and Intel, as install-mac.sh does on
+# a Mac, then runs the desktop test (desktop/test) against the packaged Apple silicon app.
+# The .dmg files are kept for two weeks. It runs when the desktop app or the dependencies change,
+# weekly on main (Electron, Xcode and the runner image move on), and on demand.
+on:
+  push:
+    paths:
+      - 'desktop/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'vite.config.mjs'
+      - '.github/workflows/mac.yml'
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.19.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: npx -y pnpm@10.28.0 install --frozen-lockfile
+        working-directory: desktop
+      - name: Build the app and the .dmg (arm64, x64)
+        run: node build/build-mac.mjs
+        working-directory: desktop
+      - name: Check the signature and the bundle
+        run: |
+          set -euo pipefail
+          mount="$RUNNER_TEMP/dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" desktop/out/Lumitake-Album-*-arm64.dmg
+          cp -R "$mount/Lumitake Album.app" "$RUNNER_TEMP/"
+          test -L "$mount/Applications" && test -f "$mount/README.txt"
+          hdiutil detach "$mount"
+          app="$RUNNER_TEMP/Lumitake Album.app"
+          codesign --verify --deep "$app"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"
+          echo "LUMITAKE_APP=$app/Contents/MacOS/Lumitake Album" >> "$GITHUB_ENV"
+      - name: Run the desktop test against the packaged app
+        run: pnpm exec playwright test -c desktop/test/playwright.config.mts
+        env:
+          CI: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumitake-album-dmg
+          path: desktop/out/*.dmg
+          retention-days: 14
+          compression-level: 0
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-test-results
+          path: desktop/test-results
+          retention-days: 7
