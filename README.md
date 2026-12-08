@@ -201,6 +201,10 @@ PNG/JPG 輸出是重新繪製的圖像，不承諾保留來源 HDR、色彩描�
 
 專案資料與照片不會上傳。清除瀏覽器網站資料會一併刪除專案，因此請定期匯出 `.lumialbum` 備份。
 
+編輯後約 0.7 秒自動儲存。若儲存失敗（例如裝置空間不足），右上角會持續顯示「未儲存 · 重試」或「空間不足，未儲存」，
+並自動重試直到成功；此時關閉分頁會先詢問。建立專案時 App 會向瀏覽器要求保留資料。
+遇到問題時，「說明 › 診斷資訊」可複製版本與本機記錄的錯誤，附在回報中；這些記錄不會自動傳送。
+
 ### 預覽視窗（第二螢幕）
 
 面對面一起看作品時，可以在投影機、電視或第二台螢幕上開一個預覽視窗，上面只有作品。編輯工具只留在你的螢幕上。
@@ -276,11 +280,16 @@ Node.js 24，pnpm 11.19.0。
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev
-pnpm run check
-pnpm test
-pnpm run build
+pnpm dev            # 開發伺服器
+pnpm verify         # 推送前：型別、單元測試、建置、離線殼層、大小預算、端對端測試
 ```
+
+個別步驟：`pnpm check`、`pnpm test`、`pnpm build`、`pnpm budget`、`pnpm e2e`
+（第一次執行端對端測試前先 `pnpm exec playwright install chromium`）。
+端對端測試使用測試時產生的合成照片，不需要也不應放入真實照片。
+
+開發流程、完成的定義、效能預算與量測基準、發布清單見 [docs/ENGINEERING.md](docs/ENGINEERING.md)；
+版本變更見 [CHANGELOG.md](CHANGELOG.md)。每次推送都會由 GitHub Actions 執行同一套檢查。
 
 建置結果在 `dist/`。Vite 使用相對資源路徑，可放在 GitHub Pages 的專案子目錄。Mac App 的建置見上方「Mac App」。
 
@@ -290,6 +299,8 @@ pnpm run build
 2. Settings → Pages → Source 選擇 **GitHub Actions**。
 3. 推送 main 後，Pages 工作流程會檢查、測試、建置並發布。
 4. 網址由該工作流程的 deployment 輸出提供。
+
+`main` 的發布流程也會檢查大小預算；其他分支與 PR 由 CI 工作流程執行完整檢查（含端對端測試）。
 
 發布檔案不包含測試照片。要驗證自己的 HEIC，可在本機介面選入照片，
 確認 EXIF 欄位、方向、裁切與下載。自動測試使用合成 HEIF 標頭及數值，不含私人圖片。
