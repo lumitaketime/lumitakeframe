@@ -1,6 +1,4 @@
-import { formatBytes, formatDateTime, formatNumber } from "../i18n/index.svelte.js";
-
-const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
+import { formatBytes, formatDateTime, formatNumber, formatMonth, formatDay } from "../i18n/index.svelte.js";
 
 export function parseLocal(iso) {
   if (!iso) return null;
@@ -10,17 +8,14 @@ export function parseLocal(iso) {
   return new Date(y, (m || 1) - 1, day || 1, hh || 0, mm || 0, ss || 0);
 }
 
+/** 月份標題：2024年3月／March 2024（日期不明時顯示「日期不明」） */
 export function monthLabel(month) {
-  if (!month || month === "0000-00") return "日期不明";
-  const [y, m] = month.split("-");
-  return `${y}年${Number(m)}月`;
+  return formatMonth(month === "0000-00" ? "" : month);
 }
 
+/** 某一天：月份標題已有年份，這裡只顯示月日與星期 */
 export function dayLabel(iso) {
-  const d = parseLocal(iso);
-  if (!d) return "日期不明";
-  // 月份標題已有年份，日期只顯示月日
-  return `${d.getMonth() + 1}月${d.getDate()}日 週${WEEK[d.getDay()]}`;
+  return formatDay(parseLocal(iso) || NaN);
 }
 
 export function dateTime(iso, tz) {
@@ -61,24 +56,9 @@ export const LABEL_COLORS = {
   blue: "var(--system-blue)",
   purple: "var(--system-purple)",
 };
-export const LABEL_NAMES = { red: "紅", yellow: "黃", green: "綠", blue: "藍", purple: "紫" };
 export const LABEL_KEYS = ["red", "yellow", "green", "blue", "purple"];
 
-/** 完整日期（浮出的日期提示用）：2024年6月25日 週二 */
+/** 完整日期（浮出的日期提示用）：2024年6月25日 週二／Tue, June 25, 2024 */
 export function fullDayLabel(iso) {
-  const d = parseLocal(iso);
-  if (!d) return "日期不明";
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 週${WEEK[d.getDay()]}`;
-}
-
-/** 估計剩餘時間（秒）→「約 3 分鐘」「約 1 小時 20 分」；不知道時回傳空字串 */
-export function eta(sec) {
-  if (sec === null || sec === undefined || !isFinite(sec) || sec < 0) return "";
-  if (sec < 50) return "不到 1 分鐘";
-  const min = Math.round(sec / 60);
-  if (min < 60) return `約 ${min} 分鐘`;
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  if (h >= 24) return `約 ${Math.round(h / 24 * 10) / 10} 天`;
-  return m && h < 10 ? `約 ${h} 小時 ${m} 分` : `約 ${h} 小時`;
+  return formatDay(parseLocal(iso) || NaN, true);
 }

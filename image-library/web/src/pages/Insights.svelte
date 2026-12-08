@@ -14,7 +14,7 @@
   import { categoryName } from "../data/category.svelte.js";
   import { setFrame } from "../shell/frame.svelte.js";
   import { navigate } from "../lib/router.svelte.js";
-  import { t, formatNumber, formatBytes, formatDateTime } from "../i18n/index.svelte.js";
+  import { t, formatNumber, formatBytes, formatDateTime, quote } from "../i18n/index.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
 
   let data = $state(null);
@@ -154,7 +154,7 @@
           </div>
           {#if word}
             <aside class="detail">
-              <h3 class="mac-title-3">「{word.word}」</h3>
+              <h3 class="mac-title-3">{quote(word.word)}</h3>
               {#if !detail}
                 <ProgressIndicator kind="spinner" size="small" label={t("view.loading")} />
               {:else}

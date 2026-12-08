@@ -1,4 +1,5 @@
 // 檢查介面程式沒有寫死的色碼、字級、圓角、動畫時間與曲線（手冊：全部來自 token），以及兩個語言檔的鍵一致。
+// 也檢查沒有寫死的中文介面文字（要放進語言檔），以及程式用到的語言檔鍵都存在。
 // 用法：node scripts/check-tokens.mjs（pnpm check 會一併執行）
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -69,8 +70,36 @@ for (const k of a) if (!(k in packs.en)) (console.error(`i18n：en.js 缺少「$
 for (const k of b) if (!(k in packs["zh-Hant"])) (console.error(`i18n：zh-Hant.js 缺少「${k}」`), bad++);
 for (const [id, pack] of Object.entries(packs)) for (const [k, v] of Object.entries(pack)) if (!String(v).trim()) (console.error(`i18n：${id} 的「${k}」是空的`), bad++);
 
+// 寫死的中文：介面文字要放進語言檔（i18n/），用 t("鍵") 取用。註解不算。
+// 例外：開發用的元件展示頁（gallery/）；以及同一行標了 i18n-ok 的（例如解析本人輸入的中文標點、引擎回傳資料的欄位名稱）。
+const CJK = /[\u3400-\u9fff\u3000-\u303f\uff01-\uff5e]/;
+const zhKeys = new Set(a);
+let texts = 0;
+for (const file of walk(src)) {
+  const rel = relative(src, file).replaceAll("\\", "/");
+  if (!/\.(svelte|js)$/.test(rel) || rel.startsWith("i18n/")) continue;
+  const raw = readFileSync(file, "utf8");
+  // 多行註解換成同樣行數的空行，行號才對得上
+  const blank = (m) => m.replace(/[^\n]/g, "");
+  const code = raw.replace(/\/\*[\s\S]*?\*\//g, blank).replace(/<!--[\s\S]*?-->/g, blank).split("\n");
+  const lines = raw.split("\n");
+  code.forEach((c, i) => {
+    const line = c.replace(/(^|[^:"'`\\])\/\/.*$/, "$1");
+    if (rel.startsWith("gallery/") || lines[i].includes("i18n-ok")) return;
+    if (CJK.test(line)) {
+      console.error(`${rel}:${i + 1}  寫死的中文（請放進語言檔）：${lines[i].trim().slice(0, 110)}`);
+      bad++;
+      texts++;
+    }
+    // t("鍵")：鍵一定要在語言檔裡（tOr 是「有就用」，不檢查）
+    for (const m of line.matchAll(/(?<![\w.$])t\(\s*"([^"]+)"/g)) {
+      if (!zhKeys.has(m[1])) (console.error(`${rel}:${i + 1}  語言檔沒有「${m[1]}」`), bad++);
+    }
+  });
+}
+
 if (bad) {
   console.error(`\n共 ${bad} 個問題。顏色、字級、圓角請改用 styles/tokens.css 的 token 或 styles/app-tokens.css 的變數；動畫時間與曲線用 --dur-*、--ease-*、--spring-*（程式裡用 lib/motion.js）。`);
   process.exit(1);
 }
-console.log(`檢查通過：沒有寫死的色碼、字級、圓角、動畫時間與曲線；語言檔 ${a.length} 個鍵，繁體中文與英文一致。`);
+console.log(`檢查通過：沒有寫死的色碼、字級、圓角、動畫時間與曲線，也沒有寫死的中文；語言檔 ${a.length} 個鍵，繁體中文與英文一致。`);

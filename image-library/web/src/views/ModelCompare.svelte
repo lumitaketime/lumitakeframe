@@ -9,7 +9,7 @@
   import { downloadModel } from "../data/assistant.js";
   import { loadCompare, startCompare } from "../data/ollama.js";
   import { thumbUrl } from "../lib/api.js";
-  import { t, formatNumber } from "../i18n/index.svelte.js";
+  import { t, formatNumber, joinList } from "../i18n/index.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
   import { compareTarget } from "../lib/modelpick.svelte.js";
   import { untrack } from "svelte";
@@ -193,7 +193,7 @@
                 {:else if r.error}<span class="bad">{r.error}</span>
                 {:else}
                   <span>{r.description}</span>
-                  {#if r.tags?.length}<span class="sub tags mac-caption-1">{r.tags.slice(0, 12).join("、")}</span>{/if}
+                  {#if r.tags?.length}<span class="sub tags mac-caption-1">{joinList(r.tags.slice(0, 12))}</span>{/if}
                   {#if r.ocr_text}<span class="sub">{t("cmp.ocr")}{r.ocr_text.slice(0, 80)}</span>{/if}
                 {/if}
               </div>

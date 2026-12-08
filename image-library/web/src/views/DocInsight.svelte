@@ -97,7 +97,7 @@
     <h3 class="mac-subheadline">{t("ins.copies")}</h3>
     {#if info.copies.length}
       <ul class="copies mac-callout">
-        {#each info.copies as c, i (i)}<li><Icon name="external-drive" size={12} /><span class="path" title={c.path}>{c.drive}／{c.path}</span></li>{/each}
+        {#each info.copies as c, i (i)}<li><Icon name="external-drive" size={12} /><span class="path" title={c.path}>{t("common.ofTotal", { a: c.drive, b: c.path })}</span></li>{/each}
       </ul>
     {:else}
       <p class="mac-caption-1 sub">{info.hashed ? t("ins.noCopies") : t("ins.notCompared")}</p>

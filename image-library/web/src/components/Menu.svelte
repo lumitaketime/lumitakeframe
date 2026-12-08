@@ -5,8 +5,9 @@
    */
   import Icon from "./Icon.svelte";
   import { mdiCheck, mdiDotsVertical } from "../lib/icons.js";
+  import { t } from "../i18n/index.svelte.js";
 
-  let { items = [], icon = mdiDotsVertical, label = "更多", active = false, badge = false } = $props();
+  let { items = [], icon = mdiDotsVertical, label = "", active = false, badge = false } = $props();
   let open = $state(false);
   let root;
 
@@ -30,7 +31,7 @@
 <svelte:window onpointerdown={outside} onkeydown={key} />
 
 <div class="menu-wrap" bind:this={root}>
-  <button class="icon-btn trigger" class:active={active || open} onclick={() => (open = !open)} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label}>
+  <button class="icon-btn trigger" class:active={active || open} onclick={() => (open = !open)} aria-haspopup="menu" aria-expanded={open} aria-label={label || t("common.more")} title={label || t("common.more")}>
     <Icon path={icon} />
     {#if badge}<span class="badge"></span>{/if}
   </button>

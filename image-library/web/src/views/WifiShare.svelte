@@ -27,7 +27,7 @@
     if (card) card.querySelector("[data-default]")?.focus();
   });
 
-  const names = $derived(items.slice(0, 3).map((it) => it.name).join("、") + (items.length > 3 ? ` ${t("share.wifi.more", { n: formatNumber(items.length - 3) })}` : ""));
+  const names = $derived(items.slice(0, 3).map((it) => it.name).join(t("common.listSep")) + (items.length > 3 ? ` ${t("share.wifi.more", { n: formatNumber(items.length - 3) })}` : ""));
 
   async function create() {
     busy = true;

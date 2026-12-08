@@ -10,21 +10,20 @@
   import Icon from "./Icon.svelte";
   import { api } from "../lib/api.js";
   import { app, refresh, toast } from "../lib/state.svelte.js";
-  import { count } from "../lib/format.js";
+  import { t, formatNumber as count } from "../i18n/index.svelte.js";
   import { mdiFolderOutline, mdiChevronDown, mdiCameraOutline, mdiImageOutline, mdiVideoOutline } from "../lib/icons.js";
 
   let { ids = [], onclose } = $props();
 
   // 用途：決定長邊與品質
+  // 名稱與說明在語言檔 exp.purpose.<key>
   const PURPOSES = [
-    { key: "full", label: "原尺寸交件", hint: "完整解析度、最高品質，給客戶留存或輸出", size: 0, quality: 95 },
-    { key: "web", label: "社群與預覽", hint: "長邊 2048 px，適合 Facebook、Line、客戶線上挑片", size: 2048, quality: 90 },
-    { key: "ig", label: "Instagram", hint: "長邊 1080 px", size: 1080, quality: 90 },
-    { key: "custom", label: "自訂", hint: "", size: null, quality: null },
+    { key: "full", size: 0, quality: 95 },
+    { key: "web", size: 2048, quality: 90 },
+    { key: "ig", size: 1080, quality: 90 },
+    { key: "custom", size: null, quality: null },
   ];
-  const NAMES = [
-    ["{name}", "原檔名"], ["{date}_{seq}", "日期_序號"], ["{folder}_{seq}", "資料夾_序號"], ["custom", "自訂規則"],
-  ];
+  const NAMES = [["{name}", "name"], ["{date}_{seq}", "dateSeq"], ["{folder}_{seq}", "folderSeq"], ["custom", "custom"]];
   const DEFAULTS = {
     purpose: "web", custom: 3000, quality: 90, rename: "{name}", customRename: "{date}_{seq}",
     wm: false, wmText: "© ", wmPos: "br", wmSize: 3, wmOpacity: 70, stripGps: true, keepExif: true, rawToJpeg: false,
@@ -65,7 +64,7 @@
     (pattern || "{name}")
       .replaceAll("{name}", "DSC01234").replaceAll("{date}", "20240625").replaceAll("{time}", "180600")
       .replaceAll("{seq}", String(1).padStart(Math.max(3, String(exportable).length), "0"))
-      .replaceAll("{camera}", "ILCE-7M4").replaceAll("{folder}", "婚禮"),
+      .replaceAll("{camera}", "ILCE-7M4").replaceAll("{folder}", t("exp.sampleFolder")),
   );
 
   async function pick() {
@@ -96,7 +95,7 @@
           },
         },
       });
-      toast(`開始匯出 ${count(exportable)} 張，完成後會通知你`);
+      toast(t("exp.started", { n: count(exportable) }));
       refresh();
       onclose?.(true);
     } catch (e) {
@@ -107,9 +106,9 @@
   }
 </script>
 
-<Modal title="匯出 {count(ids.length)} 個項目" wide onclose={() => onclose?.(false)}>
+<Modal title={t("exp.title", { n: count(ids.length) })} wide onclose={() => onclose?.(false)}>
   {#if !info}
-    <div class="loading"><span class="spinner"></span>正在檢查選取的檔案…</div>
+    <div class="loading"><span class="spinner"></span>{t("exp.checking")}</div>
   {:else}
     <div class="form">
       <!-- 自動判斷的結果 -->
@@ -118,46 +117,46 @@
           <li>
             <span class="ic raw"><Icon path={mdiCameraOutline} size={20} /></span>
             <div class="grow">
-              <b>{count(raw)} 張 RAW</b>
-              <span>{o.rawToJpeg ? "轉成 JPEG，依下方設定輸出" : "交付原始檔，不轉檔、不縮圖（同名的 .xmp 附屬檔會一起附上）"}</span>
+              <b>{t("exp.raw", { n: count(raw) })}</b>
+              <span>{o.rawToJpeg ? t("exp.rawJpeg") : t("exp.rawOriginal")}</span>
             </div>
-            <button class="btn text small" onclick={() => (o.rawToJpeg = !o.rawToJpeg)}>{o.rawToJpeg ? "改回交原檔" : "改成轉 JPEG"}</button>
+            <button class="btn text small" onclick={() => (o.rawToJpeg = !o.rawToJpeg)}>{o.rawToJpeg ? t("exp.rawUseOriginal") : t("exp.rawUseJpeg")}</button>
           </li>
         {/if}
         {#if photo}
           <li>
             <span class="ic jpg"><Icon path={mdiImageOutline} size={20} /></span>
             <div class="grow">
-              <b>{count(photo)} 張 JPEG 與其他照片</b>
-              <span>依下方用途輸出成 JPEG</span>
+              <b>{t("exp.photos", { n: count(photo) })}</b>
+              <span>{t("exp.photosHint")}</span>
             </div>
           </li>
         {/if}
         {#if video}
           <li class="off">
             <span class="ic"><Icon path={mdiVideoOutline} size={20} /></span>
-            <div class="grow"><b>{count(video)} 部影片</b><span>影片不會匯出</span></div>
+            <div class="grow"><b>{t("exp.videos", { n: count(video) })}</b><span>{t("exp.videosHint")}</span></div>
           </li>
         {/if}
       </ul>
 
       {#if jpegCount}
         <div class="field" transition:slide={{ duration: DUR.quick }}>
-          <span class="label">用途</span>
+          <span class="label">{t("exp.purpose")}</span>
           <div class="purposes">
             {#each PURPOSES as p (p.key)}
               <button class="purpose m3-state" class:on={o.purpose === p.key} onclick={() => (o.purpose = p.key)} aria-pressed={o.purpose === p.key}>
-                <b>{p.label}</b>
-                {#if p.hint}<span>{p.hint}</span>{:else}<span>自己指定長邊與品質</span>{/if}
+                <b>{t(`exp.purpose.${p.key}`)}</b>
+                <span>{t(`exp.purpose.${p.key}.hint`)}</span>
               </button>
             {/each}
           </div>
           {#if o.purpose === "custom"}
             <div class="row" transition:slide={{ duration: DUR.quick }}>
-              <label class="mini">長邊（px，0＝原尺寸）
+              <label class="mini">{t("exp.longSide")}
                 <input class="input short" type="number" min="0" max="12000" step="10" bind:value={o.custom} />
               </label>
-              <label class="mini">品質 {o.quality}
+              <label class="mini">{t("exp.quality", { n: o.quality })}
                 <input type="range" min="60" max="100" step="1" bind:value={o.quality} />
               </label>
             </div>
@@ -166,53 +165,52 @@
       {/if}
 
       <div class="field">
-        <span class="label">檔名</span>
+        <span class="label">{t("exp.name")}</span>
         <div class="row">
-          <select class="input name-pick" bind:value={o.rename} aria-label="檔名規則">
-            {#each NAMES as [v, label] (v)}<option value={v}>{label}</option>{/each}
+          <select class="input name-pick" bind:value={o.rename} aria-label={t("exp.nameRule")}>
+            {#each NAMES as [v, k] (v)}<option value={v}>{t(`exp.name.${k}`)}</option>{/each}
           </select>
           {#if o.rename === "custom"}
-            <input class="input grow-in" bind:value={o.customRename} placeholder="例如：客戶名_{'{date}'}_{'{seq}'}" aria-label="自訂檔名規則" />
+            <input class="input grow-in" bind:value={o.customRename} placeholder={t("exp.customPlaceholder", { date: "{date}", seq: "{seq}" })} aria-label={t("exp.customRule")} />
           {/if}
-          <span class="hint">例如 <b>{sample}</b></span>
+          <span class="hint">{t("exp.example")} <b>{sample}</b></span>
         </div>
         {#if o.rename === "custom"}
-          <span class="hint">可用：{"{name}"} 原檔名、{"{date}"} 拍攝日期、{"{time}"} 時間、{"{seq}"} 序號、{"{camera}"} 相機、{"{folder}"} 資料夾</span>
+          <span class="hint">{t("exp.tokens", { name: "{name}", date: "{date}", time: "{time}", seq: "{seq}", camera: "{camera}", folder: "{folder}" })}</span>
         {/if}
       </div>
 
       <div class="field">
-        <span class="label">儲存到</span>
+        <span class="label">{t("exp.dest")}</span>
         <div class="row">
-          <span class="dest"><Icon path={mdiFolderOutline} size={18} /><span>{dest || `${defaultDest || "圖片 / Re'memor 匯出"} / 今天的日期時間`}</span></span>
-          {#if app.server?.local && app.server?.platform === "darwin"}<button class="btn ghost small" onclick={pick}>更改…</button>{/if}
-          {#if dest}<button class="btn text small" onclick={() => (dest = "")}>用預設位置</button>{/if}
+          <span class="dest"><Icon path={mdiFolderOutline} size={18} /><span>{dest || t("exp.destDefault", { dir: defaultDest || t("exp.destFallback") })}</span></span>
+          {#if app.server?.local && app.server?.platform === "darwin"}<button class="btn ghost small" onclick={pick}>{t("exp.change")}</button>{/if}
+          {#if dest}<button class="btn text small" onclick={() => (dest = "")}>{t("exp.useDefault")}</button>{/if}
         </div>
       </div>
 
       <button class="more m3-state" onclick={() => (more = !more)} aria-expanded={more}>
-        <span>更多選項</span>
-        <span class="summary">{[o.stripGps ? "移除 GPS" : "保留 GPS", o.keepExif ? "保留拍攝資訊" : "不含拍攝資訊", o.wm && jpegCount ? "浮水印" : ""].filter(Boolean).join(" · ")}</span>
+        <span>{t("exp.more")}</span>
+        <span class="summary">{[o.stripGps ? t("exp.sum.noGps") : t("exp.sum.gps"), o.keepExif ? t("exp.sum.exif") : t("exp.sum.noExif"), o.wm && jpegCount ? t("exp.sum.wm") : ""].filter(Boolean).join(" · ")}</span>
         <span class="chev" class:up={more}><Icon path={mdiChevronDown} size={20} /></span>
       </button>
       {#if more}
         <div class="more-body" transition:slide={{ duration: DUR.quick }}>
-          <label class="toggle"><input type="checkbox" bind:checked={o.stripGps} />移除 GPS 位置（建議交件與上傳社群時開啟）</label>
-          <label class="toggle"><input type="checkbox" bind:checked={o.keepExif} />保留拍攝資訊（相機、鏡頭、光圈、快門、時間）</label>
+          <label class="toggle"><input type="checkbox" bind:checked={o.stripGps} />{t("exp.stripGps")}</label>
+          <label class="toggle"><input type="checkbox" bind:checked={o.keepExif} />{t("exp.keepExif")}</label>
           {#if jpegCount}
-            <label class="toggle"><input type="checkbox" bind:checked={o.wm} />JPEG 加上文字浮水印{raw && !o.rawToJpeg ? "（RAW 原檔不會加）" : ""}</label>
+            <label class="toggle"><input type="checkbox" bind:checked={o.wm} />{raw && !o.rawToJpeg ? t("exp.wmNoRaw") : t("exp.wm")}</label>
             {#if o.wm}
               <div class="wm" transition:slide={{ duration: DUR.quick }}>
-                <input class="input" bind:value={o.wmText} placeholder="© 你的名字" aria-label="浮水印文字" />
+                <input class="input" bind:value={o.wmText} placeholder={t("exp.wmPlaceholder")} aria-label={t("exp.wmText")} />
                 <div class="row">
-                  <label class="mini">位置
+                  <label class="mini">{t("exp.wmPos")}
                     <select class="input" bind:value={o.wmPos}>
-                      <option value="br">右下</option><option value="bl">左下</option><option value="tr">右上</option>
-                      <option value="tl">左上</option><option value="center">中間</option>
+                      {#each ["br", "bl", "tr", "tl", "center"] as v (v)}<option value={v}>{t(`exp.wmPos.${v}`)}</option>{/each}
                     </select>
                   </label>
-                  <label class="mini">大小 {o.wmSize}%<input type="range" min="1.5" max="8" step="0.5" bind:value={o.wmSize} /></label>
-                  <label class="mini">不透明度 {o.wmOpacity}%<input type="range" min="20" max="100" step="5" bind:value={o.wmOpacity} /></label>
+                  <label class="mini">{t("exp.wmSize", { n: o.wmSize })}<input type="range" min="1.5" max="8" step="0.5" bind:value={o.wmSize} /></label>
+                  <label class="mini">{t("exp.wmOpacity", { n: o.wmOpacity })}<input type="range" min="20" max="100" step="5" bind:value={o.wmOpacity} /></label>
                 </div>
               </div>
             {/if}
@@ -223,10 +221,10 @@
   {/if}
 
   {#snippet actions()}
-    <span class="foot muted small">{info ? [rawCopies ? `${count(rawCopies)} 個 RAW 原檔` : "", jpegCount ? `${count(jpegCount)} 張 JPEG` : ""].filter(Boolean).join("＋") : ""}</span>
-    <button class="btn ghost" onclick={() => onclose?.(false)}>取消</button>
+    <span class="foot muted small">{info ? [rawCopies ? t("exp.footRaw", { n: count(rawCopies) }) : "", jpegCount ? t("exp.footJpeg", { n: count(jpegCount) }) : ""].filter(Boolean).join(" + ") : ""}</span>
+    <button class="btn ghost" onclick={() => onclose?.(false)}>{t("common.cancel")}</button>
     <button class="btn" onclick={start} disabled={sending || !info || !exportable || (o.wm && jpegCount && !o.wmText.trim())}>
-      {#if sending}<span class="spinner"></span>{/if}匯出
+      {#if sending}<span class="spinner"></span>{/if}{t("exp.export")}
     </button>
   {/snippet}
 </Modal>

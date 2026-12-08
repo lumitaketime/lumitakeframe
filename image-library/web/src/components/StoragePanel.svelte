@@ -9,7 +9,7 @@
   import { app, refresh, toast } from "../lib/state.svelte.js";
   import { confirm } from "../lib/actions.js";
   import { bytes, count } from "../lib/format.js";
-  import { t } from "../i18n/index.svelte.js";
+  import { t, joinList } from "../i18n/index.svelte.js";
   import { mdiDatabaseOutline, mdiDeleteOutline, mdiFolderOpenOutline, mdiBroom, mdiHarddisk, mdiRefresh } from "../lib/icons.js";
 
   let data = $state(null);
@@ -57,7 +57,7 @@
   }
 
   async function deleteModel(m) {
-    const inUse = m.roles.length ? t("stor.inUseWarn", { roles: m.roles.join("、") }) : "";
+    const inUse = m.roles.length ? t("stor.inUseWarn", { roles: joinList(m.roles) }) : "";
     if (!(await confirm(t("stor.deleteModelTitle", { name: m.name }), inUse + t("stor.deleteModelMsg", { size: bytes(m.bytes) }), { ok: t("stor.delete"), danger: true }))) return;
     await run(`m:${m.kind}:${m.name}`, async () => {
       await api("/api/storage/models/delete", { body: { kind: m.kind, name: m.name } });
@@ -152,7 +152,7 @@
               <span class="muted tiny">{KIND[m.kind]}{m.detail ? ` · ${m.detail}` : ""}</span>
             </div>
             {#if m.roles.length}
-              <span class="tag on">{t("stor.inUse", { roles: m.roles.join("、") })}</span>
+              <span class="tag on">{t("stor.inUse", { roles: joinList(m.roles) })}</span>
             {:else}
               <span class="tag">{t("stor.unused")}</span>
             {/if}

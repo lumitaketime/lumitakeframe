@@ -1,11 +1,11 @@
 <script>
   /** 每一頁最上面的提醒：有硬碟可能有狀況，Re'memor 先不處理它，請到「待辦」決定怎麼處理。 */
   import { Icon } from "../ui/index.js";
-  import { t } from "../i18n/index.svelte.js";
+  import { t, quote, joinList } from "../i18n/index.svelte.js";
   import { link } from "../lib/router.svelte.js";
 
   let { alerts } = $props();
-  const names = $derived(alerts.map((a) => `「${a.name}」`).join("、"));
+  const names = $derived(joinList(alerts.map((a) => quote(a.name))));
   const fail = $derived(alerts.some((a) => a.status === "fail"));
 </script>
 

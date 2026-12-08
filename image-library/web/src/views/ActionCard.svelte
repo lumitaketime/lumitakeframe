@@ -8,7 +8,7 @@
   import { runAction, undoAction, dismissAction, loadAction } from "../data/assistant.js";
   import { app } from "../lib/state.svelte.js";
   import { ProgressIndicator } from "../ui/index.js";
-  import { t, formatBytes, formatNumber, formatDateTime } from "../i18n/index.svelte.js";
+  import { t, formatBytes, formatNumber, formatDateTime, colon } from "../i18n/index.svelte.js";
   import { toast, refresh } from "../lib/state.svelte.js";
 
   let { action = $bindable(), compact = false } = $props();
@@ -122,7 +122,7 @@
   {/if}
   {#if isCopy && action.counts && !proposed}
     <p class="mac-callout sub">{t("act.copyCounts", { done: formatNumber(action.counts.done), same: formatNumber(action.counts.same), failed: formatNumber(action.counts.failed), todo: formatNumber(action.counts.todo) })}</p>
-    {#each (action.counts.failures || []).slice(0, 5) as f, i (i)}<p class="mac-caption-1 reason">{f.name}：{f.note}</p>{/each}
+    {#each (action.counts.failures || []).slice(0, 5) as f, i (i)}<p class="mac-caption-1 reason">{colon(f.name, f.note)}</p>{/each}
   {/if}
   {#if action.kind === "smart_folder"}
     <p class="mac-callout sub">{t("act.smart", { q: action.query?.q || "" })}</p>

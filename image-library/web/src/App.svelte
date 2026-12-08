@@ -16,7 +16,6 @@
   import { categoryName } from "./data/category.svelte.js";
   import SettingsSidebar from "./shell/SettingsSidebar.svelte";
   import { resolveCat } from "./lib/settings.js";
-  import AiSetup from "./components/AiSetup.svelte";
   import Timeline from "./pages/Timeline.svelte";
   import Find from "./pages/Find.svelte";
   import Assistant from "./pages/Assistant.svelte";
@@ -45,7 +44,7 @@
   import { frame, pageFrame, toggleSidebar, toggleInfo, setSidebarWidth, SIDEBAR_MIN, SIDEBAR_MAX, INFO_BREAK, DRAWER_BREAK } from "./shell/frame.svelte.js";
   import { loadCatalog } from "./data/catalog.svelte.js";
   import { setView } from "./views/prefs.svelte.js";
-  import { t, formatNumber } from "./i18n/index.svelte.js";
+  import { t, formatNumber, quote, i18n } from "./i18n/index.svelte.js";
   import { api } from "./lib/api.js";
   import { app, selection, viewer, refresh, toast, macOverlayTitleBar } from "./lib/state.svelte.js";
   import { route, navigate, link } from "./lib/router.svelte.js";
@@ -65,7 +64,11 @@
   });
   // 設定的「返回」：記下進設定前最後看的那一頁
   $effect(() => {
-    if (page !== "settings" && page !== "welcome") frame.back = route.path + (Object.keys(route.query).length ? `?${new URLSearchParams(route.query)}` : "");
+    if (page === "settings" || page === "welcome") return;
+    frame.back = route.path + (Object.keys(route.query).length ? `?${new URLSearchParams(route.query)}` : "");
+    const name = title || (page === "overview" ? t("nav.overview") : page === "inbox" ? t("nav.inbox") : "");
+    const named = (page === "folders" && crumbs.length > 1) || (page === "category" && seg[1] && seg[1] !== "review"); // 使用者取的名字加引號
+    frame.backName = name ? { text: named ? quote(name) : name, locale: i18n.locale } : null;
   });
   const infoDocked = $derived(winW >= INFO_BREAK);
   let infoFloat = $state(false); // 窄視窗時暫時打開的資訊欄
@@ -111,6 +114,7 @@
     const to = page === "tools" ? (seg[1] === "screens" ? "/screenshots" : seg[1] === "duplicates" ? "/duplicates?tab=similar" : "/duplicates?tab=large")
       : page === "search" ? `/find${route.query.q ? `?q=${encodeURIComponent(route.query.q)}` : ""}`
       : page === "people" && !app.server?.ui?.face_enabled && app.server ? "/"
+      : page === "welcome" && (route.query.step === "ollama" || route.query.step === "model") ? "/settings/photos/ai"
       : MOVED[page];
     if (to) navigate(to, { replace: true });
   });
@@ -155,6 +159,14 @@
   const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
   const touchBounce = (node) => (touch ? rubberBand(node) : undefined);
 
+  // 按下 esc 的那一刻有沒有對話框或選單開著：它們會先自己關掉，這一下就不算「離開設定」
+  let overlayAtKey = false;
+  $effect(() => {
+    const cap = (e) => { if (e.key === "Escape") overlayAtKey = !!document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"]'); };
+    addEventListener("keydown", cap, true);
+    return () => removeEventListener("keydown", cap, true);
+  });
+
   function onKey(e) {
     const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
     const mod = e.metaKey || e.ctrlKey;
@@ -189,6 +201,9 @@
     } else if (e.key === "Escape" && (frame.drawer || infoFloat)) {
       frame.drawer = false;
       infoFloat = false;
+    } else if (e.key === "Escape" && page === "settings" && !typing && !e.defaultPrevented && !overlayAtKey) {
+      e.preventDefault(); // esc：離開設定，回到進設定前那一頁（有對話框或選單開著時不算）
+      navigate(frame.back || "/overview");
     }
   }
 
@@ -456,10 +471,8 @@
     {/if}
   </div>
 
-  <!-- 首次使用（三個畫面）；照片的 AI 安裝引導（/welcome?step=ollama）沿用舊的步驟 -->
-  {#if welcome}
-    {#if route.query.step === "ollama" || route.query.step === "model"}<AiSetup startStep={route.query.step} />{:else}<Onboarding />{/if}
-  {/if}
+  <!-- 首次使用（三個畫面）。照片 AI 的安裝與模型在「設定 → 照片 → AI 分析」 -->
+  {#if welcome}<Onboarding />{/if}
   <!-- 自動分類：第一次先問本人（目錄裡有檔案了、還沒決定過才問；不問就不自動跑） -->
   {#if askClassify}<ClassifyConsent ondone={() => (consentDone = true)} />{/if}
   <CategoryPrompt />

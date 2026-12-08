@@ -10,6 +10,7 @@
   import { api } from "../lib/api.js";
   import { refresh, toast } from "../lib/state.svelte.js";
   import { mdiClose, mdiPound } from "../lib/icons.js";
+  import { t, formatNumber } from "../i18n/index.svelte.js";
 
   let { ids = [], onclose } = $props();
 
@@ -31,7 +32,7 @@
   );
 
   function add(raw) {
-    for (const part of String(raw).split(/[,，、\n]/)) {
+    for (const part of String(raw).split(/[,，、\n]/)) { // i18n-ok：本人輸入時用的中文逗號
       const t = part.trim().replace(/^#+/, "").trim();
       if (t && !tags.some((x) => x.toLowerCase() === t.toLowerCase())) tags = [...tags, t];
     }
@@ -39,7 +40,7 @@
   }
 
   function onkey(e) {
-    if ((e.key === "Enter" || e.key === "," || e.key === "，") && !composing(e)) {
+    if ((e.key === "Enter" || e.key === "," || e.key === "，") && !composing(e)) { // i18n-ok：中文逗號也能分隔
       e.preventDefault();
       if (text.trim()) add(text);
       else if (e.key === "Enter" && tags.length) submit();
@@ -54,10 +55,10 @@
     sending = true;
     try {
       const r = await api("/api/assets/bulk", { body: { ids, action: mode === "add" ? "add_tags" : "remove_tags", tags } });
-      const label = tags.map((t) => `#${t}`).join(" ");
-      if (r.errors?.length) toast(`已更新 ${r.done} 張，但有 ${r.errors.length} 個檔案無法寫回：${r.errors[0]}`, "error");
-      else toast(mode === "add" ? `已為 ${r.done} 張加上 ${label}` : `已從 ${r.done} 張移除 ${label}`, "info", 6000,
-        mode === "add" ? { label: "復原", run: () => undo(label) } : null);
+      const label = tags.map((x) => `#${x}`).join(" ");
+      if (r.errors?.length) toast(t("tagd.partial", { n: formatNumber(r.done), bad: formatNumber(r.errors.length), error: r.errors[0] }), "error");
+      else toast(mode === "add" ? t("tagd.added", { n: formatNumber(r.done), tags: label }) : t("tagd.removed", { n: formatNumber(r.done), tags: label }), "info", 6000,
+        mode === "add" ? { label: t("tagd.undo"), run: () => undo(label) } : null);
       refresh();
       onclose?.(true);
     } catch (e) {
@@ -69,38 +70,38 @@
 
   async function undo(label) {
     await api("/api/assets/bulk", { body: { ids, action: "remove_tags", tags } });
-    toast(`已移除 ${label}`);
+    toast(t("tagd.undone", { tags: label }));
     refresh();
   }
 </script>
 
-<Modal title="{mode === 'add' ? '加上標籤' : '移除標籤'}（{ids.length} 張）" onclose={() => onclose?.(false)}>
+<Modal title={t(mode === "add" ? "tagd.addTitle" : "tagd.removeTitle", { n: formatNumber(ids.length) })} onclose={() => onclose?.(false)}>
   <div class="form">
     <div class="seg" role="tablist" use:slider>
-      <button class:on={mode === "add"} onclick={() => (mode = "add")}>加上</button>
-      <button class:on={mode === "remove"} onclick={() => (mode = "remove")}>移除</button>
+      <button class:on={mode === "add"} onclick={() => (mode = "add")}>{t("tagd.add")}</button>
+      <button class:on={mode === "remove"} onclick={() => (mode = "remove")}>{t("tagd.remove")}</button>
     </div>
     <label class="field">
       <Icon path={mdiPound} size={20} />
-      {#each tags as t (t)}
-        <span class="tag">{t}<button onclick={() => (tags = tags.filter((x) => x !== t))} aria-label="移除 {t}"><Icon path={mdiClose} size={14} /></button></span>
+      {#each tags as tag (tag)}
+        <span class="tag">{tag}<button onclick={() => (tags = tags.filter((x) => x !== tag))} aria-label={t("tagd.removeOne", { tag })}><Icon path={mdiClose} size={14} /></button></span>
       {/each}
-      <input bind:this={input} bind:value={text} onkeydown={onkey} placeholder={tags.length ? "" : "輸入標籤，例如 嘉義車站，按 Enter"} aria-label="標籤" />
+      <input bind:this={input} bind:value={text} onkeydown={onkey} placeholder={tags.length ? "" : t("tagd.placeholder")} aria-label={t("tagd.tags")} />
     </label>
     {#if suggestions.length}
       <div class="sugg">
-        <span class="hint">{query ? "符合的標籤" : "常用的標籤"}</span>
+        <span class="hint">{query ? t("tagd.matching") : t("tagd.common")}</span>
         <div class="chips">
           {#each suggestions as k (k.tag)}<button class="chip" onclick={() => add(k.tag)}>#{k.tag}<span class="n">{k.count}</span></button>{/each}
         </div>
       </div>
     {/if}
-    <p class="hint">標籤會和 AI 關鍵字一起被搜尋，也會出現在關鍵字雲。標籤只存在圖庫裡，不會改動硬碟上的檔案。</p>
+    <p class="hint">{t("tagd.hint")}</p>
   </div>
   {#snippet actions()}
-    <button class="btn ghost" onclick={() => onclose?.(false)}>取消</button>
+    <button class="btn ghost" onclick={() => onclose?.(false)}>{t("common.cancel")}</button>
     <button class="btn" class:danger={mode === "remove"} onclick={submit} disabled={sending || (!tags.length && !text.trim())}>
-      {#if sending}<span class="spinner"></span>{/if}{mode === "add" ? "加上標籤" : "移除標籤"}
+      {#if sending}<span class="spinner"></span>{/if}{mode === "add" ? t("tagd.addButton") : t("tagd.removeButton")}
     </button>
   {/snippet}
 </Modal>

@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.svelte.js";
 /**
  * 橫向捲動的列（探索的人物、事物、地點、年份，回憶）：
  * - 觸控板斜斜滑動時，以橫向為主就只捲這一列，頁面不會跟著上下跳
@@ -22,8 +23,8 @@ export function hscroll(node) {
     wrap?.appendChild(b);
     return b;
   };
-  const prev = make("prev", PREV, "往左");
-  const next = make("next", NEXT, "往右");
+  const prev = make("prev", PREV, t("common.scrollLeft"));
+  const next = make("next", NEXT, t("common.scrollRight"));
 
   function update() {
     const max = node.scrollWidth - node.clientWidth;

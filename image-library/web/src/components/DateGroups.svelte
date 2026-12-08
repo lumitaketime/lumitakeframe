@@ -15,6 +15,7 @@
   import { link } from "../lib/router.svelte.js";
   import { mdiPlayBoxMultipleOutline, mdiSort, mdiChevronRight } from "../lib/icons.js";
   import { fullDayLabel, monthLabel, count } from "../lib/format.js";
+  import { t } from "../i18n/index.svelte.js";
   import { matches, filterActive, clearFilter, useFilter } from "../lib/filter.svelte.js";
 
   /**
@@ -24,7 +25,7 @@
   let { assets = [], storeKey = "", defaultGroup = "month", title = "", subtitle = null, back = null, crumbs = [], menu = [], above = null, titleExtra = null } = $props();
 
 
-  const GROUPS = [["day", "依日期"], ["month", "依月份"], ["year", "依年份"], ["none", "不分組"]];
+  const GROUPS = ["day", "month", "year", "none"]; // 語言檔 dg.group.<值>
   // svelte-ignore state_referenced_locally
   let group = $state(read("group") || defaultGroup);
   let order = $state(read("order") || "desc");
@@ -83,10 +84,10 @@
     return effGroup === "day" ? a.at.slice(0, 10) : effGroup === "month" ? a.at.slice(0, 7) : a.at.slice(0, 4);
   }
   function labelOf(key, sample) {
-    if (!key) return "日期不明";
+    if (!key) return t("format.dateUnknown");
     if (effGroup === "day") return fullDayLabel(sample.at);
     if (effGroup === "month") return monthLabel(key);
-    return `${key}年`;
+    return t("dg.year", { y: key });
   }
 
   const groups = $derived.by(() => {
@@ -114,13 +115,13 @@
   const showScrubber = $derived(effGroup !== "none" && groups.length > 3 && sorted.length > 60);
 
   const viewItems = $derived([
-    { section: "分組" },
-    ...GROUPS.map(([v, label]) => ({ label, checked: effGroup === v, disabled: byName && v !== "none", run: () => setGroup(v) })),
-    { section: "排序" },
-    { label: "新的在前", checked: order === "desc", run: () => setOrder("desc") },
-    { label: "舊的在前", checked: order === "asc", run: () => setOrder("asc") },
-    { label: "檔名 A → Z", checked: order === "name", run: () => setOrder("name") },
-    { label: "檔名 Z → A", checked: order === "name-desc", run: () => setOrder("name-desc") },
+    { section: t("dg.group") },
+    ...GROUPS.map((v) => ({ label: t(`dg.group.${v}`), checked: effGroup === v, disabled: byName && v !== "none", run: () => setGroup(v) })),
+    { section: t("alb.sort") },
+    { label: t("dg.newest"), checked: order === "desc", run: () => setOrder("desc") },
+    { label: t("dg.oldest"), checked: order === "asc", run: () => setOrder("asc") },
+    { label: t("dg.nameAz"), checked: order === "name", run: () => setOrder("name") },
+    { label: t("dg.nameZa"), checked: order === "name-desc", run: () => setOrder("name-desc") },
   ]);
 
   // 副標：張數與拍攝日期範圍
@@ -134,7 +135,7 @@
       const b = fmt(dates[dates.length - 1]);
       range = a === b ? a : `${a} – ${b}`;
     }
-    const n = filterActive() ? `${count(sorted.length)} / ${count(assets.length)} 個項目` : `${count(assets.length)} 個項目`;
+    const n = filterActive() ? t("dg.itemsOf", { n: count(sorted.length), total: count(assets.length) }) : t("alb.items", { n: count(assets.length) });
     return range ? `${n} · ${range}` : n;
   });
 
@@ -173,7 +174,7 @@
       {#if title || titleExtra || crumbs.length}
         <div class="titles">
           {#if crumbs.length}
-            <nav class="crumbs" aria-label="位置">
+            <nav class="crumbs" aria-label={t("dg.location")}>
               {#each crumbs as c, i (i)}
                 {#if i}<Icon path={mdiChevronRight} size={14} />{/if}<a href={c.href} use:link>{c.label}</a>
               {/each}
@@ -185,18 +186,18 @@
       {/if}
       <span class="spacer"></span>
       {#if assets.length}
-        <Menu icon={mdiSort} label="分組與排序" items={viewItems} />
-        <button class="icon-btn ctl" onclick={() => (showing = true)} disabled={!sorted.length} aria-label="播放幻燈片" title="播放幻燈片"><Icon path={mdiPlayBoxMultipleOutline} /></button>
+        <Menu icon={mdiSort} label={t("dg.view")} items={viewItems} />
+        <button class="icon-btn ctl" onclick={() => (showing = true)} disabled={!sorted.length} aria-label={t("dg.slideshow")} title={t("dg.slideshow")}><Icon path={mdiPlayBoxMultipleOutline} /></button>
       {/if}
       {#if menu.length}<Menu items={menu} />{/if}
     </div>
     {@render above?.()}
     {#if !sorted.length && filterActive()}
-      <div class="empty"><h2>沒有符合篩選條件的項目</h2><p><button class="btn ghost" onclick={clearFilter}>清除篩選</button></p></div>
+      <div class="empty"><h2>{t("dg.noMatch")}</h2><p><button class="btn ghost" onclick={clearFilter}>{t("photos.clearFilter")}</button></p></div>
     {/if}
     {#each groups.filter((g) => g.items.length) as g (g.key)}
       <section data-group={g.key} data-label={g.label || null}>
-        {#if g.label}<h2 class="title">{g.label}<span>{count(g.items.length)} 張</span></h2>{/if}
+        {#if g.label}<h2 class="title">{g.label}<span>{t("ppl.count", { n: count(g.items.length) })}</span></h2>{/if}
         <Grid assets={g.items} list={sorted} offset={g.offset} />
       </section>
     {/each}

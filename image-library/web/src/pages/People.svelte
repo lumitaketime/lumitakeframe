@@ -1,11 +1,11 @@
 <script>
   import Loading from "../components/Loading.svelte";
-  import ExploreTabs from "../components/ExploreTabs.svelte";
   import Icon from "../components/Icon.svelte";
   import { api } from "../lib/api.js";
   import { app, refresh, showDialog, toast } from "../lib/state.svelte.js";
   import { link, navigate } from "../lib/router.svelte.js";
   import { mdiCheckCircle, mdiCheckboxBlankCircleOutline, mdiClose } from "../lib/icons.js";
+  import { t, quote, joinList, formatNumber } from "../i18n/index.svelte.js";
 
   let people = $state(null);
   let groups = $state([]);
@@ -35,12 +35,12 @@
 
   async function assign(group, remove = false) {
     if (!group) {
-      group = await showDialog("prompt", { title: "新增分類", placeholder: "例如：家人、客戶、2024 婚禮", ok: "加入", value: "" });
+      group = await showDialog("prompt", { title: t("ppl.newGroup"), placeholder: t("ppl.groupPlaceholder"), ok: t("ppl.add"), value: "" });
       if (!group?.trim()) return;
       group = group.trim();
     }
     await api("/api/people/groups", { body: { ids: [...picked], [remove ? "remove" : "add"]: [group] } });
-    toast(remove ? `已從「${group}」移除 ${picked.size} 位` : `已把 ${picked.size} 位加入「${group}」`);
+    toast(remove ? t("ppl.removed", { n: picked.size, group: quote(group) }) : t("ppl.added", { n: picked.size, group: quote(group) }));
     picked = new Set();
     selecting = false;
     refresh();
@@ -49,44 +49,43 @@
 
 <div class="page">
   <div class="page-head">
-    <h1>探索</h1>
+    <h1>{t("photos.people")}</h1>
     {#if selecting}
-      <span class="muted small">已選 {picked.size} 位</span>
-      <button class="icon-btn" onclick={() => { selecting = false; picked = new Set(); }} aria-label="取消"><Icon path={mdiClose} /></button>
+      <span class="muted small">{t("ppl.picked", { n: picked.size })}</span>
+      <button class="icon-btn" onclick={() => { selecting = false; picked = new Set(); }} aria-label={t("common.cancel")}><Icon path={mdiClose} /></button>
     {:else}
-      <button class="btn small ghost" onclick={() => (selecting = true)}>選取並分類</button>
+      <button class="btn small ghost" onclick={() => (selecting = true)}>{t("ppl.select")}</button>
     {/if}
-    <label class="small muted"><input type="checkbox" bind:checked={showHidden} /> 顯示已隱藏</label>
+    <label class="small muted"><input type="checkbox" bind:checked={showHidden} /> {t("ppl.showHidden")}</label>
   </div>
-  <ExploreTabs />
 
   {#if selecting && picked.size}
     <div class="assign">
-      <span class="small">加入分類：</span>
-      {#each groups as g (g.name)}<button class="chip" onclick={() => assign(g.name)}>＋{g.name}</button>{/each}
-      <button class="chip" onclick={() => assign(null)}>＋新分類…</button>
-      {#if filter}<button class="chip" onclick={() => assign(filter, true)}>從「{filter}」移除</button>{/if}
+      <span class="small">{t("ppl.addTo")}</span>
+      {#each groups as g (g.name)}<button class="chip" onclick={() => assign(g.name)}>+ {g.name}</button>{/each}
+      <button class="chip" onclick={() => assign(null)}>{t("ppl.newGroupMenu")}</button>
+      {#if filter}<button class="chip" onclick={() => assign(filter, true)}>{t("ppl.removeFrom", { group: quote(filter) })}</button>{/if}
     </div>
   {/if}
 
   {#if groups.some((g) => g.count)}
     <div class="chips groups">
-      <button class="chip" class:on={!filter} onclick={() => (filter = "")}>全部</button>
+      <button class="chip" class:on={!filter} onclick={() => (filter = "")}>{t("ppl.all")}</button>
       {#each groups.filter((g) => g.count) as g (g.name)}
         <button class="chip" class:on={filter === g.name} onclick={() => (filter = filter === g.name ? "" : g.name)}>{g.name}<span class="muted">{g.count}</span></button>
       {/each}
-      {#if filter}<button class="chip" onclick={() => navigate(`/search?q=${encodeURIComponent(`group:${filter}`)}`)}>看「{filter}」的所有照片 →</button>{/if}
+      {#if filter}<button class="chip" onclick={() => navigate(`/search?q=${encodeURIComponent(`group:${filter}`)}`)}>{t("ppl.seeAll", { group: quote(filter) })}</button>{/if}
     </div>
   {/if}
 
   {#if !people}<Loading kind="cards" round count={12} />{/if}
   {#if people && !people.length}
     <div class="empty">
-      <h2>還沒有人物</h2>
-      <p>到 <a href="/settings/faces" use:link>設定 → 人臉辨識</a> 下載模型並開始偵測。<br />同一個人出現 3 次以上就會自動成為一個人物，點進去即可命名與分類。</p>
+      <h2>{t("ppl.empty")}</h2>
+      <p>{t("ppl.emptyHint")} <a href="/settings/photos/recog" use:link>{t("ppl.emptyLink")}</a></p>
     </div>
   {/if}
-  {#each [["已命名", named], [`尚未命名（${unnamed.length}）`, unnamed]] as [title, list] (title)}
+  {#each [[t("ppl.named"), named], [t("ppl.unnamed", { n: formatNumber(unnamed.length) }), unnamed]] as [title, list] (title)}
     {#if list.length}
       <h2 class="section-title">{title}</h2>
       <div class="people">
@@ -96,9 +95,9 @@
               <img src={`/api/faces/${p.cover_face_id}/thumb`} alt="" loading="lazy" />
               {#if selecting}<span class="check"><Icon path={picked.has(p.id) ? mdiCheckCircle : mdiCheckboxBlankCircleOutline} size={24} /></span>{/if}
             </span>
-            <b class:muted={!p.name}>{p.name || "新增名稱"}</b>
-            <span>{p.count} 張</span>
-            {#if p.groups.length}<span class="tags">{p.groups.join("・")}</span>{/if}
+            <b class:muted={!p.name}>{p.name || t("ppl.addName")}</b>
+            <span>{t("ppl.count", { n: formatNumber(p.count) })}</span>
+            {#if p.groups.length}<span class="tags">{joinList(p.groups)}</span>{/if}
           </a>
         {/each}
       </div>

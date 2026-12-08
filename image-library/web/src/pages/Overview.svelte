@@ -16,7 +16,7 @@
   import { api, thumbUrl } from "../lib/api.js";
   import { categoryName, CATEGORY_ICONS } from "../data/category.svelte.js";
   import { setFrame } from "../shell/frame.svelte.js";
-  import { t, formatNumber, formatBytes, formatDate } from "../i18n/index.svelte.js";
+  import { t, formatNumber, formatBytes, formatDate, colon, quote, joinList } from "../i18n/index.svelte.js";
   import { app } from "../lib/state.svelte.js";
   import { link, navigate } from "../lib/router.svelte.js";
   import { prettyName } from "../lib/names.js";
@@ -82,7 +82,7 @@
     {#if job}
       <a class="job mac-callout" href="/activity" use:link>
         <ProgressIndicator kind="circular" size="small" value={job.total ? job.done / job.total : undefined} label={job.label} />
-        <span>{job.label}{job.message ? `：${job.message}` : ""}</span>
+        <span>{job.message ? colon(job.label, job.message) : job.label}</span>
       </a>
     {/if}
   </header>
@@ -101,7 +101,7 @@
   {:else}
     <section class="card wide">
       <h2 class="mac-headline">{t("ov.space")}</h2>
-      <div class="bar" role="img" aria-label={kinds.map((k) => `${t(`kind.${k.kind}`)} ${formatBytes(k.bytes)}`).join("，")}>
+      <div class="bar" role="img" aria-label={kinds.map((k) => `${t(`kind.${k.kind}`)} ${formatBytes(k.bytes)}`).join(t("common.listSep"))}>
         {#each kinds as k (k.kind)}<i style:width="{Math.max(0.6, pct(k.bytes, totals.bytes))}%" style:background="var(--kind-{k.kind})"></i>{/each}
       </div>
       <ul class="legend mac-callout">
@@ -184,8 +184,8 @@
           <h2 class="mac-headline">{t("ov.week")}</h2>
           <ul class="rows mac-callout">
             <li><Icon name="plus" size={14} /><span>{ov.week.files ? t("ov.weekNew", { n: formatNumber(ov.week.files), size: formatBytes(ov.week.bytes) || "0 KB" }) : t("ov.weekNoNew")}</span></li>
-            {#if ov.week.kinds.length}<li class="indent sub">{ov.week.kinds.slice(0, 4).map((k) => `${t(`kind.${k.kind}`)} ${formatNumber(k.files)}`).join("、")}</li>{/if}
-            {#if ov.week.scans.length}<li><Icon name="external-drive" size={14} /><span>{t("ov.weekScans", { drives: ov.week.scans.slice(0, 4).map((d) => `「${d}」`).join("、") })}</span></li>{/if}
+            {#if ov.week.kinds.length}<li class="indent sub">{joinList(ov.week.kinds.slice(0, 4).map((k) => `${t(`kind.${k.kind}`)} ${formatNumber(k.files)}`))}</li>{/if}
+            {#if ov.week.scans.length}<li><Icon name="external-drive" size={14} /><span>{t("ov.weekScans", { drives: joinList(ov.week.scans.slice(0, 4).map((d) => quote(d))) })}</span></li>{/if}
             {#if ov.week.docs}<li><Icon name="document" size={14} /><span>{t("ov.weekDocs", { n: formatNumber(ov.week.docs) })}</span></li>{/if}
             {#if ov.week.hashed}<li><Icon name="duplicate" size={14} /><span>{t("ov.weekHashed", { n: formatNumber(ov.week.hashed) })}</span></li>{/if}
             {#if ov.week.actions}<li><Icon name="sparkles" size={14} /><span>{t("ov.weekActions", { n: formatNumber(ov.week.actions) })}</span></li>{/if}

@@ -3,11 +3,13 @@
   import Icon from "./Icon.svelte";
   import { goBack } from "../lib/router.svelte.js";
   import { mdiArrowLeft } from "../lib/icons.js";
+  import { t } from "../i18n/index.svelte.js";
 
-  let { to = "/", label = "返回" } = $props();
+  let { to = "/", label = "" } = $props();
+  const text = $derived(label || t("common.back"));
 </script>
 
-<button class="icon-btn back-btn" onclick={() => goBack(to)} aria-label={label} title={label}><Icon path={mdiArrowLeft} /></button>
+<button class="icon-btn back-btn" onclick={() => goBack(to)} aria-label={text} title={text}><Icon path={mdiArrowLeft} /></button>
 
 <style>
   .back-btn { color: var(--on-surface); margin-left: -8px; flex-shrink: 0; }

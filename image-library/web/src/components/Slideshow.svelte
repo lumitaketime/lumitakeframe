@@ -4,6 +4,7 @@
   import Icon from "./Icon.svelte";
   import { previewUrl } from "../lib/api.js";
   import { mdiClose, mdiPlay, mdiPause, mdiChevronLeft, mdiChevronRight } from "../lib/icons.js";
+  import { t } from "../i18n/index.svelte.js";
 
   let { items = [], onclose } = $props();
 
@@ -90,23 +91,23 @@
 <svelte:window onkeydown={onkey} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="show" bind:this={root} onpointermove={wake} class:cursorless={!chrome} role="dialog" aria-modal="true" aria-label="投影片播放" tabindex="-1">
+<div class="show" bind:this={root} onpointermove={wake} class:cursorless={!chrome} role="dialog" aria-modal="true" aria-label={t("show.label")} tabindex="-1">
   {#each photos as p, i (p.id)}
     {#if Math.abs(i - index) <= 1 || (index === 0 && i === photos.length - 1) || (index === photos.length - 1 && i === 0)}
       <img src={previewUrl(p, 2048)} alt="" class:on={i === index} />
     {/if}
   {/each}
-  {#if !photos.length}<p class="none">沒有可以播放的照片</p>{/if}
+  {#if !photos.length}<p class="none">{t("show.none")}</p>{/if}
 
   <div class="controls" class:hidden={!chrome}>
-    <button onclick={() => go(-1)} aria-label="上一張"><Icon path={mdiChevronLeft} /></button>
-    <button onclick={toggle} aria-label={playing ? "暫停" : "播放"}><Icon path={playing ? mdiPause : mdiPlay} /></button>
-    <button onclick={() => go(1)} aria-label="下一張"><Icon path={mdiChevronRight} /></button>
-    <select value={String(seconds)} onchange={(e) => setSeconds(Number(e.currentTarget.value))} aria-label="每張秒數">
-      {#each [3, 5, 8, 12] as n (n)}<option value={String(n)}>每張 {n} 秒</option>{/each}
+    <button onclick={() => go(-1)} aria-label={t("viewer.previous")}><Icon path={mdiChevronLeft} /></button>
+    <button onclick={toggle} aria-label={playing ? t("show.pause") : t("show.play")}><Icon path={playing ? mdiPause : mdiPlay} /></button>
+    <button onclick={() => go(1)} aria-label={t("viewer.next")}><Icon path={mdiChevronRight} /></button>
+    <select value={String(seconds)} onchange={(e) => setSeconds(Number(e.currentTarget.value))} aria-label={t("show.seconds")}>
+      {#each [3, 5, 8, 12] as n (n)}<option value={String(n)}>{t("show.every", { n })}</option>{/each}
     </select>
     <span class="count">{photos.length ? index + 1 : 0} / {photos.length}</span>
-    <button onclick={exit} aria-label="結束播放"><Icon path={mdiClose} /></button>
+    <button onclick={exit} aria-label={t("show.exit")}><Icon path={mdiClose} /></button>
   </div>
 </div>
 

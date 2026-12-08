@@ -3,7 +3,7 @@
   import { Alert } from "../ui/index.js";
   import { categoryPrompt, learnCategory, categoryName } from "../data/category.svelte.js";
   import { catalog } from "../data/catalog.svelte.js";
-  import { t, formatNumber } from "../i18n/index.svelte.js";
+  import { t, formatNumber, quote } from "../i18n/index.svelte.js";
   import { toast, refresh } from "../lib/state.svelte.js";
 
   const ask = $derived(categoryPrompt.ask);
@@ -24,7 +24,7 @@
 {#if ask}
   <div class="backdrop">
     <Alert title={t("cat.similarTitle", { n: formatNumber(ask.similar), name })}
-      message={t("cat.similarMessage", { sample: ask.sample.map((s) => `「${s}」`).join("") })} actions={[
+      message={t("cat.similarMessage", { sample: ask.sample.map((s) => quote(s)).join("") })} actions={[
         { label: t("cat.similarYes"), role: "default", onPress: yes },
         { label: t("cat.similarNo"), role: "cancel", onPress: () => (categoryPrompt.ask = null) },
       ]} />

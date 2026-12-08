@@ -6,7 +6,7 @@
    */
   import { Button, List, ListRow, ProgressIndicator, SegmentedControl } from "../ui/index.js";
   import { loadConflicts, resolveConflicts } from "../data/sync.js";
-  import { t, formatNumber, formatDateTime } from "../i18n/index.svelte.js";
+  import { t, formatNumber, formatDateTime, colon, paren } from "../i18n/index.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
   import { prettyName } from "../lib/names.js";
 
@@ -86,7 +86,7 @@
   <List header={compact ? "" : t("sync.c.title", { n: formatNumber(items.length) })} footer={t("sync.c.hint")}>
     {#each items as x (x.key)}
       <ListRow title={`${t(`sync.kind.${x.kind}`)} · ${target(x)}`} icon={KIND_ICON[x.kind] || "info"}
-        subtitle={`${t("sync.c.thisMac")}：${summarize(x.kind, x.local)}　｜　${x.peer || peer}：${summarize(x.kind, x.remote)}${x.remote_at ? `（${formatDateTime(new Date(x.remote_at))}）` : ""}`}>
+        subtitle={`${colon(t("sync.c.thisMac"), summarize(x.kind, x.local))}  |  ${colon(x.peer || peer, summarize(x.kind, x.remote))}${x.remote_at ? paren(formatDateTime(new Date(x.remote_at))) : ""}`}>
         {#snippet trailing()}<SegmentedControl size="small" value={picks[x.key]} onchange={(v) => (picks = { ...picks, [x.key]: v })}
           segments={[{ value: "local", label: t("sync.c.keepLocal") }, { value: "remote", label: t("sync.c.useRemote", { name: x.peer || peer }) }]} />{/snippet}
       </ListRow>

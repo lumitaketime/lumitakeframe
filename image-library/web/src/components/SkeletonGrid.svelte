@@ -5,6 +5,7 @@
    * height：要鋪滿的高度（0＝一個畫面高）；square：正方形模式。
    */
   import { onMount } from "svelte";
+  import { t } from "../i18n/index.svelte.js";
 
   let { height = 0, square = false } = $props();
   let el;
@@ -77,7 +78,7 @@
   });
 </script>
 
-<div class="sg" bind:this={el} style:height="{H}px" role="status" aria-label="載入中">
+<div class="sg" bind:this={el} style:height="{H}px" role="status" aria-label={t("common.loading")}>
   {#each shown as r (r.i)}
     <div class="row" style:top="{r.top}px" style:height="{ROW}px" style:gap="{GAP}px" style:--wave={Math.floor((pageY + r.top) / (ROW + GAP)) % 12}>
       {#each cells(r.i) as grow, k (k)}<span class="cell" style:flex-grow={grow}></span>{/each}

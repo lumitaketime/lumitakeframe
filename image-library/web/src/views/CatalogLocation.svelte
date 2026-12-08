@@ -114,7 +114,7 @@
     {/if}
     {#if job}
       <ListRow title={t("set.catalog.moving")}
-        subtitle={(job.total ? `${formatBytes(job.done) || "0 KB"}／${formatBytes(job.total)}` : t("dupes.waiting")) + (job.eta ? ` · ${t("dupes.remaining", { time: formatDuration(job.eta) })}` : "")}>
+        subtitle={(job.total ? t("common.ofTotal", { a: formatBytes(job.done) || "0 KB", b: formatBytes(job.total) }) : t("dupes.waiting")) + (job.eta ? ` · ${t("dupes.remaining", { time: formatDuration(job.eta) })}` : "")}>
         {#snippet trailing()}<span class="row-acts"><ProgressIndicator kind="circular" size="small" value={job.total ? job.done / job.total : undefined} label={t("set.catalog.moving")} /><Button size="small" variant="bordered" onclick={stop}>{t("drives.stop")}</Button></span>{/snippet}
       </ListRow>
     {:else if restarting}

@@ -3,6 +3,7 @@
   import { thumbUrl } from "../lib/api.js";
   import { duration, LABEL_COLORS } from "../lib/format.js";
   import { mdiCheckCircle, mdiCheckboxBlankCircleOutline, mdiHeart, mdiPlay, mdiImageRemoveOutline, mdiStar, mdiLayers } from "../lib/icons.js";
+  import { t } from "../i18n/index.svelte.js";
 
   let { asset, width, height, selected = false, selecting = false, onopen, onselect } = $props();
   let failed = $state(false);
@@ -73,7 +74,7 @@
   <button
     class="check"
     type="button"
-    aria-label={selected ? "取消選取" : "選取"}
+    aria-label={selected ? t("thumb.deselect") : t("thumb.select")}
     onclick={(e) => { e.stopPropagation(); onselect?.(e); }}
   >
     <Icon path={selected ? mdiCheckCircle : mdiCheckboxBlankCircleOutline} size={22} />
@@ -95,7 +96,7 @@
           {#if asset.rating > 0}<Icon path={mdiStar} size={13} />{asset.rating}{/if}
         </span>
       {/if}
-      {#if asset.raw}<span class="raw" title="RAW 檔">RAW</span>{/if}
+      {#if asset.raw}<span class="raw" title={t("thumb.raw")}>RAW</span>{/if}
     </span>
   {/if}
 </div>

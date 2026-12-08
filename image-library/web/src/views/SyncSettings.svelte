@@ -109,8 +109,8 @@
     const lines = [];
     const fresh = p.roots.filter((r) => r.state === "new");
     const upd = p.roots.filter((r) => r.state === "update");
-    if (fresh.length) lines.push(t("sync.pv.new", { n: formatNumber(fresh.length), names: fresh.slice(0, 3).map((r) => r.name).join("、") + (fresh.length > 3 ? "…" : "") }));
-    if (upd.length) lines.push(t("sync.pv.update", { n: formatNumber(upd.length), names: upd.slice(0, 3).map((r) => r.name).join("、") + (upd.length > 3 ? "…" : "") }));
+    if (fresh.length) lines.push(t("sync.pv.new", { n: formatNumber(fresh.length), names: fresh.slice(0, 3).map((r) => r.name).join(t("common.listSep")) + (fresh.length > 3 ? "…" : "") }));
+    if (upd.length) lines.push(t("sync.pv.update", { n: formatNumber(upd.length), names: upd.slice(0, 3).map((r) => r.name).join(t("common.listSep")) + (upd.length > 3 ? "…" : "") }));
     const files = p.roots.filter((r) => r.state !== "keep").reduce((a, r) => a + (r.files || 0), 0);
     if (files) lines.push(t("sync.pv.files", { n: formatNumber(files), size: formatBytes(p.roots.filter((r) => r.state !== "keep").reduce((a, r) => a + (r.bytes || 0), 0)) || "0 KB" }));
     if (p.user) lines.push(t("sync.pv.user", { n: formatNumber(p.user) }));

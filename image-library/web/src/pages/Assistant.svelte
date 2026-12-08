@@ -3,7 +3,7 @@
   import { composing, submitEnter } from "../lib/ime.js";
   /**
    * 檔案管理助理：上方是「我可以幫忙什麼」的建議卡片（直接從目錄算出來），下方是對話。
-   * 助理預設在這台電腦上執行（Ollama＋Gemma 4），先查目錄再回答，並附上來源。
+   * 助理預設在這台電腦上執行（Ollama＋依這台電腦挑的模型），先查目錄再回答，並附上來源。
    * 權限允許時，助理會提出整理動作（動作卡片）；本人勾選、按「執行」才會做，都可以復原。助理自己不會刪除、搬移或修改任何檔案。
    * 問題與回答存在這台電腦的對話紀錄；用雲端服務時才會送到那個服務。
    * 回答在背景進行（data/assistantLive.svelte.js、引擎的 answering.py）：換到別頁再回來，照樣接著顯示；只有按「停止」才會停。
@@ -339,7 +339,7 @@
         {:else if pull}
           <p><b>{t("ai.setup.downloading", { model: st.model })}</b></p>
           <ProgressIndicator value={pull.total ? pull.done / pull.total : undefined} label={t("ai.setup.downloading", { model: st.model })} />
-          <p class="sub mac-callout">{pull.total ? `${formatBytes(pull.done)}／${formatBytes(pull.total)}` : t("dupes.waiting")}</p>
+          <p class="sub mac-callout">{pull.total ? t("common.ofTotal", { a: formatBytes(pull.done), b: formatBytes(pull.total) }) : t("dupes.waiting")}</p>
         {:else}
           <p><b>{t("ai.setup.noModel", { model: st.model })}</b></p>
           <p class="sub mac-callout">{t("ai.setup.modelHint", { size: st.size_gb ? `${st.size_gb} GB` : "?" })}</p>

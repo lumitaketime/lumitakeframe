@@ -141,7 +141,7 @@
 
   // ---- AI 描述：不是介面語言時可以翻譯（在這台電腦上翻） ----
   const zh = $derived(/^zh/.test(app.server?.models?.language || ""));
-  const needsTranslate = $derived(zh && detail?.description && !/[一-鿿]/.test(detail.description));
+  const needsTranslate = $derived(zh && detail?.description && !/[一-鿿]/.test(detail.description)); // i18n-ok：判斷描述是不是中文
   async function translate() {
     translating = true;
     try {

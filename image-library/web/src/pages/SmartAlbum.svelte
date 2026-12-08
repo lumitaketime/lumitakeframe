@@ -6,6 +6,7 @@
   import { api } from "../lib/api.js";
   import { navigate, link } from "../lib/router.svelte.js";
   import { app, showDialog, toast, refresh } from "../lib/state.svelte.js";
+  import { t, formatNumber } from "../i18n/index.svelte.js";
   import { confirm } from "../lib/actions.js";
   import { mdiArrowLeft, mdiPencilOutline, mdiDeleteOutline, mdiAutoFix } from "../lib/icons.js";
 
@@ -19,37 +20,37 @@
   });
 
   async function edit() {
-    const name = await showDialog("prompt", { title: "智慧相簿名稱", value: album.name, ok: "下一步" });
+    const name = await showDialog("prompt", { title: t("smart.nameTitle"), value: album.name, ok: t("smart.next") });
     if (name === null || name === undefined) return;
-    const query = await showDialog("prompt", { title: "搜尋條件", value: album.query, ok: "儲存" });
+    const query = await showDialog("prompt", { title: t("smart.queryTitle"), value: album.query, ok: t("common.save") });
     if (!query) return;
     await api("/api/smart-albums", { body: { id, name, query } });
     refresh();
   }
 
   async function remove() {
-    if (!(await confirm("刪除智慧相簿？", "只刪除這個搜尋條件，照片不受影響。", { ok: "刪除", danger: true }))) return;
+    if (!(await confirm(t("smart.deleteTitle"), t("smart.deleteMessage"), { ok: t("common.delete"), danger: true }))) return;
     await api(`/api/smart-albums/${id}`, { method: "DELETE" });
-    toast("已刪除");
+    toast(t("smart.deleted"));
     navigate("/albums");
   }
 </script>
 
 <div class="page">
   {#if error}
-    <div class="empty"><h2>{error}</h2><a href="/albums" use:link>回到相簿</a></div>
+    <div class="empty"><h2>{error}</h2><a href="/albums" use:link>{t("album.back")}</a></div>
   {:else if album}
     <div class="page-head">
-      <BackButton to="/albums" label="回到相簿" />
+      <BackButton to="/albums" label={t("album.back")} />
       <h1><Icon path={mdiAutoFix} size={22} />{album.name}</h1>
-      <button class="icon-btn" onclick={edit} title="編輯"><Icon path={mdiPencilOutline} /></button>
-      <button class="icon-btn" onclick={remove} title="刪除"><Icon path={mdiDeleteOutline} /></button>
+      <button class="icon-btn" onclick={edit} title={t("common.edit")} aria-label={t("common.edit")}><Icon path={mdiPencilOutline} /></button>
+      <button class="icon-btn" onclick={remove} title={t("common.delete")} aria-label={t("common.delete")}><Icon path={mdiDeleteOutline} /></button>
     </div>
-    <p class="muted small sub">{album.count} 個項目 · 條件：<code>{album.query}</code> · 新照片符合條件就會自動加入</p>
+    <p class="muted small sub">{t("alb.items", { n: formatNumber(album.count) })} · {t("smart.query")}<code>{album.query}</code> · {t("smart.auto")}</p>
     {#if album.assets.length}
       <Grid assets={album.assets} />
     {:else}
-      <div class="empty"><p>目前沒有符合條件的照片。</p></div>
+      <div class="empty"><p>{t("smart.empty")}</p></div>
     {/if}
   {:else}
     <Loading kind="grid" />

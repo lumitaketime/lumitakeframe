@@ -14,7 +14,7 @@
   import { loadCatalog } from "../data/catalog.svelte.js";
   import { navigate } from "../lib/router.svelte.js";
   import InboxLink from "./InboxLink.svelte";
-  import { t, formatNumber } from "../i18n/index.svelte.js";
+  import { t, formatNumber, quote } from "../i18n/index.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
 
   let { settings, set } = $props();
@@ -182,7 +182,7 @@
 
   <List header={t("rule.title")} footer={t("rule.footer")}>
     {#each ruleList as r (r.id)}
-      <ListRow title={`「${r.pattern}」 → ${nameOfKey(r.category)}`} icon="tag"
+      <ListRow title={`${quote(r.pattern)} → ${nameOfKey(r.category)}`} icon="tag"
         subtitle={[ruleYears(r), r.source === "user" ? t("rule.byYou") : t("rule.byAssistant"), t("rule.folders", { n: formatNumber(r.folders) })].filter(Boolean).join(" · ")}>
         {#snippet trailing()}<Button size="small" variant="borderless" role="destructive" onclick={() => (removingRule = r)}>{t("cat.set.delete")}</Button>{/snippet}
       </ListRow>

@@ -4,6 +4,7 @@
    * marks：[{ label, year, top, size, count }]，top／size 是 0–1 的比例。
    */
   import { count as fmt } from "../lib/format.js";
+  import { t } from "../i18n/index.svelte.js";
 
   let { marks = [], active = -1, onjump, dragging = $bindable(false) } = $props();
 
@@ -86,7 +87,7 @@
     {/if}
   </div>
   {#if bubble}
-    <span class="bubble" style:top="{bubble.y}px">{bubble.m.label}{bubble.m.count ? ` · ${fmt(bubble.m.count)} 張` : ""}</span>
+    <span class="bubble" style:top="{bubble.y}px">{bubble.m.label}{bubble.m.count ? ` · ${t("ppl.count", { n: fmt(bubble.m.count) })}` : ""}</span>
   {/if}
 </div>
 

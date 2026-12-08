@@ -6,6 +6,7 @@
   import { api } from "../lib/api.js";
   import { navigate, link } from "../lib/router.svelte.js";
   import { app, showDialog, toast, refresh } from "../lib/state.svelte.js";
+  import { t, quote } from "../i18n/index.svelte.js";
   import { confirm } from "../lib/actions.js";
   import { mdiPencilOutline, mdiDeleteOutline, mdiCreation, mdiImageOutline } from "../lib/icons.js";
 
@@ -16,7 +17,7 @@
 
   async function saveCover(imageId) {
     await api(`/api/albums/${id}`, { body: { cover_id: imageId || 0 } });
-    toast(imageId ? "已更換相簿封面" : "封面改回自動（最新的照片）");
+    toast(imageId ? t("album.coverSet") : t("album.coverAuto"));
     refresh();
   }
 
@@ -30,45 +31,45 @@
   });
 
   async function rename() {
-    const name = await showDialog("prompt", { title: "重新命名相簿", value: album.name, ok: "儲存" });
+    const name = await showDialog("prompt", { title: t("album.renameTitle"), value: album.name, ok: t("common.save") });
     if (!name?.trim()) return;
     await api(`/api/albums/${id}`, { body: { name: name.trim() } });
     refresh();
   }
 
   async function remove() {
-    if (!(await confirm("刪除相簿？", `只會刪除「${album.name}」這個相簿，裡面的照片與影片都不會被刪除。`, { ok: "刪除相簿", danger: true }))) return;
+    if (!(await confirm(t("album.deleteTitle"), t("album.deleteMessage", { name: quote(album.name) }), { ok: t("album.delete"), danger: true }))) return;
     await api(`/api/albums/${id}`, { method: "DELETE" });
-    toast("相簿已刪除");
+    toast(t("album.deleted"));
     navigate("/albums");
   }
 
   async function analyze() {
     await api("/api/jobs", { body: { kind: "analyze", album_id: id } });
-    toast("已排入 AI 分析（相簿中尚未分析的項目）");
+    toast(t("album.analyzeQueued"));
     refresh();
   }
 </script>
 
 <div class="page">
   {#if error}
-    <div class="empty"><h2>{error}</h2><a href="/albums" use:link>回到相簿</a></div>
+    <div class="empty"><h2>{error}</h2><a href="/albums" use:link>{t("album.back")}</a></div>
   {:else if album}
     <DateGroups
       assets={album.assets}
       storeKey={`album:${id}`}
       title={album.name}
       back="/albums"
-      crumbs={[{ label: "相簿", href: "/albums" }]}
+      crumbs={[{ label: t("photos.albums"), href: "/albums" }]}
       menu={[
-        { label: "重新命名", icon: mdiPencilOutline, run: rename },
-        { label: "更換封面…", icon: mdiImageOutline, run: () => (picking = true), disabled: !album.assets.length },
-        { label: "AI 分析相簿", icon: mdiCreation, run: analyze },
-        { label: "刪除相簿", icon: mdiDeleteOutline, run: remove, danger: true },
+        { label: t("album.rename"), icon: mdiPencilOutline, run: rename },
+        { label: t("album.changeCover"), icon: mdiImageOutline, run: () => (picking = true), disabled: !album.assets.length },
+        { label: t("album.analyze"), icon: mdiCreation, run: analyze },
+        { label: t("album.delete"), icon: mdiDeleteOutline, run: remove, danger: true },
       ]}
     />
     {#if !album.assets.length}
-      <div class="empty"><p>相簿是空的。到「照片」或「資料夾」選取項目，按上方的「加到相簿」。</p></div>
+      <div class="empty"><p>{t("album.empty")}</p></div>
     {/if}
   {:else}
     <Loading kind="grid" />

@@ -9,7 +9,7 @@
   import { catalog, loadCatalog } from "../data/catalog.svelte.js";
   import { setFrame } from "../shell/frame.svelte.js";
   import { navigate } from "../lib/router.svelte.js";
-  import { t, formatNumber, formatBytes } from "../i18n/index.svelte.js";
+  import { t, formatNumber, formatBytes, colon } from "../i18n/index.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
 
   let items = $state(null);
@@ -74,7 +74,7 @@
           <div class="text">
             <a class="mac-body name" href={href(it)} onclick={(e) => { e.preventDefault(); navigate(href(it)); }}>{it.name}</a>
             <p class="mac-callout sub">{it.root} › {it.path} · {formatBytes(it.total_bytes) || "0 KB"}</p>
-            <p class="mac-callout ai">{t("cat.review.ai", { name: nameOf(it.category) })}{it.reason ? `：${it.reason}` : ""}</p>
+            <p class="mac-callout ai">{it.reason ? colon(t("cat.review.ai", { name: nameOf(it.category) }), it.reason) : t("cat.review.ai", { name: nameOf(it.category) })}</p>
           </div>
           <Button size="small" variant="borderedProminent" loading={busy === it.folder_id} disabled={!!busy} onclick={() => ok(it)}>{t("cat.review.ok")}</Button>
           <PopUpButton value={it.category} {options} disabled={!!busy} onchange={(v) => change(it, v)} />

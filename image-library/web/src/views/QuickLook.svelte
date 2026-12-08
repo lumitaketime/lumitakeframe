@@ -6,7 +6,7 @@
    */
   import { Button, ProgressIndicator } from "../ui/index.js";
   import KindIcon from "./KindIcon.svelte";
-  import { t, formatBytes, formatDate } from "../i18n/index.svelte.js";
+  import { t, formatBytes, formatDate, paren } from "../i18n/index.svelte.js";
   import { previewUrl, thumbUrl, originalUrl } from "../lib/api.js";
   import { loadText, loadArchive, loadMusic, rawUrl, photoUrl } from "../data/browse.js";
   import { popIn, popOut, scrim } from "../lib/motion.js";
@@ -32,6 +32,8 @@
 
   let text = $state(null);
   let tagsOf = $state({}); // 音樂的曲名、演出者、專輯
+  // 引擎回傳的音樂標籤欄位名稱（是資料的鍵，不是介面文字）
+  const M = { title: "曲名", artist: "演出者", album: "專輯", year: "年份", genre: "類型", length: "長度" }; // i18n-ok
   let textError = $state("");
   let photoFailed = $state(false);
   $effect(() => {
@@ -119,7 +121,7 @@
           </div>
         {:else}
           <div class="archive">
-            <p class="mac-callout head">{t("quick.archiveCount", { n: text.total })}{text.more ? `（${text.more.replace("…", "")}）` : ""}</p>
+            <p class="mac-callout head">{t("quick.archiveCount", { n: text.total })}{text.more ? paren(text.more.replace("…", "")) : ""}</p>
             <!-- svelte-ignore a11y_no_noninteractive_tabindex（讓鍵盤可以捲動清單） -->
             <ul class="entries mac-callout" tabindex="0">
               {#each text.entries as e, k (k)}
@@ -143,11 +145,11 @@
         <div class="card">
           {#if item.cover}<img class="cover" src={`/api/files/${item.id}/cover`} alt={item.name} draggable="false" />
           {:else}<KindIcon kind={item.icon || (item.type === "folder" ? "folder" : item.kind)} size={96} />{/if}
-          {#if tagsOf["曲名"] || tagsOf["演出者"]}
+          {#if tagsOf[M.title] || tagsOf[M.artist]}
             <div class="tags">
-              <b class="mac-title-3">{tagsOf["曲名"] || item.name}</b>
-              <span class="mac-body">{[tagsOf["演出者"], tagsOf["專輯"]].filter(Boolean).join(" — ")}</span>
-              <span class="mac-callout sub">{[tagsOf["年份"], tagsOf["類型"], tagsOf["長度"]].filter(Boolean).join(" · ")}</span>
+              <b class="mac-title-3">{tagsOf[M.title] || item.name}</b>
+              <span class="mac-body">{[tagsOf[M.artist], tagsOf[M.album]].filter(Boolean).join(" — ")}</span>
+              <span class="mac-callout sub">{[tagsOf[M.year], tagsOf[M.genre], tagsOf[M.length]].filter(Boolean).join(" · ")}</span>
             </div>
           {/if}
           {#if mode === "audio"}

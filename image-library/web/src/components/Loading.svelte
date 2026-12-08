@@ -10,6 +10,7 @@
   import { onMount } from "svelte";
   import { app } from "../lib/state.svelte.js";
   import SkeletonGrid from "./SkeletonGrid.svelte";
+  import { t } from "../i18n/index.svelte.js";
 
   let { kind = "spinner", label = "", count = 0, round = false, delay = kind === "spinner" ? 150 : 0, size = 40, inline = false, height = 0 } = $props();
   let show = $state(false);
@@ -25,7 +26,7 @@
   {#if kind === "grid"}
     <SkeletonGrid {square} height={height || (count ? Math.ceil(count / 4) * 204 : 0)} />
   {:else if kind === "cards"}
-    <div class="skel-cards" role="status" aria-label={label || "載入中"}>
+    <div class="skel-cards" role="status" aria-label={label || t("common.loading")}>
       {#each Array(count || 8) as _, i (i)}
         <div class="card-sk" style:--wave={Math.floor(i / 4)}>
           <span class="skel cover" class:round></span>
@@ -35,7 +36,7 @@
       {/each}
     </div>
   {:else if kind === "rows"}
-    <div class="skel-rows" role="status" aria-label={label || "載入中"}>
+    <div class="skel-rows" role="status" aria-label={label || t("common.loading")}>
       {#each Array(count || 4) as _, i (i)}
         <div class="row-sk" style:--wave={i}>
           <span class="skel dot"></span>

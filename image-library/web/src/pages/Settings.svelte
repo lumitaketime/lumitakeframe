@@ -30,7 +30,7 @@
   import { setFrame, frame } from "../shell/frame.svelte.js";
   import { CATS, OLD } from "../lib/settings.js";
   import { tick } from "svelte";
-  import { t, i18n, LOCALES, setLocale, formatNumber, formatBytes, formatDuration } from "../i18n/index.svelte.js";
+  import { t, i18n, LOCALES, setLocale, formatNumber, formatBytes, formatDuration, paren, joinList } from "../i18n/index.svelte.js";
   import { app, toast, refresh, isMacApp } from "../lib/state.svelte.js";
   import { route, navigate } from "../lib/router.svelte.js";
 
@@ -211,7 +211,7 @@
         <ListRow title={t("set.general.onboarding")} subtitle={t("set.general.onboardingHint")}>
           {#snippet trailing()}<Button size="small" variant="bordered" onclick={() => navigate("/welcome")}>{t("set.general.onboardingOpen")}</Button>{/snippet}
         </ListRow>
-        <ListRow title={t("set.general.version")} subtitle={t("set.general.versionHint")} detail={`${app.server?.version || ""}（${app.server?.build || "—"}）`} />
+        <ListRow title={t("set.general.version")} subtitle={t("set.general.versionHint")} detail={(app.server?.version || "") + paren(app.server?.build || "—")} />
       </List>
       {#if settings}
         <List header={t("set.general.start")} footer={t("set.general.startHint")}>
@@ -368,7 +368,7 @@
             ]} />
           </div>
           {#if settings.ocr_scope !== "off"}
-            <ListRow title={t("set.ocr.languages")} subtitle={t("set.ocr.byPacks")} detail={[...langs].map((c) => t(`set.ocr.lang.${c}`)).join("、")} />
+            <ListRow title={t("set.ocr.languages")} subtitle={t("set.ocr.byPacks")} detail={joinList([...langs].map((c) => t(`set.ocr.lang.${c}`)))} />
             {#if text?.ocr.available}
               <ListRow title={t("set.ocr.todo")} detail={formatNumber(text.ocr.todo)}>
                 {#snippet trailing()}{#if !textJob && text.ocr.todo}<Button size="small" variant="bordered" onclick={() => start("ocr")}>{t("find.ocr")}</Button>{/if}{/snippet}
@@ -391,7 +391,6 @@
       <ClassifySettings {settings} {set} />
 
     {:else if shown === "photos"}
-      <p class="lead mac-body">{t("set.photos.lead")}</p>
       {#if settings}
         <!-- 攝影師工具：星等、挑片、篩選按鈕與 Lightroom 快捷鍵。一般人用不到，預設關掉讓畫面簡單 -->
         <List header={t("set.photos.show")}>
@@ -462,7 +461,6 @@
   h1 { margin: 0; color: var(--label-primary); }
   .pad { padding: var(--space-2) var(--space-3); }
   .job { display: inline-flex; align-items: center; gap: var(--space-2); }
-  .lead { margin: 0; color: var(--label-secondary); }
   .err { margin: 0; color: var(--system-red); display: flex; align-items: center; gap: var(--space-2); }
   .legacy { min-width: 0; }
   .back { display: flex; margin-left: calc(-1 * var(--space-3)); }

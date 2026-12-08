@@ -14,7 +14,7 @@
   import { app, showDialog, toast, refresh } from "../lib/state.svelte.js";
   import { confirm } from "../lib/actions.js";
   import { undoable } from "../lib/undo.svelte.js";
-  import { count } from "../lib/format.js";
+  import { t, quote, formatNumber as count } from "../i18n/index.svelte.js";
   import { mdiArrowLeft, mdiEyeOffOutline, mdiEyeOutline, mdiAccountMultiplePlusOutline, mdiPlus, mdiCheck } from "../lib/icons.js";
 
   let { id } = $props();
@@ -28,7 +28,7 @@
 
   async function saveCover(faceId) {
     await api(`/api/people/${id}`, { body: { cover_face_id: faceId } });
-    toast("已更換封面");
+    toast(t("person.coverChanged"));
     refresh();
   }
 
@@ -58,11 +58,11 @@
         const all = await api("/api/people", { params: { all: 1 } });
         const same = all.find((p) => p.id !== person.id && (p.name || "").trim().toLowerCase() === name.toLowerCase());
         if (same) {
-          const ok = await confirm(`已經有一位「${same.name}」`, "是同一個人嗎？合併後，兩邊的照片都會歸到同一個人物。", { ok: "是，合併", cancel: "不是" });
+          const ok = await confirm(t("person.sameTitle", { name: quote(same.name) }), t("person.sameMessage"), { ok: t("person.sameOk"), cancel: t("person.sameNo") });
           if (ok) {
             const res = await api("/api/people/merge", { body: { target: same.id, sources: [person.id] } });
             const back = person.id;
-            undoable(`已合併到「${same.name}」`, async () => {
+            undoable(t("person.merged", { name: quote(same.name) }), async () => {
               await api("/api/people/unmerge", { body: { undo: res.undo } });
               navigate(`/people/${back}`, { replace: true });
             });
@@ -73,7 +73,7 @@
         }
       }
       await api(`/api/people/${id}`, { body: { name } });
-      toast(name ? `已命名為「${name}」，可以直接搜尋名字` : "已清除名字");
+      toast(name ? t("person.named", { name: quote(name) }) : t("person.nameCleared"));
       refresh();
       input?.blur();
     } catch (e) {
@@ -99,22 +99,22 @@
   }
 
   async function newGroup() {
-    const name = await showDialog("prompt", { title: "新增分類", placeholder: "例如：客戶、模特兒、大學同學", ok: "加入", value: "" });
+    const name = await showDialog("prompt", { title: t("ppl.newGroup"), placeholder: t("person.groupPlaceholder"), ok: t("ppl.add"), value: "" });
     if (name?.trim()) await toggleGroup(name.trim());
   }
 
   async function toggleHidden() {
     await api(`/api/people/${id}`, { body: { hidden: !person.hidden } });
-    toast(person.hidden ? "已取消隱藏" : "已隱藏，可在人物頁勾選「顯示已隱藏」找回");
+    toast(person.hidden ? t("person.unhidden") : t("person.hiddenToast"));
     refresh();
   }
 
   async function merge() {
-    const target = await showDialog("person", { exclude: id, title: "和誰是同一個人？" });
+    const target = await showDialog("person", { exclude: id, title: t("person.mergeTitle") });
     if (!target) return;
     const res = await api("/api/people/merge", { body: { target: target.id, sources: [id] } });
     const back = id;
-    undoable(`已合併到「${target.name || "另一位人物"}」`, async () => {
+    undoable(t("person.merged", { name: quote(target.name || t("person.another")) }), async () => {
       await api("/api/people/unmerge", { body: { undo: res.undo } });
       navigate(`/people/${back}`, { replace: true });
     });
@@ -126,11 +126,11 @@
 
 <div class="page">
   {#if error}
-    <div class="empty"><h2>{error}</h2><a href="/people" use:link>回到人物</a></div>
+    <div class="empty"><h2>{error}</h2><a href="/people" use:link>{t("person.back")}</a></div>
   {:else if person}
     <div class="name-row">
-      <BackButton to="/people" label="回到人物" />
-      <button class="avatar-btn" onclick={() => (picking = true)} title="更換封面" aria-label="更換封面">
+      <BackButton to="/people" label={t("person.back")} />
+      <button class="avatar-btn" onclick={() => (picking = true)} title={t("person.changeCover")} aria-label={t("person.changeCover")}>
         <img class="avatar" src={`/api/faces/${person.cover_face_id}/thumb`} alt="" />
       </button>
       <input
@@ -138,32 +138,32 @@
         bind:this={input}
         bind:value={draft}
         onkeydown={onkey}
-        placeholder="新名稱或暱稱"
-        aria-label="人物名稱"
+        placeholder={t("person.namePlaceholder")}
+        aria-label={t("person.name")}
         maxlength="60"
       />
       {#if changed}
-        <button class="done" onclick={save} disabled={saving}>{saving ? "儲存中…" : "完成"}</button>
+        <button class="done" onclick={save} disabled={saving}>{saving ? t("person.saving") : t("common.done")}</button>
       {/if}
       <span class="spacer"></span>
-      <button class="icon-btn" onclick={merge} title="和其他人物合併"><Icon path={mdiAccountMultiplePlusOutline} /></button>
-      <button class="icon-btn" onclick={toggleHidden} title={person.hidden ? "取消隱藏" : "隱藏這個人物"}>
+      <button class="icon-btn" onclick={merge} title={t("person.merge")} aria-label={t("person.merge")}><Icon path={mdiAccountMultiplePlusOutline} /></button>
+      <button class="icon-btn" onclick={toggleHidden} title={person.hidden ? t("person.unhide") : t("person.hide")} aria-label={person.hidden ? t("person.unhide") : t("person.hide")}>
         <Icon path={person.hidden ? mdiEyeOutline : mdiEyeOffOutline} />
       </button>
     </div>
 
-    <div class="pills" aria-label="人物分類">
+    <div class="pills" role="group" aria-label={t("person.groups")}>
       {#each allGroups as g (g)}
         <button class="pill" class:on={person.groups.includes(g)} onclick={() => toggleGroup(g)} aria-pressed={person.groups.includes(g)}>
           {#if person.groups.includes(g)}<Icon path={mdiCheck} size={16} />{/if}{g}
         </button>
       {/each}
-      <button class="pill add" onclick={newGroup}><Icon path={mdiPlus} size={16} />分類</button>
-      <span class="muted small cnt">{count(person.count)} 張照片</span>
+      <button class="pill add" onclick={newGroup}><Icon path={mdiPlus} size={16} />{t("person.group")}</button>
+      <span class="muted small cnt">{t("person.photos", { n: count(person.count) })}</span>
     </div>
 
     {#key id}<DateGroups assets={person.assets} storeKey={`person:${id}`} defaultGroup="day" />{/key}
-    <p class="muted tiny tip">認錯人？打開那張照片的資訊，在「人物」按鉛筆更正。名字和分類都可以直接搜尋，例如「客戶 海邊」。</p>
+    <p class="muted tiny tip">{t("person.tip")}</p>
   {:else}
     <Loading kind="grid" />
   {/if}

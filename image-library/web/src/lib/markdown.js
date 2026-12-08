@@ -52,7 +52,7 @@ export function blocks(text, refs = () => false) {
     }
     const h = line.match(/^#{1,4}\s+(.*)$/);
     const ul = line.match(/^\s*[-*•]\s+(.*)$/);
-    const ol = line.match(/^\s*(\d{1,3})[.)、]\s+(.*)$/);
+    const ol = line.match(/^\s*(\d{1,3})[.)、]\s+(.*)$/); // i18n-ok：AI 回答裡的中文編號
     if (!line.trim()) {
       flush();
     } else if (h) {

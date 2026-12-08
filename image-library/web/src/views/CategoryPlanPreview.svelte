@@ -54,7 +54,7 @@
         <li>
           <span class="move"><span class="sub">{none(ch.from_name)}</span><span class="arrow">→</span><b>{none(ch.to_name)}</b>
             <span class="sub">{t("plan.folders", { n: formatNumber(ch.count) })}</span></span>
-          <span class="ex sub">{t("plan.example")}{#each ch.examples as e, j (e.id)}{j ? "、" : ""}<a href={href(e)} onclick={(ev) => open(e, ev)} title={e.path}>{prettyName(e.name)}</a>{/each}</span>
+          <span class="ex sub">{t("plan.example")}{#each ch.examples as e, j (e.id)}{j ? t("common.listSep") : ""}<a href={href(e)} onclick={(ev) => open(e, ev)} title={e.path}>{prettyName(e.name)}</a>{/each}</span>
         </li>
       {/each}
     </ul>

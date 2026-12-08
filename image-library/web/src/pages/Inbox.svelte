@@ -12,7 +12,7 @@
   import { loadReview, acceptReview } from "../data/category.svelte.js";
   import { loadCatalog } from "../data/catalog.svelte.js";
   import { setFrame } from "../shell/frame.svelte.js";
-  import { t, formatNumber, formatBytes } from "../i18n/index.svelte.js";
+  import { t, formatNumber, formatBytes, joinList } from "../i18n/index.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
   import { link, navigate } from "../lib/router.svelte.js";
   import { prettyName } from "../lib/names.js";
@@ -110,7 +110,7 @@
         <h2 class="mac-headline"><span class="num">{no("review")}</span>{t("inbox.review")}</h2>
         <List footer={t("inbox.reviewHint")}>
           <ListRow title={t("inbox.reviewCount", { n: formatNumber(box.review.count) })}
-            subtitle={box.review.examples.map((e) => prettyName(e.name)).join("、") + (box.review.count > box.review.examples.length ? "…" : "")}
+            subtitle={joinList(box.review.examples.map((e) => prettyName(e.name))) + (box.review.count > box.review.examples.length ? "…" : "")}
             icon="exclamation-triangle" iconTint="orange">
             {#snippet trailing()}<span class="acts">
               <Button size="small" variant="bordered" loading={busy === "review"} disabled={!!busy} onclick={acceptAll}>{t("inbox.reviewAll")}</Button>
@@ -138,7 +138,7 @@
     {#if box.sync?.count}
       <section>
         <h2 class="mac-headline"><span class="num">{no("sync")}</span>{t("inbox.sync", { n: formatNumber(box.sync.count) })}</h2>
-        <p class="mac-callout sub">{t("inbox.syncHint", { name: box.sync.peers.join("、") || t("sync.otherMac") })}</p>
+        <p class="mac-callout sub">{t("inbox.syncHint", { name: joinList(box.sync.peers) || t("sync.otherMac") })}</p>
         <SyncConflicts compact onchange={load} />
       </section>
     {/if}

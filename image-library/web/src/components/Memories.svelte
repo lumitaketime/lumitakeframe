@@ -2,6 +2,7 @@
   import { hscroll } from "../lib/hscroll.js";
   import { api, thumbUrl } from "../lib/api.js";
   import { app, openViewer } from "../lib/state.svelte.js";
+  import { t, formatNumber } from "../i18n/index.svelte.js";
 
   let items = $state([]);
   $effect(() => {
@@ -11,11 +12,11 @@
 </script>
 
 {#if items.length}
-  <div class="hs"><section class="memories" aria-label="那年今日" use:hscroll>
+  <div class="hs"><section class="memories" aria-label={t("mem.title")} use:hscroll>
     {#each items as m (m.year)}
       <button class="card" onclick={() => openViewer(m.assets, 0)}>
         <img src={thumbUrl(m.assets[0])} alt="" loading="lazy" />
-        <span class="label"><b>{m.years_ago} 年前</b><small>{m.year} · {m.count} 張</small></span>
+        <span class="label"><b>{t("mem.yearsAgo", { n: m.years_ago })}</b><small>{m.year} · {t("ppl.count", { n: formatNumber(m.count) })}</small></span>
       </button>
     {/each}
   </section></div>

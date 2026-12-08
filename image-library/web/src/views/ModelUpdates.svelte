@@ -11,7 +11,7 @@
   import { downloadModel } from "../data/assistant.js";
   import { compareTarget } from "../lib/modelpick.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
-  import { t, i18n, formatNumber, formatDateTime, formatDate } from "../i18n/index.svelte.js";
+  import { t, i18n, formatNumber, formatDateTime, formatDate, joinList } from "../i18n/index.svelte.js";
 
   let models = $state(null);
   let checking = $state(false);
@@ -37,7 +37,7 @@
   const feed = $derived(models?.feed || null);
   const en = $derived(i18n.locale.startsWith("en"));
   const note = (m) => (en && m.note_en) || m.note;
-  // 推薦清單裡新加入、還沒實測的（例如 Qwen 4）
+  // 推薦清單裡新加入、還沒實測的
   const untested = $derived((models?.recommended || []).filter((m) => m.kind === "vision" && !m.verified));
   const pulls = $derived((app.server?.jobs?.active || []).filter((j) => j.kind === "pull"));
   const pulling = (name) => pulls.find((j) => j.model === name);
@@ -113,7 +113,7 @@
       {/snippet}
     </ListRow>
     {#if feed.errors.length}
-      <ListRow title={t("mf.lastFailed")} subtitle={feed.errors.join("；")} icon="exclamation-triangle" iconTint="orange" />
+      <ListRow title={t("mf.lastFailed")} subtitle={joinList(feed.errors)} icon="exclamation-triangle" iconTint="orange" />
     {/if}
   </List>
 

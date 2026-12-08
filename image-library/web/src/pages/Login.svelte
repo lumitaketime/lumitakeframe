@@ -2,6 +2,7 @@
   import { api } from "../lib/api.js";
   import Wordmark from "../components/Wordmark.svelte";
   import { app } from "../lib/state.svelte.js";
+  import { t } from "../i18n/index.svelte.js";
 
   let password = $state("");
   let error = $state("");
@@ -26,11 +27,11 @@
   <form class="card" onsubmit={submit}>
     <img src="/icon.png" alt="" width="64" height="64" />
     <h1><Wordmark size={30} /></h1>
-    <p class="muted small">請輸入在 Mac 上設定的連線密碼</p>
+    <p class="muted small">{t("login.hint")}</p>
     <!-- svelte-ignore a11y_autofocus -->
-    <input class="input" type="password" bind:value={password} placeholder="密碼" autocomplete="current-password" autofocus />
+    <input class="input" type="password" bind:value={password} placeholder={t("login.password")} aria-label={t("login.password")} autocomplete="current-password" autofocus />
     {#if error}<p class="danger-text small">{error}</p>{/if}
-    <button class="btn" disabled={busy || !password}>登入</button>
+    <button class="btn" disabled={busy || !password}>{t("login.signIn")}</button>
   </form>
 </div>
 

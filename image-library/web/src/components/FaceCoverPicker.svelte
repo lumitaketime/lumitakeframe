@@ -7,6 +7,7 @@
   import Icon from "./Icon.svelte";
   import { api } from "../lib/api.js";
   import { mdiCheckCircle } from "../lib/icons.js";
+  import { t } from "../i18n/index.svelte.js";
 
   let { kind = "person", id, name = "", current = null, onsave, onclose } = $props();
 
@@ -30,22 +31,22 @@
   }
 </script>
 
-<Modal title="選擇封面" wide onclose={() => onclose?.(false)}>
+<Modal title={t("cover.title")} wide onclose={() => onclose?.(false)}>
   <div class="head">
     <div class="preview">
       {#key picked}{#if picked}<img src={thumb(picked)} alt="" />{/if}{/key}
     </div>
     <div class="info">
-      <b>{name || "這個人物"}</b>
-      <span>點下面任何一張臉，當作這個人在人物、搜尋建議和探索裡的頭像。</span>
+      <b>{name || t("cover.thisPerson")}</b>
+      <span>{t("cover.faceHint")}</span>
     </div>
   </div>
   {#if !faces}
     <Loading kind="cards" round count={12} />
   {:else if !faces.length}
-    <p class="empty-note">沒有可以選的臉。</p>
+    <p class="empty-note">{t("cover.noFaces")}</p>
   {:else}
-    <div class="grid" role="listbox" aria-label="選擇封面">
+    <div class="grid" role="listbox" aria-label={t("cover.title")}>
       {#each faces as f (f.id)}
         <button class="face" class:sel={picked === f.id} role="option" aria-selected={picked === f.id} onclick={() => (picked = f.id)}>
           <img src={thumb(f.id)} alt="" loading="lazy" decoding="async" />
@@ -56,8 +57,8 @@
   {/if}
 
   {#snippet actions()}
-    <button class="btn ghost" onclick={() => onclose?.(false)}>取消</button>
-    <button class="btn" onclick={save} disabled={saving || !picked || picked === current}>{#if saving}<span class="spinner"></span>{/if}儲存</button>
+    <button class="btn ghost" onclick={() => onclose?.(false)}>{t("common.cancel")}</button>
+    <button class="btn" onclick={save} disabled={saving || !picked || picked === current}>{#if saving}<span class="spinner"></span>{/if}{t("common.save")}</button>
   {/snippet}
 </Modal>
 

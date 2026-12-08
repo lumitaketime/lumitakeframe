@@ -5,21 +5,22 @@
   import { DUR, riseIn, popOut } from "../lib/motion.js";
   import { mdiAlertCircleOutline, mdiClose } from "../lib/icons.js";
   import { flip } from "svelte/animate";
+  import { t } from "../i18n/index.svelte.js";
 </script>
 
 <div class="toasts" aria-live="polite">
-  {#each app.toasts as t (t.id)}
+  {#each app.toasts as item (item.id)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="toast" class:error={t.kind === "error"} role={t.kind === "error" ? "alert" : "status"}
-      onpointerenter={() => holdToast(t.id)} onpointerleave={() => releaseToast(t.id)}
+    <div class="toast" class:error={item.kind === "error"} role={item.kind === "error" ? "alert" : "status"}
+      onpointerenter={() => holdToast(item.id)} onpointerleave={() => releaseToast(item.id)}
       in:riseIn out:popOut={{ y: 8, scale: 0.98 }} animate:flip={{ duration: DUR.base }}>
-      {#if t.kind === "error"}<span class="lead"><Icon path={mdiAlertCircleOutline} size={20} /></span>{/if}
-      <span class="msg">{t.message}</span>
-      {#if t.action}
-        <button class="act" onclick={() => { t.action.run(); dismissToast(t.id); }}>{t.action.label}</button>
+      {#if item.kind === "error"}<span class="lead"><Icon path={mdiAlertCircleOutline} size={20} /></span>{/if}
+      <span class="msg">{item.message}</span>
+      {#if item.action}
+        <button class="act" onclick={() => { item.action.run(); dismissToast(item.id); }}>{item.action.label}</button>
       {/if}
-      {#if t.kind === "error" || t.action}
-        <button class="x" onclick={() => dismissToast(t.id)} aria-label="關閉"><Icon path={mdiClose} size={18} /></button>
+      {#if item.kind === "error" || item.action}
+        <button class="x" onclick={() => dismissToast(item.id)} aria-label={t("common.close")}><Icon path={mdiClose} size={18} /></button>
       {/if}
     </div>
   {/each}

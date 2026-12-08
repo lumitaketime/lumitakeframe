@@ -35,6 +35,7 @@ export const frame = $state({
   page: null, // { key, crumbs, status, location, info }
   compact: false, // 視窗窄到側邊欄收成抽屜（App 設定）
   back: "/overview", // 設定的「返回」：進設定前最後看的那一頁
+  backName: null, // 那一頁的名字 { text, locale }：「返回總覽」；換了語言就只顯示「返回」
   settingsFocus: "", // 搜尋設定時點的項目：設定頁打開後捲到這一項並閃一下
 });
 

@@ -454,7 +454,7 @@
     </div>
     <!-- 給螢幕閱讀器的清單：畫面上看不到；只列最大的前 400 塊，其餘可用方向鍵走到 -->
     <ul class="sr">
-      {#each units.slice(0, 400) as u, i (i)}<li id="item-{i}" role="option" aria-selected={sel.has(i)}>{u.name}，{formatBytes(u.size)}</li>{/each}
+      {#each units.slice(0, 400) as u, i (i)}<li id="item-{i}" role="option" aria-selected={sel.has(i)}>{u.name}{t("common.listSep")}{formatBytes(u.size)}</li>{/each}
     </ul>
     {#if shown && !rest}
       <div class="tip mac-callout" style:left="{tip.x}px" style:top="{tip.y}px">

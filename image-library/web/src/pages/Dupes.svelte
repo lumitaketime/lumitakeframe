@@ -227,7 +227,7 @@
                   <span class="name" title={g.name}>{g.name}</span>
                   <span class="where mac-callout">
                     {where.same ? t("dupes.sameDrive", { drive: where.drives[0].name, count: formatNumber(g.copies) })
-                      : t("dupes.acrossDrives", { drives: where.drives.map((d) => (d.n > 1 ? `${d.name} ×${d.n}` : d.name)).join("、") })}
+                      : t("dupes.acrossDrives", { drives: where.drives.map((d) => (d.n > 1 ? `${d.name} ×${d.n}` : d.name)).join(t("common.listSep")) })}
                   </span>
                 </span>
                 {#if !g.confirmed}<span class="tag mac-callout">{t("dupes.pending")}</span>{/if}

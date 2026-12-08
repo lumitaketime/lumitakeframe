@@ -10,6 +10,7 @@
   import { api, thumbUrl } from "../lib/api.js";
   import { slider } from "../lib/slider.js";
   import { mdiCheckCircle, mdiImageOutline } from "../lib/icons.js";
+  import { t, formatNumber } from "../i18n/index.svelte.js";
 
   /** scope：搜尋範圍字串（album:3、folder:1:旅行/京都）；current：目前自訂的封面（null＝自動）；auto：自動時會用的照片 */
   let { title = "", scope, current = null, auto = null, onsave, onclose } = $props();
@@ -48,29 +49,29 @@
   }
 </script>
 
-<Modal title="選擇封面" wide onclose={() => onclose?.(false)}>
+<Modal title={t("cover.title")} wide onclose={() => onclose?.(false)}>
   <div class="head">
     <div class="preview">
       {#key preview}
-        {#if preview}<img src={thumbUrl({ id: preview })} alt="封面預覽" />{:else}<Icon path={mdiImageOutline} size={40} />{/if}
+        {#if preview}<img src={thumbUrl({ id: preview })} alt={t("cover.preview")} />{:else}<Icon path={mdiImageOutline} size={40} />{/if}
       {/key}
     </div>
     <div class="info">
       <b>{title}</b>
-      <div class="seg" role="radiogroup" aria-label="封面" use:slider>
-        <button role="radio" aria-checked={mode === "auto"} class:on={mode === "auto"} onclick={() => (mode = "auto")}>自動</button>
-        <button role="radio" aria-checked={mode === "custom"} class:on={mode === "custom"} disabled={!picked} onclick={() => (mode = "custom")}>自選</button>
+      <div class="seg" role="radiogroup" aria-label={t("cover.label")} use:slider>
+        <button role="radio" aria-checked={mode === "auto"} class:on={mode === "auto"} onclick={() => (mode = "auto")}>{t("cover.auto")}</button>
+        <button role="radio" aria-checked={mode === "custom"} class:on={mode === "custom"} disabled={!picked} onclick={() => (mode = "custom")}>{t("cover.custom")}</button>
       </div>
-      <span class="hint">{mode === "auto" ? "使用最新的一張照片，加入新照片時會跟著換。" : "固定使用這一張。"}</span>
+      <span class="hint">{mode === "auto" ? t("cover.autoHint") : t("cover.customHint")}</span>
     </div>
   </div>
 
   {#if !items}
     <Loading kind="grid" count={12} />
   {:else if !items.length}
-    <p class="empty-note">這裡還沒有照片。</p>
+    <p class="empty-note">{t("cover.none")}</p>
   {:else}
-    <div class="grid" role="listbox" aria-label="選擇封面照片">
+    <div class="grid" role="listbox" aria-label={t("cover.pick")}>
       {#each items as a (a.id)}
         <button class="cell" class:sel={mode === "custom" && picked === a.id} role="option" aria-selected={mode === "custom" && picked === a.id}
           title={a.name} onclick={() => pick(a.id)}>
@@ -80,13 +81,13 @@
       {/each}
     </div>
     {#if items.length < total}
-      <p class="more"><button class="btn text small" onclick={() => load(true)}>再顯示 {Math.min(PAGE, total - items.length)} 張（共 {total.toLocaleString()} 張）</button></p>
+      <p class="more"><button class="btn text small" onclick={() => load(true)}>{t("cover.more", { n: formatNumber(Math.min(PAGE, total - items.length)), total: formatNumber(total) })}</button></p>
     {/if}
   {/if}
 
   {#snippet actions()}
-    <button class="btn ghost" onclick={() => onclose?.(false)}>取消</button>
-    <button class="btn" onclick={save} disabled={saving || (mode === "custom" && !picked)}>{#if saving}<span class="spinner"></span>{/if}儲存</button>
+    <button class="btn ghost" onclick={() => onclose?.(false)}>{t("common.cancel")}</button>
+    <button class="btn" onclick={save} disabled={saving || (mode === "custom" && !picked)}>{#if saving}<span class="spinner"></span>{/if}{t("common.save")}</button>
   {/snippet}
 </Modal>
 

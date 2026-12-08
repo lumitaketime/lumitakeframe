@@ -16,10 +16,10 @@ export const ABOUT = {
 
 // 內含或會下載的第三方元件與資料（各自依原授權）。key 有值的名稱需要翻譯（語言檔 about.tp.<key>），其他是專有名稱
 export const THIRD_PARTY = [
-  { name: "Svelte、Vite", license: "MIT" },
+  { name: "Svelte, Vite", license: "MIT" },
   { key: "tauri", license: "MIT / Apache-2.0" },
-  { name: "Python、FastAPI、Uvicorn", license: "PSF / MIT / BSD" },
-  { name: "Pillow、NumPy", license: "MIT-CMU / BSD" },
+  { name: "Python, FastAPI, Uvicorn", license: "PSF / MIT / BSD" },
+  { name: "Pillow, NumPy", license: "MIT-CMU / BSD" },
   { name: "ONNX Runtime", license: "MIT" },
   { name: "ExifTool (Phil Harvey)", license: "Artistic License / GPL" },
   { key: "geonames", license: "CC BY 4.0" },

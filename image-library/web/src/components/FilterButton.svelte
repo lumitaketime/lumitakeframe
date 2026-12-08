@@ -4,6 +4,7 @@
   import FilterBar from "./FilterBar.svelte";
   import { filterUI, filterActive } from "../lib/filter.svelte.js";
   import { mdiFilterVariant } from "../lib/icons.js";
+  import { t } from "../i18n/index.svelte.js";
 
   let root = $state();
 
@@ -19,12 +20,12 @@
 
 <div class="fb" bind:this={root}>
   <button class="icon-btn" class:active={filterUI.open || filterActive()} onclick={() => (filterUI.open = !filterUI.open)}
-    aria-expanded={filterUI.open} aria-haspopup="dialog" aria-label="篩選" title="篩選（星等、顏色、類型）">
+    aria-expanded={filterUI.open} aria-haspopup="dialog" aria-label={t("fb.filter")} title={t("fb.filterHint")}>
     <Icon path={mdiFilterVariant} />
     {#if filterActive()}<span class="badge"></span>{/if}
   </button>
   {#if filterUI.open}
-    <div class="panel" role="dialog" aria-label="篩選">
+    <div class="panel" role="dialog" aria-label={t("fb.filter")}>
       <FilterBar kinds={filterUI.kinds} />
     </div>
   {/if}

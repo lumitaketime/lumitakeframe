@@ -13,7 +13,7 @@
     proposeConsolidate, loadConsolidations } from "../data/retire.js";
   import { catalog, loadCatalog } from "../data/catalog.svelte.js";
   import { setFrame } from "../shell/frame.svelte.js";
-  import { t, formatNumber, formatBytes, formatDateTime, formatDuration } from "../i18n/index.svelte.js";
+  import { t, formatNumber, formatBytes, formatDateTime, formatDuration, paren, quote, joinList } from "../i18n/index.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
   import { link, navigate } from "../lib/router.svelte.js";
   import { prettyName } from "../lib/names.js";
@@ -35,7 +35,7 @@
   let target = $state("");
   let markSource = $state(false);
   const targets = $derived(catalog.drives.filter((d) => !d.roots.some((r) => r.id === rootId) && !d.read_only && d.fs_label !== "NTFS")
-    .map((d) => ({ value: String(d.roots[0].id), label: d.online ? d.name : `${d.name}（${t("drive.offline")}）` })));
+    .map((d) => ({ value: String(d.roots[0].id), label: d.online ? d.name : d.name + paren(t("drive.offline")) })));
   $effect(() => {
     if (!catalog.loaded) loadCatalog();
   });
@@ -193,7 +193,7 @@
         </div>
       </section>
 
-      <div class="bar" role="img" aria-label={ORDER.map((k) => `${t(`retire.state.${k}`)} ${pctText(s.states[k].bytes)}`).join("，")}>
+      <div class="bar" role="img" aria-label={ORDER.map((k) => `${t(`retire.state.${k}`)} ${pctText(s.states[k].bytes)}`).join(t("common.listSep"))}>
         {#each ORDER as k (k)}{#if s.states[k].bytes}<i class="seg s-{k}" style:width="{Math.max(0.8, pct(s.states[k].bytes))}%"></i>{/if}{/each}
       </div>
       <ul class="legend mac-callout">
@@ -203,7 +203,7 @@
         {/each}
       </ul>
       {#if s.risky_on.length}
-        <p class="mac-callout note warn">{t("retire.riskyOn", { drives: s.risky_on.map((d) => `「${d.name}」`).join("、"), size: formatBytes(s.states.risky.bytes) })}</p>
+        <p class="mac-callout note warn">{t("retire.riskyOn", { drives: joinList(s.risky_on.map((d) => quote(d.name))), size: formatBytes(s.states.risky.bytes) })}</p>
       {/if}
       {#if s.states.junk.files}
         <p class="mac-callout note sub">{t("retire.junk", { n: formatNumber(s.states.junk.files) })}</p>
@@ -253,10 +253,10 @@
       <div class="tabs" bind:clientWidth={tabsWidth}>
         {#if tabsWidth && tabsWidth < 560}
           <PopUpButton value={tab} onchange={(v) => (tab = v)}
-            options={["only", "maybe", "risky", "copy"].map((v) => ({ value: v, label: `${t(`retire.tab.${v}`)}（${formatNumber(s.states[v].files)}）` }))} />
+            options={["only", "maybe", "risky", "copy"].map((v) => ({ value: v, label: t(`retire.tab.${v}`) + paren(formatNumber(s.states[v].files)) }))} />
         {:else}
           <SegmentedControl value={tab} onchange={(v) => (tab = v)} ariaLabel={t("retire.listLabel")}
-            segments={["only", "maybe", "risky", "copy"].map((v) => ({ value: v, label: `${t(`retire.tab.${v}`)}（${formatNumber(s.states[v].files)}）` }))} />
+            segments={["only", "maybe", "risky", "copy"].map((v) => ({ value: v, label: t(`retire.tab.${v}`) + paren(formatNumber(s.states[v].files)) }))} />
         {/if}
       </div>
       <p class="mac-callout sub hint">{t(`retire.tabHint.${tab}`)}</p>
@@ -303,7 +303,7 @@
     <Alert title={t("retire.verifyTitle", { n: formatNumber(asking.files) })}
       message={[t("retire.verifyMessage", { size: formatBytes(asking.bytes) || "0 KB", min: formatNumber(Math.ceil(mins(asking.bytes) / 60)) }),
         !asking.online ? t("retire.needSelf", { name: s.name }) : "",
-        asking.need.length ? t("retire.needOthers", { drives: asking.need.map((d) => `「${d.name}」`).join("、") }) : ""].filter(Boolean).join("\n\n")}
+        asking.need.length ? t("retire.needOthers", { drives: joinList(asking.need.map((d) => quote(d.name))) }) : ""].filter(Boolean).join("\n\n")}
       actions={[
         { label: t("retire.verifyButton"), role: "default", onPress: verify, disabled: !asking.files },
         { label: t("common.cancel"), role: "cancel", onPress: () => (asking = null) },

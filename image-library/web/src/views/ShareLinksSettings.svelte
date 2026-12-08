@@ -7,7 +7,7 @@
   import { api } from "../lib/api.js";
   import { toast } from "../lib/state.svelte.js";
   import { wifiShare } from "../lib/sharelink.svelte.js";
-  import { t, formatNumber, formatDateTime } from "../i18n/index.svelte.js";
+  import { t, formatNumber, formatDateTime, joinList } from "../i18n/index.svelte.js";
 
   let links = $state([]);
   const load = () => api("/api/share/links", { quiet: true }).then((d) => (links = d.links || [])).catch(() => {});
@@ -26,7 +26,7 @@
     }
     load();
   }
-  const title = (l) => l.names.join("、") + (l.count > l.names.length ? ` ${t("share.wifi.more", { n: formatNumber(l.count - l.names.length) })}` : "");
+  const title = (l) => joinList(l.names) + (l.count > l.names.length ? ` ${t("share.wifi.more", { n: formatNumber(l.count - l.names.length) })}` : "");
 </script>
 
 <List header={t("share.links.title")} footer={t("share.links.footer")}>

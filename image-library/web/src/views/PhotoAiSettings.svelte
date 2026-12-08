@@ -213,7 +213,7 @@
       {#snippet trailing()}<Toggle checked={!!settings.auto_analyze} onchange={(v) => set("auto_analyze", v ? 1 : 0)} aria-label={t("pai.auto")} />{/snippet}
     </ListRow>
     <div class="pad">
-      <RadioGroup value={sched.mode} onchange={setMode} label={t("pai.when")}
+      <RadioGroup value={sched.mode} onchange={setMode}
         options={["always", "schedule", "ask"].map((v) => ({ value: v, label: t(`pai.when.mode.${v}`) }))} />
     </div>
     {#if sched.mode === "schedule"}

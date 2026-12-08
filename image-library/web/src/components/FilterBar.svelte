@@ -3,7 +3,8 @@
   /** 快速篩選列：星等、顏色標籤、檔案類型。 */
   import Icon from "./Icon.svelte";
   import { filter, filterActive, clearFilter } from "../lib/filter.svelte.js";
-  import { LABEL_COLORS, LABEL_NAMES, LABEL_KEYS } from "../lib/format.js";
+  import { LABEL_COLORS, LABEL_KEYS } from "../lib/format.js";
+  import { t } from "../i18n/index.svelte.js";
   import { mdiStar, mdiFlagRemove, mdiClose } from "../lib/icons.js";
 
   let { kinds = true } = $props();
@@ -12,29 +13,29 @@
   const setKind = (k) => (filter.kind = filter.kind === k ? "" : k);
 </script>
 
-<div class="fbar" role="toolbar" aria-label="快速篩選">
-  <div class="grp" aria-label="星等">
+<div class="fbar" role="toolbar" aria-label={t("fb.label")}>
+  <div class="grp" role="group" aria-label={t("pd.rating")}>
     {#each [1, 2, 3, 4, 5] as n (n)}
-      <button class="star" class:on={filter.rating > 0 && n <= filter.rating} onclick={() => setRating(n)} title="{n} 星以上">
+      <button class="star" class:on={filter.rating > 0 && n <= filter.rating} onclick={() => setRating(n)} title={t("fb.stars", { n })} aria-label={t("fb.stars", { n })}>
         <Icon path={mdiStar} size={18} />
       </button>
     {/each}
-    <button class="star rej" class:on={filter.rating === -1} onclick={() => setRating(-1)} title="只看拒絕的"><Icon path={mdiFlagRemove} size={18} /></button>
+    <button class="star rej" class:on={filter.rating === -1} onclick={() => setRating(-1)} title={t("fb.rejected")} aria-label={t("fb.rejected")}><Icon path={mdiFlagRemove} size={18} /></button>
   </div>
-  <div class="grp" aria-label="顏色標籤">
+  <div class="grp" role="group" aria-label={t("fb.labels")}>
     {#each LABEL_KEYS as k (k)}
-      <button class="dot" class:on={filter.label === k} style:--c={LABEL_COLORS[k]} onclick={() => setLabel(k)} title="{LABEL_NAMES[k]}色標籤" aria-label="{LABEL_NAMES[k]}色標籤"></button>
+      <button class="dot" class:on={filter.label === k} style:--c={LABEL_COLORS[k]} onclick={() => setLabel(k)} title={t(`label.${k}`)} aria-label={t(`label.${k}`)}></button>
     {/each}
   </div>
   {#if kinds}
-    <div class="grp seg" aria-label="檔案類型" use:slider>
-      {#each [["raw", "RAW"], ["jpeg", "JPEG"], ["video", "影片"]] as [k, label] (k)}
+    <div class="grp seg" role="group" aria-label={t("fb.kind")} use:slider>
+      {#each [["raw", "RAW"], ["jpeg", "JPEG"], ["video", t("photos.videos")]] as [k, label] (k)}
         <button class:on={filter.kind === k} onclick={() => setKind(k)}>{label}</button>
       {/each}
     </div>
   {/if}
   {#if filterActive()}
-    <button class="clear" onclick={clearFilter}><Icon path={mdiClose} size={16} />清除篩選</button>
+    <button class="clear" onclick={clearFilter}><Icon path={mdiClose} size={16} />{t("photos.clearFilter")}</button>
   {/if}
 </div>
 

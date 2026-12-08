@@ -184,7 +184,7 @@
               <span class="disc" class:open aria-hidden="true"><Icon name="chevron-right" size={12} weight="semibold" /></span>
               <span class="dtitle">
                 <b class="mac-body">{d.name}</b>
-                <span class="mac-callout sub">{d.kinds.map((g) => (g.n > 1 ? t("activity.times", { what: g.label, n: formatNumber(g.n) }) : g.label)).join("、")}</span>
+                <span class="mac-callout sub">{d.kinds.map((g) => (g.n > 1 ? t("activity.times", { what: g.label, n: formatNumber(g.n) }) : g.label)).join(t("common.listSep"))}</span>
               </span>
               {#if d.problems}<span class="tag warn mac-callout">{t("activity.problems", { n: formatNumber(d.problems) })}</span>{/if}
             </button>
