@@ -8,31 +8,18 @@
  import {store} from '../store.svelte.ts';
  import {t, ui, toggleLang, setTheme} from '../i18n.svelte.ts';
  import {loadProjectFonts} from '../assets.ts';
+ // Editors and dialogs that only some projects use load on first use (the `{#await import(…)}`
+ // blocks below), so opening a project parses only what it shows.
  import Planner from './Planner.svelte';
  import Designer from './Designer.svelte';
- import StripEditor from './StripEditor.svelte';
+ import type StripEditor from './StripEditor.svelte';
  import Inspector from './Inspector.svelte';
  import ImageWell from './ImageWell.svelte';
- import ImageBrowser from './ImageBrowser.svelte';
- import SpecDialog from './SpecDialog.svelte';
- import Wizard from './Wizard.svelte';
- import QuickPicker from './QuickPicker.svelte';
- import ExportDialog from './ExportDialog.svelte';
- import Theater from './Theater.svelte';
- import WallEditor from './WallEditor.svelte';
- import ShowEditor from './ShowEditor.svelte';
- import PresentPanel from './PresentPanel.svelte';
- import RenumberDialog from './RenumberDialog.svelte';
- import Pool from './Pool.svelte';
  import PoolStrip from './PoolStrip.svelte';
  import Suggest from './Suggest.svelte';
  import Timeline from './Timeline.svelte';
- import HelpSheet from './HelpSheet.svelte';
  import Coach from './Coach.svelte';
  import {resetTours, startTour} from '../coach.svelte.ts';
- import SocialDialog from './SocialDialog.svelte';
- import SocialPanel from './SocialPanel.svelte';
- import SocialPreview from './SocialPreview.svelte';
  import Icon from './Icon.svelte';
  import {display} from '../presenter.svelte.ts';
  import {SOCIAL_RATIOS} from '../social.ts';
@@ -256,10 +243,10 @@
 
  <main class="main">
   {#if store.pool}
-   <Pool/>
+   {#await import('./Pool.svelte') then {default: Pool}}<Pool/>{/await}
   {:else if designing}
    {#if design?.kind === 'social'}
-    <StripEditor bind:this={strip} oneditnote={id => {focusNote = id;}} onoverview={() => store.view = 'planner'} onpreview={() => igPreview = true}/>
+    {#await import('./StripEditor.svelte') then {default: StripEditor}}<StripEditor bind:this={strip} oneditnote={id => {focusNote = id;}} onoverview={() => store.view = 'planner'} onpreview={() => igPreview = true}/>{/await}
    {:else}
     <Designer bind:this={designer} onpicker={() => openPicker(store.spreadIndex)} oneditnote={id => {focusNote = id;}} onoverview={() => store.view = 'planner'}/>
    {/if}
@@ -278,9 +265,9 @@
     </div>
    {/if}
   {:else if wall}
-   <WallEditor/>
+   {#await import('./WallEditor.svelte') then {default: WallEditor}}<WallEditor/>{/await}
   {:else if show}
-   <ShowEditor/>
+   {#await import('./ShowEditor.svelte') then {default: ShowEditor}}<ShowEditor/>{/await}
   {:else}
    <div class="welcome">
     <h2>{t('開始第一個作品', 'Start your first item')}</h2>
@@ -303,7 +290,7 @@
     <button role="tab" aria-selected={sideTab === 'props'} class:on={sideTab === 'props'} onclick={() => sideTab = 'props'}>{t('屬性', 'Properties')}</button>
    </div>
    <div class="side-body">
-    {#if sideTab === 'layouts'}{#if design?.kind === 'social' && design.social}<SocialPanel onpreview={() => igPreview = true}/>{:else}<Suggest/>{/if}{:else}<Inspector oncrop={id => editor?.startCrop(id)} bind:focusNote/>{/if}
+    {#if sideTab === 'layouts'}{#if design?.kind === 'social' && design.social}{#await import('./SocialPanel.svelte') then {default: SocialPanel}}<SocialPanel onpreview={() => igPreview = true}/>{/await}{:else}<Suggest/>{/if}{:else}<Inspector oncrop={id => editor?.startCrop(id)} bind:focusNote/>{/if}
    </div>
   </aside>
  {/if}
@@ -329,15 +316,15 @@
   </div>
  </div>
 {/if}
-{#if spec}<SpecDialog mode={spec} onclose={() => spec = null} onwizard={() => wizard = true}/>{/if}
-{#if social}<SocialDialog onclose={() => social = false}/>{/if}
-{#if igPreview && design?.kind === 'social'}<SocialPreview onclose={() => igPreview = false}/>{/if}
-{#if wizard && design}<Wizard onclose={() => wizard = false}/>{/if}
-{#if picker !== null && design && (picker === -1 ? design.cover : design.spreads[picker])}<QuickPicker index={picker} onclose={() => picker = null}/>{/if}
-{#if exporting && design}<ExportDialog onclose={() => exporting = false} onphotos={() => {exporting = false; renumbering = design.id;}}/>{/if}
-{#if renumbering}<RenumberDialog source={renumbering} onclose={() => renumbering = null}/>{/if}
-{#if store.browser.open}<ImageBrowser/>{/if}
-{#if store.theater && design}<Theater/>{/if}
-{#if presenting}<PresentPanel onclose={() => presenting = false}/>{/if}
-{#if help}<HelpSheet onclose={() => help = false} ontour={() => {help = false; resetTours(); startTour('start', true);}}/>{/if}
+{#if spec}{#await import('./SpecDialog.svelte') then {default: SpecDialog}}<SpecDialog mode={spec} onclose={() => spec = null} onwizard={() => wizard = true}/>{/await}{/if}
+{#if social}{#await import('./SocialDialog.svelte') then {default: SocialDialog}}<SocialDialog onclose={() => social = false}/>{/await}{/if}
+{#if igPreview && design?.kind === 'social'}{#await import('./SocialPreview.svelte') then {default: SocialPreview}}<SocialPreview onclose={() => igPreview = false}/>{/await}{/if}
+{#if wizard && design}{#await import('./Wizard.svelte') then {default: Wizard}}<Wizard onclose={() => wizard = false}/>{/await}{/if}
+{#if picker !== null && design && (picker === -1 ? design.cover : design.spreads[picker])}{#await import('./QuickPicker.svelte') then {default: QuickPicker}}<QuickPicker index={picker} onclose={() => picker = null}/>{/await}{/if}
+{#if exporting && design}{#await import('./ExportDialog.svelte') then {default: ExportDialog}}<ExportDialog onclose={() => exporting = false} onphotos={() => {exporting = false; renumbering = design.id;}}/>{/await}{/if}
+{#if renumbering}{#await import('./RenumberDialog.svelte') then {default: RenumberDialog}}<RenumberDialog source={renumbering} onclose={() => renumbering = null}/>{/await}{/if}
+{#if store.browser.open}{#await import('./ImageBrowser.svelte') then {default: ImageBrowser}}<ImageBrowser/>{/await}{/if}
+{#if store.theater && design}{#await import('./Theater.svelte') then {default: Theater}}<Theater/>{/await}{/if}
+{#if presenting}{#await import('./PresentPanel.svelte') then {default: PresentPanel}}<PresentPanel onclose={() => presenting = false}/>{/await}{/if}
+{#if help}{#await import('./HelpSheet.svelte') then {default: HelpSheet}}<HelpSheet onclose={() => help = false} ontour={() => {help = false; resetTours(); startTour('start', true);}}/>{/await}{/if}
 {#if !store.modal}<Coach/>{/if}

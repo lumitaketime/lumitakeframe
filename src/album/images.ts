@@ -1,7 +1,6 @@
 // Photo import: reads rating, keywords and capture time, writes a screen proxy and a
 // thumbnail to storage, and keeps originals linked (or copied) for print export.
-import exifr from 'exifr';
-import '../metadata.ts';
+// The metadata reader (exifr, with the app's HEIF fix in ../metadata.ts) loads on the first import.
 import {decodePhoto, canvasBlob, type PhotoImage} from '../photo.ts';
 import type {Photo, Project, Role} from './model.ts';
 import {uid} from './model.ts';
@@ -34,6 +33,7 @@ const pathOf = (f: File) => desktop?.pathFor(f) || undefined;
 export interface Meta { taken?: number; rating: number; keywords: string[]; profile?: string; label?: string }
 export async function readMeta(file: Blob): Promise<Meta> {
  try {
+  const {default: exifr} = await import('exifr'); await import('../metadata.ts');
   const raw = await exifr.parse(file, {tiff: true, exif: true, xmp: true, iptc: true, icc: true, gps: false, interop: false, ifd1: false, mergeOutput: true}) as Record<string, unknown> | undefined;
   return metaFrom(raw);
  } catch {return {rating: 0, keywords: []};}

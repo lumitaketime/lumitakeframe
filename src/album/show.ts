@@ -7,7 +7,6 @@ import {image, ready} from './cache.svelte.ts';
 import {renderPreview} from './export/exporter.ts';
 import {builtinRoomImage, drawWall, roomInfo} from './wall.ts';
 import type {Source} from './render.ts';
-import {ArrayBufferTarget, Muxer} from 'mp4-muxer';
 
 export const ASPECTS: Record<Show['aspect'], {w: number; h: number}> = {
  '16:9': {w: 1920, h: 1080}, '9:16': {w: 1080, h: 1920}, '1:1': {w: 1080, h: 1080}, '4:3': {w: 1440, h: 1080},
@@ -178,6 +177,8 @@ export async function exportVideo(project: Project, show: Show, studio: string, 
  const sampleRate = 48000;
  const audio = music.length ? await audioConfig(sampleRate) : undefined;
  const pcm = audio ? await mixMusic(project, music, tl.total, sampleRate) : undefined;
+ // The MP4 writer loads only when a video is exported.
+ const {ArrayBufferTarget, Muxer} = await import('mp4-muxer');
  const muxer = new Muxer({
   target: new ArrayBufferTarget(), fastStart: 'in-memory', firstTimestampBehavior: 'offset',
   video: {codec: video.codec, width: W, height: H, frameRate: FPS},

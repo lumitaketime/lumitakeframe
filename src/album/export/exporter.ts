@@ -250,13 +250,8 @@ export function zipFiles(files: Output[], base: string): {name: string; blob: Bl
  return out.map((z, i) => ({name: `${safeName(base)}${out.length > 1 ? `_${i + 1}` : ''}.zip`, blob: z.blob}));
 }
 
-export function download(blob: Blob, name: string) {
- const url = URL.createObjectURL(blob), a = document.createElement('a');
- a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
- setTimeout(() => URL.revokeObjectURL(url), 60000);
-}
+export {download, canPickFolder} from './files.ts';
 type DirectoryHandle = {getFileHandle(name: string, o: {create: boolean}): Promise<{createWritable(): Promise<{write(d: BlobPart): Promise<void>; close(): Promise<void>}>}>};
-export const canPickFolder = () => typeof (window as unknown as {showDirectoryPicker?: unknown}).showDirectoryPicker === 'function';
 /** Writes files straight into a folder the user picks (Chrome and Edge). */
 export async function saveToFolder(files: Output[]): Promise<boolean> {
  const pick = (window as unknown as {showDirectoryPicker: (o: object) => Promise<DirectoryHandle>}).showDirectoryPicker;

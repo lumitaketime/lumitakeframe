@@ -8,7 +8,7 @@
  import {t, ui, toggleLang, toggleTheme} from '../i18n.svelte.ts';
  import * as db from '../db.ts';
  import {readPackage, writePackage} from '../package.ts';
- import {download} from '../export/exporter.ts';
+ import {download} from '../export/files.ts';
  import {pickFiles} from '../assets.ts';
 
  let projects = $state<Project[]>([]);

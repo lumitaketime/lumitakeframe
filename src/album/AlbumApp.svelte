@@ -7,13 +7,18 @@
  import {tagKey} from './tags.ts';
  import {initPresenter} from './presenter.svelte.ts';
  import Home from './components/Home.svelte';
- import Workspace from './components/Workspace.svelte';
  import Icon from './components/Icon.svelte';
 
  let ready = $state(false);
+ // The editor loads on its own, after the home screen shows; idle time fetches it early so
+ // opening a project rarely waits.
+ let workspace: Promise<typeof import('./components/Workspace.svelte')> | undefined;
+ const loadWorkspace = () => workspace ??= import('./components/Workspace.svelte');
  onMount(() => {
   loadPrefs();
   void store.loadUser().finally(() => ready = true);
+  const early = () => void loadWorkspace().catch(() => {workspace = undefined;});
+  if ('requestIdleCallback' in window) requestIdleCallback(early, {timeout: 3000}); else setTimeout(early, 1200);
   const stopPresenter = initPresenter();
   const key = (e: KeyboardEvent) => {
    if (!store.project) return;
@@ -65,7 +70,7 @@
 {#if !ready}
  <div class="boot"><span class="spinner"></span></div>
 {:else if store.project}
- {#key store.project.id}<Workspace/>{/key}
+ {#await loadWorkspace()}<div class="boot"><span class="spinner"></span></div>{:then {default: Workspace}}{#key store.project.id}<Workspace/>{/key}{/await}
 {:else}
  <Home/>
 {/if}

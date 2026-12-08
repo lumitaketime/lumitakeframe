@@ -19,4 +19,7 @@ self.addEventListener('fetch',event=>{
  }
  event.respondWith(caches.open(CACHE).then(async cache=>(await cache.match(event.request))||fetch(event.request)));
 });`);
-}}],base:'./',build:{rollupOptions:{input:{main:'index.html',album:'album.html'}}}});
+}}],base:'./',build:{
+ // heic-to (HEIC decoding) and the Anthropic SDK are big but load only when used; scripts/check-budget.mjs
+ // holds the real size budgets.
+ chunkSizeWarningLimit:3000,rollupOptions:{input:{main:'index.html',album:'album.html'}}}});

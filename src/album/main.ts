@@ -1,11 +1,12 @@
 import {mount} from 'svelte';
 import AlbumApp from './AlbumApp.svelte';
-import ClientDisplay from './components/ClientDisplay.svelte';
 import './album.css';
 
-// album.html?display is the client window for a projector or TV, opened from the editor.
-const isDisplay = new URLSearchParams(location.search).has('display');
-mount(isDisplay ? ClientDisplay : AlbumApp, {target: document.getElementById('album')!});
+// album.html?display is the preview window for a projector or TV, opened from the editor; it
+// loads its own small bundle.
+const target = document.getElementById('album')!;
+if (new URLSearchParams(location.search).has('display')) void import('./components/ClientDisplay.svelte').then(m => mount(m.default, {target}));
+else mount(AlbumApp, {target});
 
 // The Mac app serves its files from inside the app, so it needs no offline cache.
 if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol !== 'app:') {
