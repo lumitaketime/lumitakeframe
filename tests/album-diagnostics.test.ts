@@ -6,7 +6,7 @@ const box = new Map<string, string>();
 (globalThis as unknown as {localStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>}).localStorage = {
  getItem: k => box.get(k) ?? null, setItem: (k, v) => {box.set(k, String(v));}, removeItem: k => {box.delete(k);},
 };
-const {report, entries, clearEntries, isBenign} = await import('../src/album/diagnostics.ts');
+const {report, entries, clearEntries, isBenign, timed, slowestTimings} = await import('../src/album/diagnostics.ts');
 const quiet = console.error;
 
 test('errors are kept with a short stack, newest last', () => {
@@ -45,4 +45,14 @@ test('unreadable storage reads as no entries', () => {
  box.set('album-diagnostics', '{not json');
  assert.deepEqual(entries(), []);
  clearEntries();
+});
+
+test('timed steps keep the slowest of each for the report', () => {
+ assert.equal(slowestTimings(), '');
+ const now = performance.now();
+ timed('album:save-copy', now - 20);
+ timed('album:save-copy', now - 5);
+ timed('album:undo-step', now - 3);
+ assert.match(slowestTimings(), /^save copy (19|2\d)\.\d ms, undo step \d\.\d ms$/);
+ assert.equal(performance.getEntriesByName('album:save-copy').length, 1);
 });

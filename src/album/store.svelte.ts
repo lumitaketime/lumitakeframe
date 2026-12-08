@@ -8,7 +8,7 @@ import {ALBUM_PRESETS, copySpec, geometry} from './units.ts';
 import * as db from './db.ts';
 import {closeCache, openCache} from './cache.svelte.ts';
 import {findOnDisk, forgetOriginals} from './images.ts';
-import {report} from './diagnostics.ts';
+import {report, timed} from './diagnostics.ts';
 import {inApp} from './desktop.ts';
 
 export type Selection =
@@ -140,7 +140,9 @@ class Store {
  commit() {
   if (!this.project) return;
   this.project.updated = Date.now();
+  const start = performance.now();
   const now = JSON.stringify(this.project);
+  timed('album:undo-step', start);
   if (now === this.last) return;
   this.past.push(this.last); this.pastSize += this.last.length;
   while (this.past.length > 1 && (this.past.length > 120 || this.pastSize > HISTORY_CHARS)) this.pastSize -= this.past.shift()!.length;
@@ -203,7 +205,11 @@ class Store {
   this.saving = true;
   this.dirty = false;
   try {
-   await db.saveProject($state.snapshot(this.project) as Project);
+   const start = performance.now();
+   const writing = db.saveProject($state.snapshot(this.project) as Project);
+   timed('album:save-copy', start); // the part that holds the page: snapshot and IndexedDB's own copy
+   await writing;
+   timed('album:save', start);
    this.savedAt = Date.now();
    if (this.saveError) this.notify('已重新儲存 · Saved again');
    this.saveError = ''; this.failures = 0;

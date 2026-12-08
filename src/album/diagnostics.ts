@@ -53,13 +53,30 @@ export function catchErrors(onError: () => void): () => void {
  return () => {removeEventListener('error', error); removeEventListener('unhandledrejection', rejection);};
 }
 
-/** Plain-text report for copying: build, browser, storage and the kept errors. No photos or names. */
+/** The slowest of each timed step this session, in ms. */
+const slowest = new Map<string, number>();
+/** Records how long a step took since `start` (performance.now()): as a User Timing entry for
+ *  DevTools › Performance (the timeline keeps the latest), and as this session's slowest. */
+export function timed(name: string, start: number) {
+ const ms = performance.now() - start;
+ if (ms > (slowest.get(name) ?? -1)) slowest.set(name, ms);
+ try {performance.clearMeasures(name); performance.measure(name, {start});} catch {/* older browsers */}
+}
+/** "undo step 31.9 ms, save copy 65.4 ms" for the steps timed so far. */
+export function slowestTimings(): string {
+ return [...slowest].map(([name, ms]) => `${name.replace(/^album:/, '').replace(/-/g, ' ')} ${ms.toFixed(1)} ms`).join(', ');
+}
+
+/** Plain-text report for copying: build, browser, storage, the slowest edits and the kept errors.
+ *  No photos or names. */
 export async function summary(): Promise<string> {
  const lines = [`Lumitake Album ${buildLabel()}${build.date ? ` (${build.date})` : ''}`, `Browser: ${navigator.userAgent}`, `Screen: ${screen.width}×${screen.height} @${devicePixelRatio}`];
  try {
   const e = await navigator.storage?.estimate?.(), p = await navigator.storage?.persisted?.();
   if (e) lines.push(`Storage: ${Math.round((e.usage ?? 0) / 1e6)} MB of ${Math.round((e.quota ?? 0) / 1e6)} MB, ${p ? 'persistent' : 'not persistent'}`);
  } catch {/* not available */}
+ const timings = slowestTimings();
+ if (timings) lines.push(`Slowest this session: ${timings}`);
  const list = entries();
  lines.push('', list.length ? `Errors (${list.length}):` : 'No errors recorded.');
  for (const x of list) lines.push(`${new Date(x.at).toISOString()} [${x.kind}] ${x.message}${x.stack ? '\n  ' + x.stack.replace(/\n/g, '\n  ') : ''}`);
