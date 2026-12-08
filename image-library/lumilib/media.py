@@ -516,6 +516,9 @@ _ORIENT_OPS = {
 
 
 def _rgb(img: Image.Image) -> Image.Image:
+    if img.mode == "RGB" and getattr(img, "n_frames", 1) == 1:
+        img.load()
+        return img  # 已經是 RGB：不用再複製一份（一張照片省幾毫秒）
     if getattr(img, "n_frames", 1) > 1:
         img.seek(0)
     if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
@@ -543,8 +546,9 @@ def video_frame(path: Path, at: float, max_side: int) -> Image.Image:
 
 
 def load_image(path: Path, media_type: str, is_raw: bool, max_side: int,
-               duration: float | None = None, orientation: int | None = None) -> Image.Image:
-    """回傳已轉正的 RGB 影像，長邊約 max_side（可能更大，由呼叫者再縮）。"""
+               duration: float | None = None, orientation: int | None = None, data: bytes | None = None) -> Image.Image:
+    """回傳已轉正的 RGB 影像，長邊約 max_side（可能更大，由呼叫者再縮）。
+    data：已經從硬碟讀好的檔案內容（一般照片才用得到；影片與 RAW 還是讀 path）。"""
     path = Path(path)
     try:
         if media_type == "video":
@@ -566,10 +570,10 @@ def load_image(path: Path, media_type: str, is_raw: bool, max_side: int,
             return _rgb(ImageOps.exif_transpose(Image.open(io.BytesIO(data))))
         if path.suffix.lower() in {".heic", ".heif"} and not HEIF_SUPPORT:
             raise MediaError("需要 pillow-heif 才能讀取 HEIC")
-        img = Image.open(path)
+        img = Image.open(io.BytesIO(data) if data is not None else path)
         if img.format == "JPEG":
             img.draft("RGB", (max_side, max_side))
-        img = ImageOps.exif_transpose(img)
+        ImageOps.exif_transpose(img, in_place=True)
         return _rgb(img)
     except MediaError:
         raise
@@ -579,13 +583,17 @@ def load_image(path: Path, media_type: str, is_raw: bool, max_side: int,
         raise MediaError(f"無法讀取：{exc}") from exc
 
 
-def encode(img: Image.Image, max_side: int | tuple[int, int], fmt: str = "JPEG", quality: int = 85) -> bytes:
-    img = img.copy()
+def encode(img: Image.Image, max_side: int | tuple[int, int], fmt: str = "JPEG", quality: int = 85,
+           copy: bool = True, method: int = 4) -> bytes:
+    """縮小並壓縮。copy=False：直接縮小傳進來的影像（呼叫者之後不再用它時，省一次複製）。
+    method：WEBP 壓縮的用力程度（0–6，越大檔案越小、越慢）。"""
+    if copy:
+        img = img.copy()
     box = max_side if isinstance(max_side, tuple) else (max_side, max_side)
     img.thumbnail(box, Image.Resampling.LANCZOS)
     buf = io.BytesIO()
     if fmt == "WEBP":
-        img.save(buf, "WEBP", quality=quality, method=4)
+        img.save(buf, "WEBP", quality=quality, method=method)
     else:
         img.save(buf, "JPEG", quality=quality, optimize=True, progressive=True)
     return buf.getvalue()
@@ -599,11 +607,13 @@ def thumb_path(thumbs_dir: Path, fingerprint: str) -> Path:
     return thumbs_dir / fingerprint[:2] / f"{fingerprint}.webp"
 
 
-def write_thumbnail(img: Image.Image, thumbs_dir: Path, fingerprint: str, height: int) -> Path:
+def write_thumbnail(img: Image.Image, thumbs_dir: Path, fingerprint: str, height: int, copy: bool = True) -> Path:
+    """縮圖存在 Re'memor 的資料夾（不寫進被掃描的硬碟）。WEBP 用 method 2：比預設快一倍，檔案只大約 6%。
+    幾個縮圖同時在做時，暫存檔名各自不同，不會互相蓋掉。"""
     target = thumb_path(thumbs_dir, fingerprint)
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(target.name + ".tmp")
-    tmp.write_bytes(encode(img, (height * 3, height), "WEBP", 74))
+    tmp = target.with_name(f"{target.name}.{threading.get_ident()}.tmp")
+    tmp.write_bytes(encode(img, (height * 3, height), "WEBP", 74, copy=copy, method=2))
     tmp.replace(target)
     return target
 

@@ -164,15 +164,64 @@ def _meta_values(meta: dict) -> list:
     return values
 
 
-def make_thumbnail(cfg: Config, path: Path, kind: tuple[str, bool], fp: str, meta: dict) -> str | None:
+def make_thumbnail(cfg: Config, path: Path, kind: tuple[str, bool], fp: str, meta: dict, data: bytes | None = None) -> str | None:
+    """做一張縮圖（存在 Re'memor 的資料夾）。data：主執行緒已經從硬碟讀好的內容。回傳錯誤訊息，成功是 None。"""
     try:
-        img = load_image(path, kind[0], kind[1], cfg.thumb_size * 2, meta.get("duration"), meta.get("orientation"))
-        write_thumbnail(img, cfg.thumbs_dir, fp, cfg.thumb_size)
+        img = load_image(path, kind[0], kind[1], cfg.thumb_size * 2, meta.get("duration"), meta.get("orientation"), data)
         if not meta.get("width") and img:  # 沒有尺寸資訊時用縮圖比例
             meta["width"], meta["height"] = img.width, img.height
+        write_thumbnail(img, cfg.thumbs_dir, fp, cfg.thumb_size, copy=False)
         return None
     except MediaError as exc:
         return str(exc)
+
+
+# 縮圖：解碼、縮小、壓縮交給幾個核心同時做（Pillow 做這些時不佔住 Python），留一個核心給畫面與其他工作
+THUMB_WORKERS = max(1, min(8, (os.cpu_count() or 2) - 1))
+READ_AHEAD = 64 * 1024 * 1024  # 比這大的檔案不先讀進記憶體，交給做縮圖的核心自己讀
+IN_FLIGHT = 256 * 1024 * 1024  # 先讀進記憶體、還沒做完的照片最多佔這麼多
+
+
+def _thumbnails(cfg: Config, jobs: list[tuple[_Pending, dict]], stop=None) -> tuple[list[str | None], bool]:
+    """做一批縮圖：回傳 (每張的錯誤訊息, 是否被要求停止)。停止時只回傳已經做好的那幾張（依順序）。
+
+    硬碟上的檔案由這裡依序一個一個讀（傳統硬碟不必在幾個檔案之間來回跳），讀好的內容再交給其他核心處理；
+    同時在記憶體裡的照片最多是核心數的兩倍、合計不超過 IN_FLIGHT。只讀硬碟，縮圖寫在 Re'memor 的資料夾（核心原則七）。"""
+    if THUMB_WORKERS <= 1 or len(jobs) <= 1:
+        out = []
+        for item, meta in jobs:
+            if stop is not None and stop.is_set():
+                return out, True
+            out.append(make_thumbnail(cfg, item.path, item.kind, item.fp, meta))
+        return out, False
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+
+    futures: list = []
+    waiting: deque = deque()  # (還沒做完的縮圖, 先讀進來的位元組數)
+    held = 0
+    stopped = False
+    with ThreadPoolExecutor(THUMB_WORKERS, thread_name_prefix="thumbs") as pool:
+        for item, meta in jobs:
+            if stop is not None and stop.is_set():
+                stopped = True
+                break
+            read = item.kind[0] == "photo" and not item.kind[1] and item.size <= READ_AHEAD
+            while waiting and (len(waiting) >= THUMB_WORKERS * 2 or (read and held + item.size > IN_FLIGHT)):
+                fut, n = waiting.popleft()
+                fut.result()
+                held -= n
+            data = None
+            if read:
+                try:
+                    data = item.path.read_bytes()
+                except OSError:
+                    data = None  # 讀不到：交給做縮圖的那邊照原本的方式讀，錯誤訊息一樣
+            fut = pool.submit(make_thumbnail, cfg, item.path, item.kind, item.fp, meta, data)
+            futures.append(fut)
+            waiting.append((fut, len(data) if data else 0))
+            held += len(data) if data else 0
+    return [f.result() for f in futures], stopped
 
 
 @dataclass
@@ -192,15 +241,15 @@ def _process_batch(conn: sqlite3.Connection, cfg: Config, root: sqlite3.Row, bat
     """讀取一批照片的拍攝資訊、產生縮圖並寫入圖庫（不在這裡寫入資料庫檔案，由掃描流程決定何時提交）。"""
     metas = read_metadata_batch([p.path for p in batch])
     set_meta = ", ".join(f"{f} = ?" for f in db.META_FIELDS)
+    jobs = []
     for item in batch:
-        if stop is not None and stop.is_set():
-            raise _Stopped()  # 這一批還沒做的照片，下次掃描再做
         meta = metas.get(item.path)
         err = None
         if isinstance(meta, MediaError):
             err, meta = str(meta), {}
-        meta = meta or {}
-        thumb_err = make_thumbnail(cfg, item.path, item.kind, item.fp, meta)
+        jobs.append((item, meta or {}, err))
+    thumb_errs, stopped = _thumbnails(cfg, [(item, meta) for item, meta, _ in jobs], stop)
+    for (item, meta, err), thumb_err in zip(jobs, thumb_errs):
         err = err or thumb_err
         sort_at = meta.get("taken_at") or db.local_iso(item.mtime)
         values = _meta_values(meta)
@@ -242,6 +291,8 @@ def _process_batch(conn: sqlite3.Connection, cfg: Config, root: sqlite3.Row, bat
         if item.file_id is not None:
             conn.execute(LINK_IMAGE_SQL, (image_id, image_id, item.file_id))
         db.refresh_search_text(conn, image_id)
+    if stopped:
+        raise _Stopped()  # 做好的先寫入；這一批還沒做的照片，下次再做
 
 
 def _like_prefix(path: str) -> str:
