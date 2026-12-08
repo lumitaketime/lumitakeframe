@@ -13,6 +13,7 @@
  import {startDrag} from '../drag.svelte.ts';
  import {importFiles, importing} from '../importer.svelte.ts';
  import {isPhotoFile} from '../images.ts';
+ import {readDrop} from '../dropped.ts';
  import {pickFiles} from '../assets.ts';
  import {addPhotos, newSpreadKind} from '../actions.ts';
  import {CELL, PITCH, clusterAt, columnsFor, fitBox, fitView, gridPositions, inRect, placeNew, poolOrder, readingOrder, slotBounds, zoomAt, MAX_ZOOM, MIN_ZOOM, type PoolSort, type Pos, type View} from '../pool.ts';
@@ -582,8 +583,9 @@
   ondragleave={() => fileOver = false}
   ondrop={e => {
    e.preventDefault(); fileOver = false;
-   const files = [...(e.dataTransfer?.files ?? [])];
-   if (files.length) {const {sx, sy} = local(e); void importHere(files, world(sx, sy));}
+   const drop = readDrop(e.dataTransfer);
+   const {sx, sy} = local(e);
+   if (drop.any) void drop.files.then(files => importHere(files, world(sx, sy)));
   }}>
   <canvas bind:this={canvas} data-testid="pool-canvas" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} ondblclick={open} oncontextmenu={e => e.preventDefault()}></canvas>
   {#if !total}

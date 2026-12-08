@@ -145,6 +145,7 @@ function buildMenu() {
    {role: 'quit', label: t(`結束 ${name}`, `Quit ${name}`)},
   ]},
   {label: t('檔案', 'File'), submenu: [
+   {label: t('新增專案…', 'New Project…'), accelerator: 'Shift+CmdOrCtrl+N', click: send('newProject')},
    {label: t('新視窗', 'New Window'), accelerator: 'CmdOrCtrl+N', click: () => createWindow()},
    {label: t('立即儲存', 'Save Now'), accelerator: 'CmdOrCtrl+S', click: send('save')},
    {type: 'separator'},

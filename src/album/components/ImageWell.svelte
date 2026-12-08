@@ -12,6 +12,7 @@
  import Icon from './Icon.svelte';
  import {importFiles, importing, relinkFiles, missingOriginals, links, keepOriginals} from '../importer.svelte.ts';
  import {hasOriginal, isPhotoFile} from '../images.ts';
+ import {readDrop} from '../dropped.ts';
  import {inApp} from '../desktop.ts';
  import {ACCEPT, importAsset, pickFiles} from '../assets.ts';
  import {BUILTIN_ROOMS} from '../rooms.ts';
@@ -83,9 +84,9 @@
   const s = store.spread;
   if (s) store.edit(() => {s.bg.color = color; delete s.bg.left; delete s.bg.right;});
  }
- function dropFiles(e: DragEvent) {
+ async function dropFiles(e: DragEvent) {
   e.preventDefault();
-  const files = [...(e.dataTransfer?.files ?? [])].filter(isPhotoFile);
+  const files = (await readDrop(e.dataTransfer).files).filter(isPhotoFile);
   if (files.length) void importFiles(files);
  }
  const stars = (n: number) => '★'.repeat(n);

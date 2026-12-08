@@ -132,6 +132,8 @@ class Store {
  async close() {
   await this.flush();
   this.project = null; this.currentId = ''; this.selection = null; this.theater = false;
+  // An undo offer belongs to the project just closed.
+  if (this.message?.undo) this.message = null;
   closeCache(); forgetOriginals();
  }
 

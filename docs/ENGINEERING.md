@@ -1,8 +1,8 @@
 # 工程開發流程
 
 這份文件說明 Lumitake Album／Lumitake Frame 怎麼開發、驗證與發布，以及目前的品質基準。
-規則的目的只有一個：每一次推送都能安全地被安裝。Mac App 由分支最新版本建置，網頁版由
-`main` 發布，所以壞掉的提交會直接到使用者手上。
+規則的目的只有一個：每一次推送都能安全地被安裝。Mac App 由分支最新版本建置，
+所以壞掉的提交會直接到使用者手上。儲存庫是私人的，網頁版不再發布到 GitHub Pages。
 
 ## 1. 每項工作的步驟
 
@@ -56,9 +56,10 @@ CI（`.github/workflows/ci.yml`）在每次推送與 PR 執行 `pnpm verify` 的
 Electron 裡執行桌面版測試（相依鎖定檔、腳本語法、`app://` 下的 worker 與 IndexedDB、關閉前存檔）。
 `mac.yml` 在 macOS 上建置 Apple silicon 與 Intel 的 `.dmg`、檢查簽章與映像內容，並對打包好的
 App 執行同一個桌面版測試；`.dmg` 依晶片分成兩個下載，保留 30 天。另一個工作在乾淨的 macOS 上照 README
-的一行指令安裝（`LUMITAKE_REF` 指定受測的 commit），再對安裝好的 App 執行桌面版測試，並確認
-App 顯示的版本與 commit 正確。它在 `desktop/`、相依套件或建置設定改變時、每週一
-（`main`）與手動時執行。`main` 的 Pages 發布流程另外執行大小預算檢查。
+的一行指令安裝（工作流程的權杖放進鑰匙圈，和使用者一樣由安裝程式讀出；`LUMITAKE_REF` 指定受測的
+commit），再對安裝好的 App 執行桌面版測試，並確認 App 顯示的版本與 commit 正確。私人儲存庫的
+macOS 分鐘數以十倍計入每月額度，所以 `mac.yml` 只在手動執行（Run workflow 或 API）時跑：
+動到 `desktop/`、相依套件、建置設定或安裝程式後，發布前執行一次。
 
 ## 4. 效能預算與基準
 
@@ -161,9 +162,8 @@ worker 與主執行緒產生的縮圖尺寸、方向相同，像素平均差 0.6
 1. 更新 `package.json` 與 `desktop/package.json` 的版本號
 2. `CHANGELOG.md` 加入新版本與日期
 3. `pnpm verify` 通過
-4. 推送後 CI 綠燈；動到 `desktop/` 或相依套件時，「Mac app」工作流程也要綠燈
-5. 網頁版：合併到 `main`，Pages 工作流程自動發布
-6. Mac App：在 Mac 上執行安裝指令，確認「說明 › 診斷資訊」顯示的版本與 commit 正確
+4. 推送後 CI 綠燈；動到 `desktop/`、相依套件或安裝程式時，手動執行「Mac app」工作流程並確認綠燈
+5. Mac App：在 Mac 上執行安裝指令，確認「說明 › 診斷資訊」顯示的版本與 commit 正確
    （也可以從「Mac app」工作流程的 Artifacts 下載 `.dmg` 先試）
 
 ## 8. 已知技術債與下一步

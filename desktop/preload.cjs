@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('lumitakeDesktop', {
  pathFor: file => {try {return webUtils.getPathForFile(file);} catch {return '';}},
  /** Size and modification time of each path, or null where the file is gone. */
  stat: paths => ipcRenderer.invoke('stat', paths),
- /** Menu commands: undo, redo, selectAll, save and flush (before the window closes). */
+ /** Menu commands: undo, redo, selectAll, save, newProject and flush (before the window closes). */
  onMenu: fn => {
   const handler = (_e, cmd) => fn(cmd);
   ipcRenderer.on('menu', handler);

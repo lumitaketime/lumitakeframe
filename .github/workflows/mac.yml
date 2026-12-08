@@ -1,19 +1,10 @@
 name: Mac app
 # On macOS: builds the .dmg for Apple silicon and Intel and tests the packaged app (build), and
-# runs the install command exactly as a user pastes it, then tests the installed app (install).
-# The .dmg files are kept as one download per chip for 30 days. It runs when the desktop app, the
-# dependencies or the build config change, weekly on main (Electron, Xcode and the runner image
-# move on), and on demand.
+# runs the install command as the README gives it, then tests the installed app (install).
+# The .dmg files are kept as one download per chip for 30 days.
+# It runs only when started (Actions › Mac app › Run workflow, or the API): the repository is
+# private, and private repositories pay ten minutes of the monthly allowance for each macOS minute.
 on:
-  push:
-    paths:
-      - 'desktop/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'vite.config.mjs'
-      - '.github/workflows/mac.yml'
-  schedule:
-    - cron: '17 3 * * 1'
   workflow_dispatch:
 permissions:
   contents: read
@@ -76,15 +67,21 @@ jobs:
           retention-days: 7
 
   install:
-    # The command in the README, on a Mac with only what the runner image has: the script brings
-    # its own Node.js when needed, builds for this Mac and puts the app in Applications.
+    # The command in the README, on a Mac with only what the runner image has: the script reads
+    # the token from the Keychain, brings its own Node.js when needed, builds for this Mac and puts
+    # the app in Applications.
     runs-on: macos-15
     timeout-minutes: 30
     steps:
       - name: Install with the one-line command
+        # The README's command, with this run's token in the Keychain item a user creates once.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/desktop/install-mac.sh" | LUMITAKE_REF=${{ github.sha }} bash
+          security add-generic-password -U -a "$USER" -s lumitake-github -w "$GH_TOKEN"
+          curl -fsSL -H "Authorization: Bearer $(security find-generic-password -s lumitake-github -w)" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/${{ github.repository }}/contents/desktop/install-mac.sh?ref=${{ github.sha }}" | LUMITAKE_REF=${{ github.sha }} bash
+          security delete-generic-password -s lumitake-github >/dev/null
           sleep 5
           osascript -e 'quit app "Lumitake Album"' || true
           app="/Applications/Lumitake Album.app"

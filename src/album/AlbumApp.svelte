@@ -7,6 +7,7 @@
  import {drag} from './drag.svelte.ts';
  import {tagKey} from './tags.ts';
  import {initPresenter} from './presenter.svelte.ts';
+ import {homeRequest} from './home.svelte.ts';
  import Home from './components/Home.svelte';
  import Icon from './components/Icon.svelte';
 
@@ -61,6 +62,7 @@
   const off = d.onMenu(cmd => {
    if (cmd === 'flush') {void store.flush().finally(() => d.flushed()); return;}
    if (cmd === 'save') {void store.flush(); return;}
+   if (cmd === 'newProject') {homeRequest.action = 'new'; if (store.project) void store.close(); return;}
    if (performance.now() - handled < 400) return;
    const el = document.activeElement as HTMLElement | null;
    const typing = !!el?.closest?.('input, textarea, [contenteditable="true"]');

@@ -8,9 +8,9 @@ import {blobKey, getBlob, putBlob} from './db.ts';
 import {desktop, diskUrl, inApp} from './desktop.ts';
 import {previewMaker, type PreviewMaker} from './previews.ts';
 import {downscale, type Crop, type Source} from './scale.ts';
+import {isPhotoFile} from './dropped.ts';
 
-const SUPPORTED = /\.(jpe?g|png|webp|hei[cf]|avif)$/i;
-export const isPhotoFile = (f: File) => /^image\/(jpeg|png|webp|heic|heif|avif)$/i.test(f.type) || SUPPORTED.test(f.name);
+export {isPhotoFile};
 
 /** Originals available in this session, by photo id. */
 const originals = new Map<string, Blob>();

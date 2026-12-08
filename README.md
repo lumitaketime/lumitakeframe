@@ -22,7 +22,14 @@ PNG/JPG 輸出是重新繪製的圖像，不承諾保留來源 HDR、色彩描�
 `album.html` 是獨立頁面，從主頁右上角「相簿排版」進入。它供婚禮與活動攝影師製作相簿、卡片、掛畫、IG 貼文與幻燈片，所有處理都在瀏覽器內完成（IG 貼文可另外選用 Claude 選圖）。
 
 - **工作區**：上方是作品名稱與四個步驟（整理照片 → 排版設計 → 預覽校稿 → 輸出），右上角的主按鈕會帶到下一步。左側是照片面板，中間是跨頁，右側是版型變化與屬性，下方是整本相簿的時間軸，見下方說明。按 `?` 可看快捷鍵與出血、安全邊界、裝訂線等名詞解釋。
-- **外觀**：預設「自動」：排版時用深色、首頁跟隨系統，也可以固定深色或淺色（右上角「⋯」）。
+- **首頁**：
+  - 最上方是「繼續上次的工作」：最近編輯的專案，有封面拼貼、照片數、做了哪些作品（相簿、IG 貼文、卡片、掛畫、幻燈片），按「繼續編輯」回到上次的地方。其他專案排在下方，可依最近編輯、建立時間或名稱排序；專案超過 6 個時出現搜尋框。
+  - 新增專案時可以一起選照片資料夾（或幾張照片），名稱會自動帶入資料夾名稱，建立後直接開始匯入。
+  - 把照片資料夾或照片拖進視窗任何地方就會開始新專案；拖到某個專案上，則是加入那個專案。拖入 `.lumialbum` 會匯入專案套件。
+  - 每個專案的「⋯」：加入照片、重新命名、複製一份、匯出專案套件、刪除。
+  - 右上角齒輪是設定：外觀、語言、工作室名稱、印廠規格與預設的備份、儲存空間用量，以及相框工具的入口。
+  - Mac App 的「檔案 › 新增專案…」（⇧⌘N）在任何畫面都能開始新專案。
+- **外觀**：預設「自動」：排版時用深色、首頁跟隨系統，也可以固定深色或淺色（首頁的設定，或排版畫面右上角「⋯」）。
 - **選片**：星等、色標、喜愛與標籤，可放大檢視並並排比較；匯入時讀取相機的星等與拍攝時間。
 - **圖池**：第 1 步「整理照片」會把整個專案的照片攤在一張可自由擺放的大桌面上，見下方說明。
 - **相簿規格**：常見尺寸或自訂。可設定出血、安全區、裝訂線、照片間距與封面；已排好的相簿可改尺寸（先複製一份）。
@@ -50,7 +57,7 @@ PNG/JPG 輸出是重新繪製的圖像，不承諾保留來源 HDR、色彩描�
 - **幻燈片**：切換方式為跟著音樂節拍或固定秒數，搭配交叉淡化與 Ken Burns 推移。用 WebCodecs 輸出 MP4（mediabunny 封裝，H.264／AAC，不支援時改用 VP9／Opus）；瀏覽器不支援時改用錄製方式。
 - **專案檔**：可匯出 `.lumialbum` 專案檔備份，或移到另一台裝置。
 - **引導**：
-  - 首頁還沒有專案時，顯示三個步驟：新增專案、匯入照片、選要做什麼。
+  - 首頁還沒有專案時，中間是一個拖放區：拖入照片資料夾或按「選擇照片資料夾…」就能開始，下方有三個步驟說明。
   - 第一次開專案與第一次開 IG 貼文時，各有一段幾步的導覽，指出該按哪裡。可以隨時略過或按 Esc 結束，看過就不再出現。
   - 說明（? 鍵）裡可「重新看導覽」。
   - IG 貼文會直接打開長條畫布；iPad 大小的視窗上，新專案會先打開照片面板方便匯入。
@@ -195,7 +202,7 @@ PNG/JPG 輸出是重新繪製的圖像，不承諾保留來源 HDR、色彩描�
 匯入時，預覽圖存在瀏覽器的 IndexedDB。原檔的處理方式有兩種：
 
 - **只連結**（桌機預設）：這次開啟期間直接讀取原檔。下次開啟後若要輸出印刷檔，需重新連結原檔資料夾；匯出視窗會提示。
-- **存入此裝置**（iPad 預設）：原檔複製進瀏覽器儲存空間，之後可直接輸出，但會佔用較多空間。首頁會顯示用量，並可要求瀏覽器保留資料。
+- **存入此裝置**（iPad 預設）：原檔複製進瀏覽器儲存空間，之後可直接輸出，但會佔用較多空間。首頁的設定會顯示用量，並可要求瀏覽器保留資料。
 
 在 Mac App 中，App 會記住每張原檔的位置，下次開啟可直接輸出，不必重新連結。原檔搬移或改名後，App 會提示，重新連結一次即可記住新位置。
 
@@ -222,7 +229,7 @@ PNG/JPG 輸出是重新繪製的圖像，不承諾保留來源 HDR、色彩描�
 
 ### Mac App（.dmg）
 
-相簿排版也有可直接安裝的 Mac 版，Apple 晶片（arm64）與 Intel（x64）各一個 `.dmg`。功能與網頁版相同，另外：
+相簿排版的 Mac 版，Apple 晶片（arm64）與 Intel（x64）各一個 `.dmg`。儲存庫是私人的，網頁版不再發布；功能與在瀏覽器裡開 `album.html` 相同，另外：
 
 - 不需要瀏覽器，也不需要網路。
 - 原檔只連結不複製，App 會記住位置。
@@ -231,16 +238,32 @@ PNG/JPG 輸出是重新繪製的圖像，不承諾保留來源 HDR、色彩描�
 - 接上第二螢幕時，預覽視窗會自動在那個螢幕全螢幕開啟。
 - 匯出的 ZIP 存到「下載項目」。
 
-**一行指令安裝**：在 Mac 的「終端機」貼上下面這行，會在這台 Mac 上建置並安裝到「應用程式」，約 3–6 分鐘。在本機建置的 App 不需要「強制打開」，安裝檔也會複製一份到「下載項目」。需要網路，不需要先裝其他工具。
+**一行指令安裝**：會在這台 Mac 上建置並安裝到「應用程式」，約 3–6 分鐘。在本機建置的 App 不需要「強制打開」，安裝檔也會複製一份到「下載項目」。需要網路，不需要先裝其他工具。
+
+儲存庫是私人的，下載原始碼需要一個只能讀取這個儲存庫的 GitHub 權杖，存在 Mac 的「鑰匙圈」裡。第一次先設定（只要做一次）：
+
+1. 登入 GitHub，到 Settings › Developer settings › Personal access tokens › **Fine-grained tokens** › Generate new token。
+2. Token name 隨意（例如 `lumitake-mac`），Expiration 選一年（到期後重做一次第 1–3 步）。
+3. Repository access 選 **Only select repositories** › `lumitaketime/lumitakeframe`；Permissions › Repository permissions › **Contents** 選 **Read-only**，其他不用開。按 Generate token，複製產生的權杖。
+4. 在「終端機」執行下面這行，提示 `password data for new item` 時貼上權杖、按 return（畫面不會顯示），再貼一次確認：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lumitaketime/lumitakeframe/ccr-fdaf7a33-ic5olg/desktop/install-mac.sh | bash
+security add-generic-password -U -a "$USER" -s lumitake-github -w
 ```
 
-**下載 .dmg**：GitHub 的 [Mac app 工作流程](https://github.com/lumitaketime/lumitakeframe/actions/workflows/mac.yml)
-每次建置後，在該次執行頁面最下方的 Artifacts 有兩個下載：`…-arm64-AppleSilicon`（M 系列晶片）與
-`…-x64-Intel`，保留 30 天，需要登入 GitHub。下載的是 ZIP，解開後就是 `.dmg`。
+之後要安裝或更新到最新版，都在「終端機」貼上這行：
+
+```sh
+curl -fsSL -H "Authorization: Bearer $(security find-generic-password -s lumitake-github -w)" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/lumitaketime/lumitakeframe/contents/desktop/install-mac.sh?ref=ccr-fdaf7a33-ic5olg" | bash
+```
+
+若 macOS 詢問是否允許 security 使用鑰匙圈項目，按「一律允許」。權杖只存在鑰匙圈，安裝程式用完就刪除暫存檔；權杖失效或過期時，安裝程式會說明要重新設定。
+
+**下載 .dmg**：在 GitHub 的 [Mac app 工作流程](https://github.com/lumitaketime/lumitakeframe/actions/workflows/mac.yml)
+按 **Run workflow**（分支選 `ccr-fdaf7a33-ic5olg`）建置，約 15 分鐘。完成後在該次執行頁面最下方的 Artifacts 有兩個下載：
+`…-arm64-AppleSilicon`（M 系列晶片）與 `…-x64-Intel`，保留 30 天，需要登入 GitHub。下載的是 ZIP，解開後就是 `.dmg`。
 不確定是哪種晶片：選單列  › 關於這台 Mac，「晶片」寫 Apple M 開頭的選 arm64。
+私人儲存庫在 macOS 上執行的每一分鐘，會用掉每月免費額度的十分鐘（免費方案每月 2,000 分鐘），所以這個工作流程只在按下 Run workflow 時執行，一次約用掉 200–300 分鐘額度。
 
 **用 .dmg 安裝**：打開 `.dmg`，把 Lumitake Album 拖到「應用程式」。這個 App 沒有 Apple 開發者簽章，只有 ad-hoc 簽章，所以第一次開啟時 macOS 會擋下：
 
@@ -250,10 +273,11 @@ curl -fsSL https://raw.githubusercontent.com/lumitaketime/lumitakeframe/ccr-fdaf
 
 `.dmg` 內附的 README.txt 有同樣的說明。
 
-**資料**：專案存在 `~/Library/Application Support/Lumitake Album`，和瀏覽器裡的專案分開。要把網頁版的專案搬到 App，請匯出 `.lumialbum` 後在 App 匯入。
+**資料**：專案存在 `~/Library/Application Support/Lumitake Album`（選單「輔助說明 › 資料存放位置」），和瀏覽器裡的專案分開。要把瀏覽器裡的專案搬到 App，請匯出 `.lumialbum` 後拖進 App 的首頁。
 
-**自動測試**：每次改到 Mac App 相關檔案，GitHub 會在 macOS 上建置兩種 `.dmg` 並測試打包好的 App，
-另外照上面那行指令實際安裝一次，再測試安裝好的 App（開啟、匯入、關閉重開後資料還在、版本與 commit 正確）。
+**自動測試**：每次推送，Linux 上會在 Electron 裡測試 App。按下 Mac app 工作流程的 Run workflow 時，
+GitHub 會在 macOS 上建置兩種 `.dmg` 並測試打包好的 App，另外照上面的指令（權杖放進鑰匙圈）實際安裝一次，
+再測試安裝好的 App（開啟、匯入、關閉重開後資料還在、版本與 commit 正確）。
 
 **建置**：程式在 `desktop/`，它是獨立的 pnpm 專案，所以網頁版開發不會下載 Electron。
 
@@ -299,21 +323,13 @@ pnpm verify         # 推送前：型別、單元測試、建置、離線殼層�
 
 桌面版（Electron）的端對端測試：先 `node desktop/build/stage.mjs` 放入建置好的網頁，再執行
 `pnpm exec playwright test -c desktop/test/playwright.config.mts`（Linux 無畫面環境前面加 `xvfb-run -a`）。
-CI 也會在 macOS 上建置 `.dmg` 並測試打包好的 App。
+在 macOS 上建置 `.dmg` 並測試打包好的 App 的工作流程，要手動執行（見上方「Mac App」）。
 
 開發流程、完成的定義、效能預算與量測基準、發布清單見 [docs/ENGINEERING.md](docs/ENGINEERING.md)；
 版本變更見 [CHANGELOG.md](CHANGELOG.md)。每次推送都會由 GitHub Actions 執行同一套檢查。
 
-建置結果在 `dist/`。Vite 使用相對資源路徑，可放在 GitHub Pages 的專案子目錄。Mac App 的建置見上方「Mac App」。
-
-## GitHub Pages
-
-1. 將這個目錄發布到自己的 GitHub 儲存庫，使用 `main` 分支。
-2. Settings → Pages → Source 選擇 **GitHub Actions**。
-3. 推送 main 後，Pages 工作流程會檢查、測試、建置並發布。
-4. 網址由該工作流程的 deployment 輸出提供。
-
-`main` 的發布流程也會檢查大小預算；其他分支與 PR 由 CI 工作流程執行完整檢查（含端對端測試）。
+建置結果在 `dist/`，Mac App 會把它包進 App 裡，建置方式見上方「Mac App」。儲存庫改為私人後不再發布到 GitHub Pages；
+要在瀏覽器使用，在本機 `pnpm build && pnpm preview` 後開啟 `album.html`。
 
 發布檔案不包含測試照片。要驗證自己的 HEIC，可在本機介面選入照片，
 確認 EXIF 欄位、方向、裁切與下載。自動測試使用合成 HEIC（`e2e/fixtures/make-heic.py` 產生的

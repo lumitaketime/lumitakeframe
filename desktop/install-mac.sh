@@ -1,12 +1,20 @@
 #!/bin/bash
-# Builds Lumitake Album on this Mac and installs it in Applications. Paste into Terminal:
+# Builds Lumitake Album on this Mac and installs it in Applications.
 #
-#   curl -fsSL https://raw.githubusercontent.com/lumitaketime/lumitakeframe/ccr-fdaf7a33-ic5olg/desktop/install-mac.sh | bash
+# The repository is private, so downloads use a GitHub token kept in the Mac's Keychain. Once,
+# store a read-only token (see README, "Mac App"):
+#
+#   security add-generic-password -U -a "$USER" -s lumitake-github -w
+#
+# then paste into Terminal (the same line updates the app later):
+#
+#   curl -fsSL -H "Authorization: Bearer $(security find-generic-password -s lumitake-github -w)" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/lumitaketime/lumitakeframe/contents/desktop/install-mac.sh?ref=ccr-fdaf7a33-ic5olg" | bash
 #
 # It downloads the source and a private copy of Node.js into a temporary folder, builds the app
 # for this Mac (Apple silicon or Intel), copies it to Applications, puts the .dmg in Downloads and
 # removes the temporary folder. Nothing else is installed. An app built on this Mac opens without
-# the "Open Anyway" step a downloaded app needs.
+# the "Open Anyway" step a downloaded app needs. LUMITAKE_TOKEN, when set, is used instead of the
+# Keychain (CI passes its own token that way).
 #
 # Everything runs inside main, so bash has read the whole script before a command can read the pipe.
 # Variables are always written as ${NAME}: macOS bash 3.2 would read a following Chinese character
@@ -20,7 +28,7 @@ main() {
  local WORK="${TMPDIR:-/tmp}/lumitake-album-build"
 
  step() { printf '\n\033[1m▸ %s\033[0m\n' "$*"; }
- fail() { printf '\n\033[31m✕ %s\033[0m\n' "$*" >&2; exit 1; }
+ fail() { rm -f "${WORK}/.auth"; printf '\n\033[31m✕ %s\033[0m\n' "$*" >&2; exit 1; }
 
  [ "$(uname -s)" = Darwin ] || fail "這個安裝程式只能在 Mac 上執行。This installer is for macOS."
  local ARCH=x64
@@ -49,19 +57,31 @@ main() {
  echo "Node.js $(node --version)"
 
  step "下載程式原始碼 · Downloading the source"
- mkdir src
- # The exact commit is fetched (and shown in the app's Help) when GitHub says which one is current.
- # LUMITAKE_REF may also be an exact commit (CI installs the one it tests).
+ # The token goes to curl in a file only this user can read, not on its command line.
+ local TOKEN=${LUMITAKE_TOKEN:-}
+ [ -n "${TOKEN}" ] || TOKEN=$(security find-generic-password -s lumitake-github -w 2>/dev/null || true)
+ local AUTH="${WORK}/.auth"
+ (umask 077; : > "${AUTH}")
+ [ -z "${TOKEN}" ] || printf 'Authorization: Bearer %s\n' "${TOKEN}" > "${AUTH}"
+ api() { curl -fsSL -H @"${AUTH}" -H "X-GitHub-Api-Version: 2022-11-28" "$@"; }
+ local HELP="請確認鑰匙圈裡的 GitHub 權杖（lumitake-github）有效、未過期，且可讀取 ${REPO}（Contents: Read-only）。設定方式見 README「Mac App」。
+Check the GitHub token in the Keychain (lumitake-github): valid, not expired, and allowed to read ${REPO} (Contents: Read-only). See README, \"Mac App\"."
+ [ -n "${TOKEN}" ] || printf '\033[33m! 找不到 GitHub 權杖，以公開方式下載。No GitHub token found; trying without one.\033[0m\n'
+ # LUMITAKE_REF may be an exact commit (CI installs the one it tests); a branch is resolved to its
+ # current commit, which the app shows in Help.
  local SHA
  if [[ "${REF}" =~ ^[0-9a-f]{40}$ ]]; then SHA=${REF}
- else SHA=$(curl -fsSL -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/${REPO}/commits/${REF}" 2>/dev/null | head -c 40 || true)
+ else SHA=$(api -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/${REPO}/commits/${REF}" 2>/dev/null | head -c 40 || true)
  fi
- if [[ "${SHA}" =~ ^[0-9a-f]{40}$ ]]; then
-  curl -fL --progress-bar "https://github.com/${REPO}/archive/${SHA}.tar.gz" | tar -xz -C src --strip-components 1
-  export LUMITAKE_COMMIT="${SHA:0:7}"
- else
-  curl -fL --progress-bar "https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz" | tar -xz -C src --strip-components 1
- fi
+ [[ "${SHA}" =~ ^[0-9a-f]{40}$ ]] || fail "無法取得最新版本。Could not look up the latest version.
+${HELP}"
+ mkdir src
+ api -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${REPO}/tarball/${SHA}" -o source.tar.gz || fail "原始碼下載失敗。The source did not download.
+${HELP}"
+ rm -f "${AUTH}"
+ tar -xzf source.tar.gz -C src --strip-components 1
+ rm -f source.tar.gz
+ export LUMITAKE_COMMIT="${SHA:0:7}"
  cd src
 
  step "安裝建置工具（約 1–3 分鐘）· Installing build tools"
