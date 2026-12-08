@@ -81,7 +81,7 @@
      {#each words as [zh, en, dz, de] (zh)}<dt>{t(zh, en)}</dt><dd>{t(dz, de)}</dd>{/each}
     </dl>
     <h3>{t('診斷資訊', 'Diagnostics')}</h3>
-    <p class="hint" data-testid="help-diagnostics">{t('版本', 'Version')} {buildLabel()} · {errors ? t(`記錄了 ${errors} 個錯誤`, `${errors} error${errors > 1 ? 's' : ''} recorded`) : t('沒有錯誤記錄', 'No errors recorded')}。{t('記錄只存在這台裝置；回報問題時可以複製給開發者，送出前可先看過內容。', 'Kept only on this device; copy it into a bug report, after reading it over.')}</p>
+    <p class="hint" data-testid="help-diagnostics">{t('版本', 'Version')} {buildLabel()} · {errors ? t(`記錄了 ${errors} 個錯誤`, `${errors} error${errors > 1 ? 's' : ''} recorded`) : t('沒有錯誤記錄', 'No errors recorded')}。{t('記錄只存在這台裝置。複製的內容有版本、瀏覽器、儲存空間、這次使用中最慢的編輯與儲存時間和錯誤，不含照片或檔名；回報問題時可以貼給開發者，送出前可先看過。', 'Kept only on this device. The copy has the version, browser, storage, the slowest edit and save this session and the errors, never photos or file names; paste it into a bug report after reading it over.')}</p>
     <div class="row-buttons">
      <button class="chip" onclick={copyReport} data-testid="help-copy-diagnostics"><Icon name={copied ? 'check' : 'copy'} size={14}/>{copied ? t('已複製', 'Copied') : t('複製診斷資訊', 'Copy diagnostics')}</button>
      {#if errors}<button class="chip" onclick={() => {clearEntries(); errors = 0;}}>{t('清除記錄', 'Clear')}</button>{/if}

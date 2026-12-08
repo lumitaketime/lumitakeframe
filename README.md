@@ -47,7 +47,7 @@ PNG/JPG 輸出是重新繪製的圖像，不承諾保留來源 HDR、色彩描�
   - 牆面使用內建房間，或自己上傳的房間照片（畫一條已知長度的線即可校正比例）。
   - 可選畫框、卡紙或畫布包邊，也有常用組合。
   - 可輸出房間示意圖，以及每一張的印刷檔。
-- **幻燈片**：切換方式為跟著音樂節拍或固定秒數，搭配交叉淡化與 Ken Burns 推移。用 WebCodecs 輸出 MP4；瀏覽器不支援時改用錄製方式。
+- **幻燈片**：切換方式為跟著音樂節拍或固定秒數，搭配交叉淡化與 Ken Burns 推移。用 WebCodecs 輸出 MP4（mediabunny 封裝，H.264／AAC，不支援時改用 VP9／Opus）；瀏覽器不支援時改用錄製方式。
 - **專案檔**：可匯出 `.lumialbum` 專案檔備份，或移到另一台裝置。
 - **引導**：
   - 首頁還沒有專案時，顯示三個步驟：新增專案、匯入照片、選要做什麼。
@@ -286,7 +286,12 @@ pnpm verify         # 推送前：型別、單元測試、建置、離線殼層�
 
 個別步驟：`pnpm check`、`pnpm test`、`pnpm build`、`pnpm budget`、`pnpm e2e`
 （第一次執行端對端測試前先 `pnpm exec playwright install chromium`）。
-端對端測試使用測試時產生的合成照片，不需要也不應放入真實照片。
+端對端測試使用測試時產生的合成照片，不需要也不應放入真實照片。端對端測試包含畫面比對
+（相簿跨頁、翻頁動畫、IG 貼文），基準圖在 Linux 產生，其他系統會略過這一項。
+
+桌面版（Electron）的端對端測試：先 `node desktop/build/stage.mjs` 放入建置好的網頁，再執行
+`pnpm exec playwright test -c desktop/test/playwright.config.mts`（Linux 無畫面環境前面加 `xvfb-run -a`）。
+CI 也會在 macOS 上建置 `.dmg` 並測試打包好的 App。
 
 開發流程、完成的定義、效能預算與量測基準、發布清單見 [docs/ENGINEERING.md](docs/ENGINEERING.md)；
 版本變更見 [CHANGELOG.md](CHANGELOG.md)。每次推送都會由 GitHub Actions 執行同一套檢查。
@@ -303,7 +308,8 @@ pnpm verify         # 推送前：型別、單元測試、建置、離線殼層�
 `main` 的發布流程也會檢查大小預算；其他分支與 PR 由 CI 工作流程執行完整檢查（含端對端測試）。
 
 發布檔案不包含測試照片。要驗證自己的 HEIC，可在本機介面選入照片，
-確認 EXIF 欄位、方向、裁切與下載。自動測試使用合成 HEIF 標頭及數值，不含私人圖片。
+確認 EXIF 欄位、方向、裁切與下載。自動測試使用合成 HEIC（`e2e/fixtures/make-heic.py` 產生的
+漸層與虛構 EXIF，含 libheif 與 Apple 兩種檔案結構），不含私人圖片。
 
 ## 實作來源與授權
 
