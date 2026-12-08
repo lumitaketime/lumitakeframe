@@ -1,13 +1,14 @@
 // Photo import: reads rating, keywords and capture time, writes a screen proxy and a
 // thumbnail to storage, and keeps originals linked (or copied) for print export.
 // The metadata reader (exifr, with the app's HEIF fix in ../metadata.ts) loads on the first import.
-import {decodePhoto, canvasBlob, type PhotoImage} from '../photo.ts';
+import {closeImage, decodePhoto, type PhotoImage} from '../photo.ts';
 import type {Photo, Project, Role} from './model.ts';
 import {uid} from './model.ts';
 import {blobKey, getBlob, putBlob} from './db.ts';
 import {desktop, diskUrl, inApp} from './desktop.ts';
+import {previewMaker, type PreviewMaker} from './previews.ts';
+import {downscale, type Crop, type Source} from './scale.ts';
 
-export const PROXY_EDGE = 1600, THUMB_EDGE = 360;
 const SUPPORTED = /\.(jpe?g|png|webp|hei[cf]|avif)$/i;
 export const isPhotoFile = (f: File) => /^image\/(jpeg|png|webp|heic|heif|avif)$/i.test(f.type) || SUPPORTED.test(f.name);
 
@@ -57,65 +58,47 @@ export function roleFromKeywords(keywords: string[]): Role | undefined {
  return undefined;
 }
 
+const pageCanvas = (w: number, h: number) => Object.assign(document.createElement('canvas'), {width: w, height: h});
 /** Downscales with repeated halving so large reductions stay sharp in every browser. */
-export function scaleTo(src: CanvasImageSource & {width: number; height: number}, w: number, h: number, crop?: {x: number; y: number; w: number; h: number}, flip = false): HTMLCanvasElement {
- const c = crop ?? {x: 0, y: 0, w: src.width, h: src.height};
- let source: CanvasImageSource = src, sx = c.x, sy = c.y, sw = c.w, sh = c.h;
- let temp: HTMLCanvasElement | undefined;
- while (sw / 2 > w * 1.05 && sh / 2 > h * 1.05) {
-  const next = document.createElement('canvas');
-  next.width = Math.max(1, Math.round(sw / 2)); next.height = Math.max(1, Math.round(sh / 2));
-  const ctx = next.getContext('2d')!;
-  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, next.width, next.height);
-  if (temp) {temp.width = temp.height = 0;}
-  temp = next; source = next; sx = 0; sy = 0; sw = next.width; sh = next.height;
- }
- const out = document.createElement('canvas');
- out.width = Math.max(1, Math.round(w)); out.height = Math.max(1, Math.round(h));
- const ctx = out.getContext('2d')!;
- ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
- if (flip) {ctx.translate(out.width, 0); ctx.scale(-1, 1);}
- ctx.drawImage(source, sx, sy, sw, sh, 0, 0, out.width, out.height);
- if (temp) {temp.width = temp.height = 0;}
- return out;
+export function scaleTo(src: Source, w: number, h: number, crop?: Crop, flip = false): HTMLCanvasElement {
+ return downscale(pageCanvas, src, w, h, crop, flip);
 }
-function close(img: PhotoImage) { if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) img.close(); }
-const fit = (w: number, h: number, edge: number) => {const k = Math.min(1, edge / Math.max(w, h)); return {w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k))};};
 
 export interface ImportProgress { done: number; total: number; skipped: string[]; failed: string[] }
-/** Imports photos into a project; returns the new photos. */
+/** Imports photos into a project; returns the new photos, in file-name order. Previews are made in
+ *  workers where the browser allows, two photos at a time. */
 export async function importPhotos(project: Project, files: File[], progress: (p: ImportProgress) => void, signal?: {cancel: boolean}): Promise<Photo[]> {
  const state: ImportProgress = {done: 0, total: files.length, skipped: [], failed: []};
  const known = new Set(project.photos.map(p => `${p.name}|${p.size}|${p.modified}`));
- const added: Photo[] = [];
+ const sorted = files.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+ const results: (Photo | undefined)[] = [];
+ const previews = previewMaker();
+ let next = 0;
+ const lane = async () => {
+  while (next < sorted.length && !signal?.cancel) {
+   const i = next++, file = sorted[i];
+   if (!isPhotoFile(file) || known.has(`${file.name}|${file.size}|${file.lastModified}`)) state.skipped.push(file.name);
+   else try {results[i] = await importOne(project, file, previews);} catch {state.failed.push(file.name);}
+   state.done++; progress(state);
+  }
+ };
+ try {await Promise.all(Array.from({length: previews.lanes}, lane));} finally {previews.close();}
  let order = project.photos.reduce((m, p) => Math.max(m, p.order), -1) + 1;
- for (const file of files.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}))) {
-  if (signal?.cancel) break;
-  if (!isPhotoFile(file)) {state.skipped.push(file.name); state.done++; progress(state); continue;}
-  if (known.has(`${file.name}|${file.size}|${file.lastModified}`)) {state.skipped.push(file.name); state.done++; progress(state); continue;}
-  try {
-   const [img, meta] = await Promise.all([decodePhoto(file), readMeta(file)]);
-   const id = uid();
-   const proxySize = fit(img.width, img.height, PROXY_EDGE), thumbSize = fit(img.width, img.height, THUMB_EDGE);
-   const proxyCanvas = scaleTo(img, proxySize.w, proxySize.h);
-   const thumbCanvas = scaleTo(proxyCanvas, thumbSize.w, thumbSize.h);
-   const [proxy, thumb] = await Promise.all([canvasBlob(proxyCanvas, 'image/jpeg', .86), canvasBlob(thumbCanvas, 'image/jpeg', .8)]);
-   proxyCanvas.width = proxyCanvas.height = thumbCanvas.width = thumbCanvas.height = 0;
-   await putBlob(blobKey(project.id, 'proxy', id), proxy);
-   await putBlob(blobKey(project.id, 'thumb', id), thumb);
-   if (project.storeOriginals) await putBlob(blobKey(project.id, 'orig', id), file);
-   originals.set(id, file);
-   const path = pathOf(file);
-   const photo: Photo = {id, name: file.name, ...(path ? {path} : {}), size: file.size, modified: file.lastModified, type: file.type || 'image/jpeg', width: img.width, height: img.height,
-    taken: meta.taken, rating: meta.rating, favorite: false, role: roleFromKeywords(meta.keywords), tags: [], keywords: meta.keywords,
-    stored: project.storeOriginals, order: order++, ...(meta.profile ? {profile: meta.profile} : {})};
-   close(img);
-   added.push(photo);
-  } catch {state.failed.push(file.name);}
-  state.done++; progress(state);
- }
+ const added = results.filter((p): p is Photo => !!p);
+ for (const p of added) p.order = order++;
  return added;
+}
+async function importOne(project: Project, file: File, previews: PreviewMaker): Promise<Photo> {
+ const [made, meta] = await Promise.all([previews.make(file), readMeta(file)]);
+ const id = uid();
+ await putBlob(blobKey(project.id, 'proxy', id), made.proxy);
+ await putBlob(blobKey(project.id, 'thumb', id), made.thumb);
+ if (project.storeOriginals) await putBlob(blobKey(project.id, 'orig', id), file);
+ originals.set(id, file);
+ const path = pathOf(file);
+ return {id, name: file.name, ...(path ? {path} : {}), size: file.size, modified: file.lastModified, type: file.type || 'image/jpeg', width: made.width, height: made.height,
+  taken: meta.taken, rating: meta.rating, favorite: false, role: roleFromKeywords(meta.keywords), tags: [], keywords: meta.keywords,
+  stored: project.storeOriginals, order: 0, ...(meta.profile ? {profile: meta.profile} : {})};
 }
 
 /** Links originals chosen again (after a reload or a move) by file name and size; returns new paths
@@ -170,4 +153,4 @@ export async function decodeOriginal(project: Project, p: Photo): Promise<{image
  if (!proxy) throw new Error('missing');
  return {image: await decodePhoto(new File([proxy], p.name + '.jpg', {type: 'image/jpeg'})), original: false};
 }
-export { close as closeImage };
+export {closeImage};

@@ -4,6 +4,7 @@ export async function isHeicFile(file: Blob & {name?: string}): Promise<boolean>
  return /image\/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name ?? '') || (text.slice(4,8)==='ftyp' && /heic|heix|hevc|hevx|mif1|msf1/.test(text));
 }
 export type PhotoImage = HTMLImageElement | ImageBitmap;
+export function closeImage(img: PhotoImage) { if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) img.close(); }
 export function loadImage(blob: Blob): Promise<HTMLImageElement> {
  return new Promise((resolve,reject)=>{
   const url=URL.createObjectURL(blob),img=new Image();

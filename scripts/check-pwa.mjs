@@ -15,7 +15,7 @@ const sw=readFileSync('dist/sw.js','utf8');
 assert.match(sw,/cache\.match\(event\.request,\{ignoreVary:true\}\)/);
 vm.runInNewContext(sw,context);
 let pending;listeners.install({waitUntil:p=>pending=p});await pending;
-assert.ok(precached.includes('./index.html'));assert.ok(precached.includes('./album.html'));assert.ok(precached.some(p=>p.includes('jpeg.worker')));assert.ok(precached.some(p=>p.includes('heic-to')));
+assert.ok(precached.includes('./index.html'));assert.ok(precached.includes('./album.html'));assert.ok(precached.some(p=>p.includes('jpeg.worker')));assert.ok(precached.some(p=>p.includes('preview.worker')));assert.ok(precached.some(p=>p.includes('heic-to')));
 for(const url of precached)assert.ok(existsSync('dist/'+url.slice(2)),url);
 listeners.activate({waitUntil:p=>pending=p});await pending;assert.deepEqual(deleted,['lumitakeframe-old']);
 networkFails=true;listeners.fetch({request:{method:'GET',url:'https://example.com/lumitakeframe/',mode:'navigate'},respondWith:p=>pending=p});assert.equal(await pending,cached);

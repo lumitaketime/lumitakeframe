@@ -5,17 +5,21 @@ import {expect, type Page} from '@playwright/test';
 
 export interface FakeFile { name: string; mimeType: string; buffer: Buffer }
 
-/** EXIF APP1 segment with only DateTimeOriginal. */
-function exif(date: Date): Buffer {
+/** EXIF APP1 segment with DateTimeOriginal and, if given, an Orientation tag (6 = turn 90° clockwise). */
+function exif(date: Date, orientation?: number): Buffer {
  const p = (n: number) => String(n).padStart(2, '0');
  const text = `${date.getFullYear()}:${p(date.getMonth() + 1)}:${p(date.getDate())} ${p(date.getHours())}:${p(date.getMinutes())}:${p(date.getSeconds())}\0`;
- const tiff = Buffer.alloc(64);
+ const ifd0 = orientation ? 2 : 1, exifIfd = 8 + 2 + ifd0 * 12 + 4, dateAt = exifIfd + 18;
+ const tiff = Buffer.alloc(dateAt + 20);
  tiff.write('II', 0, 'latin1'); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4);
- // IFD0: one entry pointing at the Exif IFD.
- tiff.writeUInt16LE(1, 8); tiff.writeUInt16LE(0x8769, 10); tiff.writeUInt16LE(4, 12); tiff.writeUInt32LE(1, 14); tiff.writeUInt32LE(26, 18); tiff.writeUInt32LE(0, 22);
- // Exif IFD: DateTimeOriginal, 20 ASCII bytes stored at offset 44.
- tiff.writeUInt16LE(1, 26); tiff.writeUInt16LE(0x9003, 28); tiff.writeUInt16LE(2, 30); tiff.writeUInt32LE(20, 32); tiff.writeUInt32LE(44, 36); tiff.writeUInt32LE(0, 40);
- tiff.write(text, 44, 'latin1');
+ // IFD0: Orientation (a SHORT held in the entry), then the pointer to the Exif IFD.
+ tiff.writeUInt16LE(ifd0, 8);
+ let at = 10;
+ if (orientation) {tiff.writeUInt16LE(0x0112, at); tiff.writeUInt16LE(3, at + 2); tiff.writeUInt32LE(1, at + 4); tiff.writeUInt16LE(orientation, at + 8); at += 12;}
+ tiff.writeUInt16LE(0x8769, at); tiff.writeUInt16LE(4, at + 2); tiff.writeUInt32LE(1, at + 4); tiff.writeUInt32LE(exifIfd, at + 8); tiff.writeUInt32LE(0, at + 12);
+ // Exif IFD: DateTimeOriginal, 20 ASCII bytes.
+ tiff.writeUInt16LE(1, exifIfd); tiff.writeUInt16LE(0x9003, exifIfd + 2); tiff.writeUInt16LE(2, exifIfd + 4); tiff.writeUInt32LE(20, exifIfd + 6); tiff.writeUInt32LE(dateAt, exifIfd + 10); tiff.writeUInt32LE(0, exifIfd + 14);
+ tiff.write(text, dateAt, 'latin1');
  const body = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]);
  const head = Buffer.alloc(4); head.writeUInt16BE(0xffe1, 0); head.writeUInt16BE(body.length + 2, 2);
  return Buffer.concat([head, body]);
@@ -28,8 +32,10 @@ function xmp(rating: number): Buffer {
  return Buffer.concat([head, body]);
 }
 
-/** Makes `n` synthetic JPEGs: mostly landscape, every third portrait, shot over an afternoon. */
-export async function makePhotos(page: Page, n: number): Promise<FakeFile[]> {
+/** Makes `n` synthetic JPEGs: mostly landscape, every third portrait, shot over an afternoon.
+ *  Photos listed in `rotated` are stored landscape with EXIF Orientation 6, as cameras save
+ *  portrait shots, so they show as portrait. */
+export async function makePhotos(page: Page, n: number, rotated: number[] = []): Promise<FakeFile[]> {
  const jpegs: string[] = await page.evaluate(async count => {
   const out: string[] = [];
   for (let i = 0; i < count; i++) {
@@ -49,7 +55,7 @@ export async function makePhotos(page: Page, n: number): Promise<FakeFile[]> {
   const jpeg = Buffer.from(b64, 'base64');
   // Three scenes, an hour apart; a minute or two between shots within a scene.
   const at = new Date(start.getTime() + Math.floor(i / Math.ceil(n / 3)) * 3_600_000 + i * 90_000);
-  const buffer = Buffer.concat([jpeg.subarray(0, 2), exif(at), xmp([5, 3, 4, 2, 0, 4][i % 6]), jpeg.subarray(2)]);
+  const buffer = Buffer.concat([jpeg.subarray(0, 2), exif(at, rotated.includes(i) ? 6 : undefined), xmp([5, 3, 4, 2, 0, 4][i % 6]), jpeg.subarray(2)]);
   return {name: `TEST_${String(i + 1).padStart(4, '0')}.jpg`, mimeType: 'image/jpeg', buffer};
  });
 }
