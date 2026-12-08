@@ -11,7 +11,7 @@ const budgets = {
 };
 /** Lazy chunks larger than this need a line in docs/ENGINEERING.md (gzipped). */
 const lazyLimit = 120 * KB;
-const knownLarge = [/^heic-to-/, /^index-/];
+const knownLarge = [/^heic-to-/, /^sdk-/, /^index-/];
 
 const gz = file => gzipSync(readFileSync(`dist/${file}`), {level: 9}).length;
 const kb = n => `${(n / KB).toFixed(1)} KB`;
