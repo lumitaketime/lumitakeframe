@@ -34,9 +34,10 @@ function xmp(rating: number): Buffer {
 
 /** Makes `n` synthetic JPEGs: mostly landscape, every third portrait, shot over an afternoon.
  *  Photos listed in `rotated` are stored landscape with EXIF Orientation 6, as cameras save
- *  portrait shots, so they show as portrait. */
-export async function makePhotos(page: Page, n: number, rotated: number[] = []): Promise<FakeFile[]> {
- const jpegs: string[] = await page.evaluate(async count => {
+ *  portrait shots, so they show as portrait. `plain` leaves out the number, so the pixels do not
+ *  depend on the machine's fonts (for screenshot comparisons). */
+export async function makePhotos(page: Page, n: number, rotated: number[] = [], plain = false): Promise<FakeFile[]> {
+ const jpegs: string[] = await page.evaluate(async ([count, plain]) => {
   const out: string[] = [];
   for (let i = 0; i < count; i++) {
    const port = i % 3 === 2, c = document.createElement('canvas');
@@ -45,11 +46,12 @@ export async function makePhotos(page: Page, n: number, rotated: number[] = []):
    g.addColorStop(0, `hsl(${hue} 45% 45%)`); g.addColorStop(1, `hsl(${hue} 45% 80%)`);
    ctx.fillStyle = g; ctx.fillRect(0, 0, c.width, c.height);
    ctx.strokeStyle = '#fff'; ctx.lineWidth = 12; ctx.beginPath(); ctx.arc(c.width / 2, c.height / 2, Math.min(c.width, c.height) / 4, 0, Math.PI * 2); ctx.stroke();
-   ctx.fillStyle = '#fff'; ctx.font = 'bold 220px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i + 1), c.width / 2, c.height / 2);
+   if (plain) {ctx.fillStyle = `hsl(${(hue + 180) % 360} 50% 40%)`; ctx.fillRect(c.width * (.1 + (i % 4) * .2), c.height * .7, c.width * .15, c.height * .15);}
+   else {ctx.fillStyle = '#fff'; ctx.font = 'bold 220px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i + 1), c.width / 2, c.height / 2);}
    out.push(c.toDataURL('image/jpeg', .85).split(',')[1]);
   }
   return out;
- }, n);
+ }, [n, plain] as const);
  const start = new Date(2026, 9, 10, 13, 0, 0);
  return jpegs.map((b64, i) => {
   const jpeg = Buffer.from(b64, 'base64');
