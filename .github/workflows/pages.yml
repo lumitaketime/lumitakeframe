@@ -30,6 +30,7 @@ jobs:
       - run: pnpm test
       - run: pnpm run build
       - run: node scripts/check-pwa.mjs
+      - run: pnpm budget
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

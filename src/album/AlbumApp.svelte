@@ -2,7 +2,8 @@
  import {onMount} from 'svelte';
  import {store} from './store.svelte.ts';
  import {t, ui, loadPrefs, setWorkspace} from './i18n.svelte.ts';
- import {desktop} from './desktop.ts';
+ import {desktop, inApp} from './desktop.ts';
+ import {catchErrors} from './diagnostics.ts';
  import {drag} from './drag.svelte.ts';
  import {tagKey} from './tags.ts';
  import {initPresenter} from './presenter.svelte.ts';
@@ -35,11 +36,16 @@
   };
   // Save before the page goes away (closing the tab, switching apps on iPad).
   const hide = () => {if (document.visibilityState === 'hidden') void store.flush();};
+  // In a browser, closing the tab with edits not yet stored asks first (the Mac app saves on close).
+  const leave = (e: BeforeUnloadEvent) => {if (store.project && (store.dirty || store.saveError) && !inApp()) {void store.flush(); e.preventDefault();}};
+  // Errors nothing else caught are kept in Help › Diagnostics, with a short notice.
+  const stopErrors = catchErrors(() => store.notify(t('發生未預期的錯誤，已記錄在「說明 › 診斷資訊」。作品會繼續自動儲存。', 'Something went wrong; it was noted in Help › Diagnostics. Your work keeps saving.')));
   addEventListener('keydown', key);
   document.addEventListener('visibilitychange', hide);
   addEventListener('pagehide', hide);
+  addEventListener('beforeunload', leave);
   const stopMenu = desktop ? menu(desktop) : undefined;
-  return () => {stopPresenter(); stopMenu?.(); removeEventListener('keydown', key); document.removeEventListener('visibilitychange', hide); removeEventListener('pagehide', hide);};
+  return () => {stopPresenter(); stopMenu?.(); stopErrors(); removeEventListener('keydown', key); document.removeEventListener('visibilitychange', hide); removeEventListener('pagehide', hide); removeEventListener('beforeunload', leave);};
  });
  // Automatic appearance: dark while a project is open, the system's choice on the home screen.
  $effect(() => {setWorkspace(!!store.project);});

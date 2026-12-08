@@ -50,7 +50,15 @@ main() {
 
  step "下載程式原始碼 · Downloading the source"
  mkdir src
- curl -fL --progress-bar "https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz" | tar -xz -C src --strip-components 1
+ # The exact commit is fetched (and shown in the app's Help) when GitHub says which one is current.
+ local SHA
+ SHA=$(curl -fsSL -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/${REPO}/commits/${REF}" 2>/dev/null | head -c 40 || true)
+ if [[ "${SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+  curl -fL --progress-bar "https://github.com/${REPO}/archive/${SHA}.tar.gz" | tar -xz -C src --strip-components 1
+  export LUMITAKE_COMMIT="${SHA:0:7}"
+ else
+  curl -fL --progress-bar "https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz" | tar -xz -C src --strip-components 1
+ fi
  cd src
 
  step "安裝建置工具（約 1–3 分鐘）· Installing build tools"

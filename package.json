@@ -9,8 +9,11 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "budget": "node scripts/check-budget.mjs",
+    "e2e": "playwright test --trace off",
+    "verify": "pnpm check && pnpm test && pnpm build && node scripts/check-pwa.mjs && pnpm budget && pnpm e2e"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
@@ -20,7 +23,9 @@
     "svelte": "^5.60.2"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@sveltejs/vite-plugin-svelte": "^6.2.4",
+    "@types/node": "^24.19.4",
     "svelte-check": "^4.7.9",
     "typescript": "^5.9.3",
     "vite": "^7.3.8"

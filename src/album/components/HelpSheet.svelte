@@ -2,6 +2,7 @@
  // Help: the workflow in four steps, every shortcut, and the print words people trip over.
  import {t} from '../i18n.svelte.ts';
  import Icon from './Icon.svelte';
+ import {buildLabel, clearEntries, entries, summary} from '../diagnostics.ts';
 
  let {onclose, ontour}: {onclose: () => void; ontour?: () => void} = $props();
  const mac = typeof navigator !== 'undefined' && /Mac|iPad|iPhone/.test(navigator.platform || navigator.userAgent);
@@ -22,6 +23,14 @@
   [['⌥', '拖曳'], 'IG 貼文：拖曳時不對齊', 'Posts: drag without snapping'],
   [['?'], '開啟這份說明', 'Open this help'],
  ];
+ // Diagnostics: errors kept on this device, copied by hand when asking for help.
+ let errors = $state(entries().length);
+ let copied = $state(false);
+ async function copyReport() {
+  const text = await summary();
+  try {await navigator.clipboard.writeText(text); copied = true; setTimeout(() => copied = false, 2000);}
+  catch {prompt(t('複製這段文字', 'Copy this text'), text);}
+ }
  const words: [string, string, string, string][] = [
   ['出血', 'Bleed', '印刷後會被裁掉的外圍。滿版照片要延伸到這裡，裁切後才不會露白邊。', 'The outer band cut off after printing. Full-bleed photos must reach it so no white edge shows.'],
   ['安全邊界', 'Safe area', '文字和人臉放在這條線以內，就不會被裁到或太靠近邊緣。', 'Keep text and faces inside this line so nothing gets trimmed or crowds the edge.'],
@@ -71,6 +80,12 @@
     <dl class="help-words">
      {#each words as [zh, en, dz, de] (zh)}<dt>{t(zh, en)}</dt><dd>{t(dz, de)}</dd>{/each}
     </dl>
+    <h3>{t('診斷資訊', 'Diagnostics')}</h3>
+    <p class="hint" data-testid="help-diagnostics">{t('版本', 'Version')} {buildLabel()} · {errors ? t(`記錄了 ${errors} 個錯誤`, `${errors} error${errors > 1 ? 's' : ''} recorded`) : t('沒有錯誤記錄', 'No errors recorded')}。{t('記錄只存在這台裝置；回報問題時可以複製給開發者，送出前可先看過內容。', 'Kept only on this device; copy it into a bug report, after reading it over.')}</p>
+    <div class="row-buttons">
+     <button class="chip" onclick={copyReport} data-testid="help-copy-diagnostics"><Icon name={copied ? 'check' : 'copy'} size={14}/>{copied ? t('已複製', 'Copied') : t('複製診斷資訊', 'Copy diagnostics')}</button>
+     {#if errors}<button class="chip" onclick={() => {clearEntries(); errors = 0;}}>{t('清除記錄', 'Clear')}</button>{/if}
+    </div>
    </section>
   </div>
  </div>

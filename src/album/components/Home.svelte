@@ -9,6 +9,7 @@
  import * as db from '../db.ts';
  import {readPackage, writePackage} from '../package.ts';
  import {download} from '../export/files.ts';
+ import {buildLabel} from '../diagnostics.ts';
  import {pickFiles} from '../assets.ts';
 
  let projects = $state<Project[]>([]);
@@ -201,5 +202,5 @@
    {#if ipad}<p class="hint">{t('iPad：請從 Safari 分享選單「加入主畫面」使用，資料較不會被清除。', 'iPad: add this page to the Home Screen from the Safari share menu so data is kept.')}</p>{/if}
   </section>
  </main>
- <footer class="home-footer">{t('Lumitake Album · 所有處理都在本機完成', 'Lumitake Album · everything runs on this device')}</footer>
+ <footer class="home-footer">{t('Lumitake Album · 所有處理都在本機完成', 'Lumitake Album · everything runs on this device')} · <span data-testid="build">{buildLabel()}</span></footer>
 </div>

@@ -4,3 +4,5 @@ dist/
 .DS_Store
 *.HEIC
 *.heic
+test-results/
+playwright-report/

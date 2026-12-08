@@ -8,6 +8,8 @@ import {ALBUM_PRESETS, copySpec, geometry} from './units.ts';
 import * as db from './db.ts';
 import {closeCache, openCache} from './cache.svelte.ts';
 import {findOnDisk, forgetOriginals} from './images.ts';
+import {report} from './diagnostics.ts';
+import {inApp} from './desktop.ts';
 
 export type Selection =
  | {t: 'block'; id: string}
@@ -26,6 +28,16 @@ const emptyUser = (): UserData => ({specs: [], presets: [], pinned: [], defaults
 export type View = 'planner' | 'designer';
 /** Undo history keeps at most this many characters of project JSON, so big projects stay light. */
 const HISTORY_CHARS = 60_000_000;
+/** Asks the browser once to keep this site's data under storage pressure, when work worth keeping
+ *  starts (a new project). Chrome and Edge decide on their own; Firefox asks the user. */
+async function keepData() {
+ if (inApp()) return; // The Mac app's storage is its own.
+ try {
+  // Diagnostics show the outcome (Help › Diagnostics › Copy); a refusal is not an error.
+  const info = await db.storageInfo();
+  if (info && !info.persisted) await db.askPersistence();
+ } catch {/* not available */}
+}
 class Store {
  project = $state<Project | null>(null);
  /** Id of the design, wall or show being edited. */
@@ -57,6 +69,10 @@ class Store {
  user = $state<UserData>(emptyUser());
  saving = $state(false);
  savedAt = $state(0);
+ /** Why the last save failed ('full' when storage is out of space), until a save succeeds. */
+ saveError = $state<'' | 'full' | 'failed'>('');
+ /** Edits not yet written to storage. */
+ dirty = $state(false);
  message = $state<{text: string; undo?: boolean} | null>(null);
  canUndo = $state(false);
  canRedo = $state(false);
@@ -65,6 +81,8 @@ class Store {
  private future: string[] = [];
  private last = '';
  private timer: ReturnType<typeof setTimeout> | undefined;
+ private retry: ReturnType<typeof setTimeout> | undefined;
+ private failures = 0;
 
  get design(): Design | undefined { return this.project?.designs.find(d => d.id === this.currentId); }
  get wall(): Wall | undefined { return this.project?.walls.find(w => w.id === this.currentId); }
@@ -108,6 +126,7 @@ class Store {
   const p = newProject(name);
   p.storeOriginals = storeOriginals;
   await db.saveProject(p);
+  void keepData();
   return p.id;
  }
  async close() {
@@ -172,16 +191,31 @@ class Store {
   } else if (!items.some(i => i.id === s.id)) this.selection = null;
  }
  private schedule() {
+  this.dirty = true;
   clearTimeout(this.timer);
   this.timer = setTimeout(() => void this.flush(), 700);
  }
+ /** Writes the project now. A failed save stays marked (see saveError) and is retried, sooner
+  *  after the first failure and then less often, until one succeeds. */
  async flush() {
-  clearTimeout(this.timer);
+  clearTimeout(this.timer); clearTimeout(this.retry);
   if (!this.project) return;
   this.saving = true;
-  try {await db.saveProject($state.snapshot(this.project) as Project); this.savedAt = Date.now();}
-  catch {this.notify('儲存失敗：裝置空間可能不足 · Saving failed: storage may be full');}
-  finally {this.saving = false;}
+  this.dirty = false;
+  try {
+   await db.saveProject($state.snapshot(this.project) as Project);
+   this.savedAt = Date.now();
+   if (this.saveError) this.notify('已重新儲存 · Saved again');
+   this.saveError = ''; this.failures = 0;
+  } catch (e) {
+   this.dirty = true;
+   this.failures++;
+   const full = (e as {name?: string})?.name === 'QuotaExceededError' || /quota|space/i.test(String((e as {message?: string})?.message ?? ''));
+   this.saveError = full ? 'full' : 'failed';
+   report(e, 'save');
+   if (this.failures === 1) this.notify(full ? '儲存失敗：裝置空間不足。請清出空間或匯出備份，會自動重試 · Saving failed: storage is full. Free some space or export a backup; it will retry.' : '儲存失敗，會自動重試 · Saving failed; it will retry.');
+   this.retry = setTimeout(() => void this.flush(), Math.min(60_000, 5_000 * 2 ** (this.failures - 1)));
+  } finally {this.saving = false;}
  }
  notify(text: string, undo = false) {
   this.message = {text, undo};

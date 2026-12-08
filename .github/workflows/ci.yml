@@ -1,0 +1,60 @@
+name: CI
+# Every push and pull request: types, unit tests, build, offline shell, size budget and the
+# end-to-end tests in Chromium. The Mac app installs from the branch head, so a red run here
+# means the next install may break.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.19.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --prod --audit-level high
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm build
+      - run: node scripts/check-pwa.mjs
+      - run: pnpm budget
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e
+        env:
+          CI: '1'
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
+  desktop:
+    # The Mac app's own dependencies install from their lockfile and its main process parses.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npx -y pnpm@10.28.0 install --frozen-lockfile --ignore-scripts
+        working-directory: desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: node --check main.cjs && node --check preload.cjs && bash -n install-mac.sh
+        working-directory: desktop

@@ -10,7 +10,10 @@ for(const icon of album.icons)assert.ok(existsSync('dist/'+icon.src));
 const listeners={},deleted=[];let precached=[],networkFails=false;
 const cached={offline:true},cachedAlbum={offline:'album'};
 const context={URL,Promise,self:{location:{origin:'https://example.com'},registration:{scope:'https://example.com/lumitakeframe/'},addEventListener:(name,fn)=>listeners[name]=fn},caches:{open:async()=>({addAll:async urls=>{precached=urls;},match:async request=>request==='./index.html'?cached:request?.url?.endsWith('/album.html')?cachedAlbum:undefined}),keys:async()=>['lumitakeframe-old','another-app'],delete:async key=>deleted.push(key)},fetch:async()=>{if(networkFails)throw Error('offline');return {online:true};}};
-vm.runInNewContext(readFileSync('dist/sw.js','utf8'),context);
+const sw=readFileSync('dist/sw.js','utf8');
+// Servers may send Vary: Origin; matching hashed assets must ignore it or the app fails offline.
+assert.match(sw,/cache\.match\(event\.request,\{ignoreVary:true\}\)/);
+vm.runInNewContext(sw,context);
 let pending;listeners.install({waitUntil:p=>pending=p});await pending;
 assert.ok(precached.includes('./index.html'));assert.ok(precached.includes('./album.html'));assert.ok(precached.some(p=>p.includes('jpeg.worker')));assert.ok(precached.some(p=>p.includes('heic-to')));
 for(const url of precached)assert.ok(existsSync('dist/'+url.slice(2)),url);
