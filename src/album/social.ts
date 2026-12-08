@@ -445,12 +445,16 @@ export function imageFeatures(rgba: ArrayLike<number>, w: number, h: number): Ph
  }
  return {sharp: Math.log1p(Math.max(0, variance)), light: N ? sum / N / 255 : .5, clip: N ? clip / N : 0, color, hash, warm: myb / 255};
 }
+const BITS = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
+/** Hex digit value for a char code, or -1. */
+const nibble = (c: number) => c >= 48 && c <= 57 ? c - 48 : c >= 97 && c <= 102 ? c - 87 : c >= 65 && c <= 70 ? c - 55 : -1;
 export function hashDistance(a: string, b: string): number {
  if (!a || !b || a.length !== b.length) return 64;
  let d = 0;
  for (let i = 0; i < a.length; i++) {
-  let x = parseInt(a[i], 16) ^ parseInt(b[i], 16);
-  while (x) {d += x & 1; x >>= 1;}
+  const x = nibble(a.charCodeAt(i)), y = nibble(b.charCodeAt(i));
+  if (x < 0 || y < 0) {let z = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (z) {d += z & 1; z >>= 1;} continue;}
+  d += BITS[x ^ y];
  }
  return d;
 }
@@ -544,22 +548,31 @@ export function pickLocal(r: Omit<PickRequest, 'ratio' | 'brief'>, aspectOf: Asp
   const top = inSeg.reduce((a, b) => score(b) > score(a) ? b : a);
   chosen.push(top); remaining.delete(top);
  }
+ // Greedy fill: each photo's closeness to the chosen ones (in time or look) is kept up to date as
+ // photos are chosen, so the fill costs count × pool rather than count² × pool.
+ const hash = (p: Photo) => r.features.get(p.id)?.hash ?? '';
+ const sim = (p: Photo, q: Photo) => Math.exp(-Math.abs(timeOf(p) - timeOf(q)) / spacing) * .8 + (hashDistance(hash(p), hash(q)) <= 12 ? .5 : 0);
+ const near = new Map<Photo, number>();
+ const isPort = new Map<Photo, boolean>();
+ for (const p of remaining) {
+  let n = 0;
+  for (const q of chosen) n = Math.max(n, sim(p, q));
+  near.set(p, n); isPort.set(p, shapeOf(aspectOf(p.id)) === 'port');
+ }
+ let ports = portraits();
  while (chosen.length < limit) {
   let top: Photo | undefined, topV = -Infinity;
+  const share = chosen.length ? ports / chosen.length : 0;
   for (const p of remaining) {
-   let near = 0;
-   for (const q of chosen) {
-    const sim = Math.exp(-Math.abs(timeOf(p) - timeOf(q)) / spacing) * .8 + (hashDistance(r.features.get(p.id)?.hash ?? '', r.features.get(q.id)?.hash ?? '') <= 12 ? .5 : 0);
-    near = Math.max(near, sim);
-   }
-   const port = shapeOf(aspectOf(p.id)) === 'port';
-   const share = chosen.length ? portraits() / chosen.length : 0;
+   const port = isPort.get(p)!;
    const mix = port && share < want ? .3 : !port && share > want ? .15 : 0;
-   const v = score(p) - 1.2 * near + mix + rng() * .05;
+   const v = score(p) - 1.2 * near.get(p)! + mix + rng() * .05;
    if (v > topV) {topV = v; top = p;}
   }
   if (!top) break;
   chosen.push(top); remaining.delete(top);
+  if (isPort.get(top)) ports++;
+  for (const p of remaining) near.set(p, Math.max(near.get(p)!, sim(p, top)));
  }
  const cover = chosen.reduce((a, b) => score(b) + (shapeOf(aspectOf(b.id)) !== 'land' ? .3 : 0) > score(a) + (shapeOf(aspectOf(a.id)) !== 'land' ? .3 : 0) ? b : a);
  const late = chosen.filter(p => p !== cover && timeOf(p) >= t0 + span * .65);

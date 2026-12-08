@@ -237,3 +237,32 @@ test('Claude answers are mapped back to photo ids, cleaned and topped up', async
  assert.ok(content[2].type === 'image');
  assert.equal(PICK_SCHEMA.additionalProperties, false);
 });
+
+test('hash distance counts differing bits, upper or lower case', () => {
+ const naive = (a: string, b: string) => {let d = 0; for (let i = 0; i < a.length; i++) {let x = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (x) {d += x & 1; x >>= 1;}} return d;};
+ let s = 3; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+ for (let k = 0; k < 200; k++) {
+  const a = Array.from({length: 16}, () => Math.floor(rnd() * 16).toString(16)).join('');
+  const b = Array.from({length: 16}, () => Math.floor(rnd() * 16).toString(16)).join('');
+  assert.equal(hashDistance(a, b), naive(a, b));
+  assert.equal(hashDistance(a.toUpperCase(), b), naive(a, b));
+ }
+ assert.equal(hashDistance('', 'ff'), 64);
+ assert.equal(hashDistance('f', 'ff'), 64);
+});
+
+test('the smart pick stays fast and repeatable on a big shoot', () => {
+ const n = 800;
+ let s = 11; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+ const pool = photos(n, () => rnd() < .35 ? 'port' : 'land').map((p, i) => ({...p, rating: Math.floor(rnd() * 6), taken: 1_000_000 + i * 40_000}));
+ const hex = () => Array.from({length: 16}, () => Math.floor(rnd() * 16).toString(16)).join('');
+ const features = new Map(pool.map(p => [p.id, {sharp: rnd() * 5, light: .5, clip: 0, color: rnd(), hash: hex()}]));
+ const aspect = aspectFor(pool);
+ const t = performance.now();
+ const a = pickLocal({pool, count: 220, style: 'editorial', features, seed: 5, lang: 'en'}, aspect);
+ const ms = performance.now() - t;
+ assert.equal(a.ids.length, 220);
+ assert.equal(new Set(a.ids).size, 220);
+ assert.ok(ms < 2000, `picking 220 of ${n} took ${ms.toFixed(0)} ms`);
+ assert.deepEqual(pickLocal({pool, count: 220, style: 'editorial', features, seed: 5, lang: 'en'}, aspect).ids, a.ids);
+});

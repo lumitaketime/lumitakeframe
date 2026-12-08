@@ -75,7 +75,13 @@ class Store {
   if (this.spreadIndex === -1) return d.cover;
   return d.spreads[Math.min(this.spreadIndex, d.spreads.length - 1)];
  }
- photo(id: string): Photo | undefined { return this.project?.photos.find(p => p.id === id); }
+ /** Photos by id, rebuilt only when photos are added, removed or replaced (not when one is edited). */
+ #byId = $derived.by(() => {
+  const m = new Map<string, Photo>();
+  for (const p of this.project?.photos ?? []) if (!m.has(p.id)) m.set(p.id, p);
+  return m;
+ });
+ photo(id: string): Photo | undefined { return this.#byId.get(id); }
  aspectOf = (id: string) => {const p = this.photo(id); return p ? p.width / p.height : 1.5;};
  sizeOf = (id: string) => {const p = this.photo(id); return p ? {w: p.width, h: p.height} : {w: 3, h: 2};};
 
