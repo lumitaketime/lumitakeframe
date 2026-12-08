@@ -1,9 +1,10 @@
 <script lang="ts">
  // Slideshow editor: slides from photos, album spreads and wall art, timed to music beats,
- // with a live preview and MP4 export.
- import {onMount} from 'svelte';
- import type {Show, Slide} from '../model.ts';
- import {uid} from '../model.ts';
+ // with a live preview, full-screen playback and MP4 export. A show is either full-screen slides
+ // or a photo wall: framed prints on a painted wall that slides past or swaps prints with a fade.
+ import {onMount, untrack} from 'svelte';
+ import type {PhotoWall, Show, Slide} from '../model.ts';
+ import {photoWall, uid} from '../model.ts';
  import {store} from '../store.svelte.ts';
  import {t} from '../i18n.svelte.ts';
  import {assetUrls, images, thumbUrls} from '../cache.svelte.ts';
@@ -13,6 +14,8 @@
  import {download} from '../export/exporter.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
  import {live} from '../presenter.svelte.ts';
+ import {FRAMES, FRAME_SETS, frameSwatch} from '../frames.ts';
+ import Icon from './Icon.svelte';
 
  const show = $derived(store.show!);
  const project = $derived(store.project!);
@@ -43,7 +46,9 @@
   const ro = new ResizeObserver(([e]) => size = {w: e.contentRect.width - 16, h: e.contentRect.height - 16});
   ro.observe(stage!);
   const off = dropTarget({el: () => strip, over, leave: () => insertAt = null, drop});
-  return () => {ro.disconnect(); off(); stop(); live.playback = undefined;};
+  // A new photo wall starts with the best photos already hung.
+  if (show.style === 'wall' && !show.slides.length && project.photos.length) addPhotos();
+  return () => {ro.disconnect(); off(); stop(); live.playback = undefined; if (store.theater) store.theater = false;};
  });
  // The client screen plays the same slideshow on this window's clock; the music stays here.
  const share = () => {live.playback = {show: show.id, playing, time, at: Date.now()};};
@@ -54,19 +59,102 @@
   for (const [id] of sources) if (!show.slides.some(s => s.id === id)) sources.delete(id);
   void prepareSlides(project, $state.snapshot(show) as Show, 1280, sources, () => prepared++);
  });
+ // Size the preview when its space changes, and repaint when the show or its pictures do; playback
+ // paints each frame itself, so the canvas is not reallocated on every tick.
  $effect(() => {
   if (!canvas) return;
-  void prepared; void JSON.stringify(show);
   const dpr = Math.min(2, devicePixelRatio || 1);
   canvas.width = Math.round(view.w * dpr); canvas.height = Math.round(view.h * dpr);
-  paint();
+  untrack(paint);
+ });
+ $effect(() => {
+  void prepared; void JSON.stringify(show); void tl; void store.user.studio;
+  untrack(paint);
  });
  function paint() {
-  const ctx = canvas?.getContext('2d');
-  if (!ctx || !canvas) return;
-  ctx.setTransform(canvas.width / aspect.w, 0, 0, canvas.height / aspect.h, 0, 0);
-  drawFrame(ctx, aspect.w, aspect.h, show, tl, Math.min(time, Math.max(0, tl.total - .001)), sources, store.user.studio, project.name);
+  const c = full ? fullCanvas : canvas, ctx = c?.getContext('2d');
+  if (!ctx || !c) return;
+  const at = Math.min(time, Math.max(0, tl.total - .001));
+  if (!full) {
+   ctx.setTransform(c.width / aspect.w, 0, 0, c.height / aspect.h, 0, 0);
+   drawFrame(ctx, aspect.w, aspect.h, show, tl, at, sources, store.user.studio, project.name);
+   return;
+  }
+  // Full screen: landscape shows fill a landscape screen; others keep their shape, centred on black.
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, c.width, c.height);
+  if (aspect.w > aspect.h && c.width > c.height) {
+   const k = Math.min(c.width, c.height) / 1080;
+   ctx.setTransform(k, 0, 0, k, 0, 0);
+   drawFrame(ctx, c.width / k, c.height / k, show, tl, at, sources, store.user.studio, project.name);
+  } else {
+   const k = Math.min(c.width / aspect.w, c.height / aspect.h);
+   ctx.setTransform(k, 0, 0, k, (c.width - aspect.w * k) / 2, (c.height - aspect.h * k) / 2);
+   drawFrame(ctx, aspect.w, aspect.h, show, tl, at, sources, store.user.studio, project.name);
+  }
  }
+
+ // Full-screen playback (Tab, the ⋯ menu or the button by the time): music and the preview
+ // window follow as in the editor; Esc leaves.
+ const full = $derived(store.theater && show.slides.length > 0);
+ let fullCanvas: HTMLCanvasElement | undefined = $state();
+ let fullEl: HTMLDivElement | undefined = $state();
+ // Keys go to the player, not to the button that opened it.
+ $effect(() => {fullEl?.focus();});
+ let winW = $state(1280), winH = $state(800);
+ let idle = $state(false), idleTimer = 0, entered = false;
+ let loop = $state(localStorage.getItem('show-loop') === '1');
+ function wake() {
+  idle = false; clearTimeout(idleTimer);
+  idleTimer = window.setTimeout(() => {if (playing) idle = true;}, 2500);
+ }
+ $effect(() => {
+  if (!full) return;
+  untrack(() => {
+   entered = false;
+   document.documentElement.requestFullscreen?.().then(() => {entered = true;}).catch(() => undefined);
+   if (!playing) play();
+   wake();
+  });
+  const key = (e: KeyboardEvent) => {
+   const onControl = !!(e.target as HTMLElement)?.closest?.('button, input, select');
+   if (e.key === 'Escape') {e.preventDefault(); store.theater = false;}
+   else if (e.key === ' ' && !onControl) {e.preventDefault(); if (playing) stop(); else play();}
+   else if (e.key === 'ArrowRight' && !onControl) {e.preventDefault(); step(1);}
+   else if (e.key === 'ArrowLeft' && !onControl) {e.preventDefault(); step(-1);}
+   else return;
+   wake();
+  };
+  // Esc in a browser's full screen leaves it without a key event; leave playback with it.
+  const screen = () => {if (!document.fullscreenElement && entered) store.theater = false;};
+  addEventListener('keydown', key, true);
+  document.addEventListener('fullscreenchange', screen);
+  return () => {
+   removeEventListener('keydown', key, true);
+   document.removeEventListener('fullscreenchange', screen);
+   clearTimeout(idleTimer); idle = false;
+   untrack(() => {
+    stop();
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    queueMicrotask(paint);
+   });
+  };
+ });
+ $effect(() => {
+  if (!fullCanvas) return;
+  void prepared; void JSON.stringify(show);
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  fullCanvas.width = Math.round(winW * dpr); fullCanvas.height = Math.round(winH * dpr);
+  untrack(paint);
+ });
+ /** Next or previous slide; back first returns to the start of the current one. */
+ function step(d: number) {
+  if (!show.slides.length) return;
+  const i = Math.max(0, slideAt(tl, time));
+  const target = d < 0 && time - (tl.starts[i] ?? 0) > 1.5 ? i : Math.max(0, Math.min(show.slides.length - 1, i + d));
+  seek(tl.starts[target] ?? 0);
+ }
+ function toggleLoop() { loop = !loop; localStorage.setItem('show-loop', loop ? '1' : '0'); }
 
  // Preview playback; music plays through audio elements one track after another.
  let audio: HTMLAudioElement | null = null, raf = 0, clock = 0, trackStart = 0;
@@ -97,7 +185,10 @@
    if (!playing) return;
    time = audio && !audio.paused ? trackStart + audio.currentTime : (performance.now() - clock) / 1000;
    if (audio && !audio.paused) clock = performance.now() - time * 1000;
-   if (time >= tl.total) {time = tl.total; stop(); return;}
+   if (time >= tl.total) {
+    if (loop && full) {stop(); time = 0; play(); return;}
+    time = tl.total; stop(); paint(); if (full) wake(); return;
+   }
    // Correct the client's clock now and then, since the music clock leads.
    if (performance.now() - shared > 1000) {shared = performance.now(); share();}
    paint();
@@ -131,7 +222,8 @@
   const list = ids.length ? ids : sortPhotos(project.photos, 'date').slice(0, 40).map(p => p.id);
   if (!list.length) {store.notify(t('先匯入照片', 'Import photos first')); return;}
   store.edit(() => {show.slides.push(...list.map((photo): Slide => ({id: uid(), t: 'photo', photo, fit: 'contain'})));});
-  store.notify(store.photoSel.length ? t(`已加入選取的 ${list.length} 張照片`, `Added ${list.length} selected photos`) : t(`已加入 ${list.length} 張高星等或最愛照片`, `Added ${list.length} top-rated or favourite photos`));
+  const n = list.length;
+  store.notify(store.photoSel.length ? t(`已加入選取的 ${n} 張照片`, `Added ${n} selected photos`) : ids.length ? t(`已加入 ${n} 張高星等或最愛照片`, `Added ${n} top-rated or favourite photos`) : t(`已依拍攝時間加入 ${n} 張照片`, `Added ${n} photos by date`));
  }
  function addDesign(id: string) {
   const d = project.designs.find(x => x.id === id);
@@ -146,8 +238,8 @@
  }
  function remove(id: string) { store.edit(() => {show.slides = show.slides.filter(s => s.id !== id);}); if (selected === id) selected = null; }
  function saveTemplate() {
-  const {aspect: a, mode, pattern, speed, duration, match, transition, fade, kenburns, bg, ink} = $state.snapshot(show) as Show;
-  store.user.showTemplates.push({id: uid(), name: templateName.trim() || t('我的幻燈片範本', 'My slideshow template'), show: {aspect: a, mode, pattern, speed, duration, match, transition, fade, kenburns, bg, ink}});
+  const {aspect: a, mode, pattern, speed, duration, match, transition, fade, kenburns, bg, ink, style, wall} = $state.snapshot(show) as Show;
+  store.user.showTemplates.push({id: uid(), name: templateName.trim() || t('我的幻燈片範本', 'My slideshow template'), show: {aspect: a, mode, pattern, speed, duration, match, transition, fade, kenburns, bg, ink, style: style ?? 'slides', ...(wall ? {wall} : {})}});
   void store.saveUser(); templateName = '';
   store.notify(t('已儲存範本', 'Template saved'));
  }
@@ -171,7 +263,21 @@
  const patterns = [['all', '每一拍', 'Every beat'], ['skip4', '跳過第 4 拍', 'Skip beat 4'], ['b13', '第 1、3 拍', 'Beats 1 & 3'], ['b24', '第 2、4 拍', 'Beats 2 & 4'], ['b12', '第 1、2 拍', 'Beats 1 & 2'], ['skip1', '跳過第 1 拍', 'Skip beat 1']] as const;
  const speeds = [[1, '很快', 'Very fast'], [.5, '快', 'Fast'], [.33, '中', 'Medium'], [.25, '慢', 'Slow']] as const;
  const designName = (id: string) => project.designs.find(d => d.id === id)?.name ?? '';
+
+ // Photo wall settings.
+ const pw = $derived(show.style === 'wall' ? show.wall ?? photoWall() : undefined);
+ function setStyle(style: 'slides' | 'wall') {
+  store.edit(() => {show.style = style; if (style === 'wall' && !show.wall) show.wall = photoWall();});
+  if (style === 'wall' && !show.slides.length && project.photos.length) addPhotos();
+ }
+ function setWall(change: Partial<PhotoWall>) { store.edit(() => {show.wall = {...(show.wall ?? photoWall()), ...change};}); }
+ const WALL_COLORS = [['#ece9e3', '暖白', 'Warm white'], ['#f4f3f0', '純白', 'White'], ['#dad6cf', '淺灰', 'Light grey'], ['#e3d8c7', '米色', 'Beige'],
+  ['#b9c1b0', '鼠尾草綠', 'Sage'], ['#aab6c0', '霧藍', 'Mist blue'], ['#3b3c3e', '炭灰', 'Charcoal'], ['#26303b', '深藍', 'Navy'], ['#2e3a32', '墨綠', 'Forest']] as const;
+ const swatchMode = $derived(pw?.mat ?? 'auto'), swatchWall = $derived(pw?.color ?? '#ece9e3');
+ const swatchUrls = $derived(pw ? Object.fromEntries(FRAMES.map(f => [f.id, frameSwatch(f, swatchMode, swatchWall)])) : {});
 </script>
+
+<svelte:window bind:innerWidth={winW} bind:innerHeight={winH}/>
 
 <div class="show-editor">
  <div class="show-main">
@@ -183,6 +289,7 @@
    <span class="time">{clock2(time)} / {clock2(tl.total)}</span>
    <input type="range" min="0" max={Math.max(.1, tl.total)} step=".01" value={time} oninput={e => seek(+e.currentTarget.value)} aria-label={t('時間', 'Time')}/>
    <span class="muted">{show.slides.length} {t('張投影片', 'slides')}{tl.music ? ` · ${t('音樂', 'music')} ${clock2(tl.music)}` : ''}</span>
+   <button class="chip full-btn" onclick={() => store.theater = true} disabled={!show.slides.length} title={t('全螢幕播放 (Tab)', 'Play full screen (Tab)')}><Icon name="expand" size={15}/>{t('全螢幕播放', 'Full screen')}</button>
   </div>
   <div class="slide-strip" bind:this={strip}>
    {#each show.slides as s, i (s.id)}
@@ -211,7 +318,7 @@
     {#if slide.t === 'title'}
      <label class="field">{t('標題', 'Title')}<input bind:value={slide.title} onchange={() => store.commit()} placeholder={project.name}/></label>
      <label class="field">{t('副標', 'Subtitle')}<input bind:value={slide.sub} onchange={() => store.commit()}/></label>
-    {:else if slide.t === 'photo'}
+    {:else if slide.t === 'photo' && !pw}
      <div class="seg"><button class:on={slide.fit === 'contain'} onclick={() => store.edit(() => {slide.fit = 'contain';})}>{t('完整顯示', 'Fit')}</button><button class:on={slide.fit === 'cover'} onclick={() => store.edit(() => {slide.fit = 'cover';})}>{t('填滿畫面', 'Fill')}</button></div>
     {:else if slide.t === 'spread'}<p class="hint">{designName(slide.design)}</p>{/if}
     <div class="row-buttons wrap">
@@ -261,11 +368,44 @@
   </section>
   <section>
    <h3>{t('樣式', 'Style')}</h3>
+   <div class="seg" role="group" aria-label={t('樣式', 'Style')}>
+    <button class:on={!pw} onclick={() => setStyle('slides')}>{t('幻燈片', 'Slides')}</button>
+    <button class:on={!!pw} onclick={() => setStyle('wall')} data-testid="style-wall"><Icon name="frames" size={14}/>{t('相片牆', 'Photo wall')}</button>
+   </div>
    <label class="field">{t('畫面比例', 'Aspect')}<select bind:value={show.aspect} onchange={() => store.commit()}>{#each Object.keys(ASPECTS) as a (a)}<option value={a}>{a}{a === '9:16' ? t('（手機直式）', ' (phone)') : ''}</option>{/each}</select></label>
+   {#if pw}
+    <div class="seg" role="group" aria-label={t('動態', 'Motion')}>
+     <button class:on={pw.motion === 'slide'} onclick={() => setWall({motion: 'slide'})}>{t('牆面滑動', 'Slide along')}</button>
+     <button class:on={pw.motion === 'fade'} onclick={() => setWall({motion: 'fade'})}>{t('淡入淡出', 'Fade')}</button>
+    </div>
+    {#if pw.motion === 'fade'}<label class="field">{t('換框速度', 'Swap length')} <span>{(show.fade * 1.6).toFixed(1)}s</span><input type="range" min=".3" max="2" step=".1" bind:value={show.fade} onchange={() => store.commit()}/></label>{/if}
+    <div class="field-title">{t('相框', 'Frames')}</div>
+    <div class="pw-sets" role="group" aria-label={t('相框組合', 'Frame sets')}>
+     {#each FRAME_SETS as fs (fs.id)}<button class="chip" class:on={pw.frames === fs.id} onclick={() => setWall({frames: fs.id})}>{t(fs.zh, fs.en)}</button>{/each}
+    </div>
+    <div class="pw-frames" data-testid="pw-frames">
+     {#each FRAMES as f (f.id)}
+      <button class="pw-frame" class:on={pw.frames === f.id} class:in-set={FRAME_SETS.find(s => s.id === pw.frames)?.frames.includes(f.id)} onclick={() => setWall({frames: f.id})} title={t(f.zh, f.en)}>
+       <img src={swatchUrls[f.id]} alt=""/><span>{t(f.zh, f.en)}</span>
+      </button>
+     {/each}
+    </div>
+    <div class="seg small" role="group" aria-label={t('卡紙', 'Mat')}>
+     <button class:on={pw.mat === 'auto'} onclick={() => setWall({mat: 'auto'})}>{t('卡紙：依相框', 'Mat: per frame')}</button>
+     <button class:on={pw.mat === 'on'} onclick={() => setWall({mat: 'on'})}>{t('都加', 'All')}</button>
+     <button class:on={pw.mat === 'off'} onclick={() => setWall({mat: 'off'})}>{t('不加', 'None')}</button>
+    </div>
+    <div class="field-title">{t('牆面', 'Wall')}</div>
+    <div class="wall-colors">
+     {#each WALL_COLORS as [c, zh, en] (c)}<button class="wall-color" class:on={pw.color === c} style:background={c} onclick={() => setWall({color: c})} title={t(zh, en)} aria-label={t(zh, en)}></button>{/each}
+     <input type="color" value={pw.color} onchange={e => setWall({color: e.currentTarget.value})} aria-label={t('自訂牆面顏色', 'Custom wall colour')}/>
+    </div>
+   {:else}
    <label class="field">{t('轉場', 'Transition')}<select bind:value={show.transition} onchange={() => store.commit()}><option value="fade">{t('交叉淡化', 'Crossfade')}</option><option value="black">{t('淡入黑場', 'Dip to black')}</option><option value="cut">{t('直接切換', 'Cut')}</option></select></label>
    {#if show.transition !== 'cut'}<label class="field">{t('轉場長度', 'Transition length')} <span>{show.fade.toFixed(1)}s</span><input type="range" min=".2" max="2" step=".1" bind:value={show.fade} onchange={() => store.commit()}/></label>{/if}
    <label class="toggle"><input type="checkbox" bind:checked={show.kenburns} onchange={() => store.commit()}/> {t('緩慢推移（Ken Burns）', 'Slow pan and zoom')}</label>
    <div class="color-row"><span>{t('背景', 'Background')}</span><input type="color" bind:value={show.bg} onchange={() => store.commit()}/><span>{t('文字', 'Text')}</span><input type="color" bind:value={show.ink} onchange={() => store.commit()}/></div>
+   {/if}
    {#if store.user.showTemplates.length}
     <select onchange={e => {useTemplate(e.currentTarget.value); e.currentTarget.value = '';}} aria-label={t('套用範本', 'Use template')}>
      <option value="">{t('套用已存範本…', 'Use a saved template…')}</option>
@@ -285,3 +425,18 @@
   </section>
  </aside>
 </div>
+
+{#if full}
+ <div class="show-full" class:idle bind:this={fullEl} role="dialog" aria-modal="true" aria-label={t('全螢幕播放', 'Full-screen playback')} tabindex="-1" onpointermove={wake} onpointerdown={wake} data-testid="show-full">
+  <canvas bind:this={fullCanvas}></canvas>
+  <div class="show-full-bar">
+   <button class="icon-btn" onclick={() => step(-1)} aria-label={t('上一張', 'Previous')}><Icon name="left"/></button>
+   <button class="icon-btn" onclick={() => playing ? stop() : play()} aria-label={playing ? t('暫停', 'Pause') : t('播放', 'Play')}>{playing ? '❚❚' : '▶'}</button>
+   <button class="icon-btn" onclick={() => step(1)} aria-label={t('下一張', 'Next')}><Icon name="right"/></button>
+   <span class="time">{clock2(time)} / {clock2(tl.total)}</span>
+   <input type="range" min="0" max={Math.max(.1, tl.total)} step=".01" value={time} oninput={e => seek(+e.currentTarget.value)} aria-label={t('時間', 'Time')}/>
+   <button class="chip" class:on={loop} onclick={toggleLoop} aria-pressed={loop}>{t('循環播放', 'Loop')}</button>
+   <button class="chip" onclick={() => store.theater = false}>{t('離開 (Esc)', 'Exit (Esc)')}</button>
+  </div>
+ </div>
+{/if}

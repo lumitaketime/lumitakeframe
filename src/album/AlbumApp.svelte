@@ -31,7 +31,8 @@
    if (mod && !typing && e.key.toLowerCase() === 'y') {e.preventDefault(); store.redo(); return;}
    if (mod && e.key.toLowerCase() === 's') {e.preventDefault(); void store.flush(); return;}
    if (typing || store.browser.open || store.modal) return;
-   if (e.key === 'Tab' && store.design?.spreads.length) {e.preventDefault(); store.theater = !store.theater; return;}
+   // Tab: theater mode for a design, full-screen playback for a slideshow.
+   if (e.key === 'Tab' && (store.design?.spreads.length || store.show?.slides.length)) {e.preventDefault(); store.theater = !store.theater; return;}
    if (store.theater) return;
    if (store.photoSel.length && !store.wall && tagKey(e, store.photoSel)) e.preventDefault();
   };

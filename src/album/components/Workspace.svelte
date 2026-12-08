@@ -4,7 +4,7 @@
  // and properties. Bottom: the album's timeline (or the pool's strip of spreads).
  import {onMount, untrack} from 'svelte';
  import type {Wall} from '../model.ts';
- import {show as makeShow, uid} from '../model.ts';
+ import {photoWall, show as makeShow, uid} from '../model.ts';
  import {store} from '../store.svelte.ts';
  import {t, ui, toggleLang, setTheme} from '../i18n.svelte.ts';
  import {loadProjectFonts} from '../assets.ts';
@@ -113,6 +113,13 @@
   store.edit(() => {project.shows.push(s); store.currentId = s.id;});
   adding = false; items = false;
  }
+ /** A photo wall is a slideshow of framed prints; it opens with the best photos already hung. */
+ function addPhotoWall() {
+  const n = project.shows.filter(x => x.style === 'wall').length + 1;
+  const s = {...makeShow(t('相片牆', 'Photo wall') + ` ${n}`), style: 'wall' as const, wall: photoWall(), duration: 5, bg: '#000000'};
+  store.edit(() => {project.shows.push(s); store.currentId = s.id;});
+  adding = false; items = false;
+ }
  function openPicker(index: number) { store.spreadIndex = index; picker = index; }
  async function home() { await store.close(); }
 
@@ -218,6 +225,7 @@
       {#if design?.kind === 'album'}<button role="menuitem" onclick={() => {more = false; wizard = true;}}><Icon name="wand" size={16}/>{t('自動排版整本', 'Auto design the album')}</button>{/if}
       {#if design?.kind === 'social'}<button role="menuitem" disabled={!design.spreads.length} onclick={() => {more = false; igPreview = true;}}><Icon name="eye" size={16}/>{t('IG 預覽', 'Post preview')}</button>{/if}
       {#if design}<button role="menuitem" disabled={!design.spreads.length} onclick={() => {more = false; store.theater = true;}}><Icon name="play" size={16}/>{t('劇院模式 (Tab)', 'Theater (Tab)')}</button>{/if}
+      {#if show}<button role="menuitem" disabled={!show.slides.length} onclick={() => {more = false; store.theater = true;}}><Icon name="expand" size={16}/>{t('全螢幕播放 (Tab)', 'Play full screen (Tab)')}</button>{/if}
       <button role="menuitem" onclick={() => {more = false; presenting = true;}}><Icon name="screen" size={16}/>{t('預覽視窗', 'Preview window')}</button>
       <hr/>
       <button role="menuitem" onclick={toggleLang}><Icon name="globe" size={16}/>{ui.lang === 'zh' ? 'English' : '中文'}</button>
@@ -279,6 +287,7 @@
      <button class="choice" onclick={() => social = true}><Icon name="social" size={22}/><strong>{t('IG 貼文', 'Instagram post')}</strong><small>{t('輪播貼文，自動選圖與排版', 'Carousel posts, photos picked and laid out for you')}</small></button>
      <button class="choice" onclick={addWall}><Icon name="wall" size={22}/><strong>{t('掛畫', 'Wall art')}</strong><small>{t('客廳情境模擬、組合牆', 'Room previews and clusters')}</small></button>
      <button class="choice" onclick={addShow}><Icon name="film" size={22}/><strong>{t('幻燈片', 'Slideshow')}</strong><small>{t('配樂與節拍同步，輸出 MP4', 'Beat-synced music, MP4 export')}</small></button>
+     <button class="choice" onclick={addPhotoWall}><Icon name="frames" size={22}/><strong>{t('相片牆', 'Photo wall')}</strong><small>{t('相框掛在牆上，緩慢滑過或淡入淡出', 'Framed prints on a wall, sliding by or fading')}</small></button>
     </div>
    </div>
   {/if}
@@ -313,6 +322,7 @@
     <button class="choice" onclick={() => {adding = false; social = true;}}><Icon name="social" size={22}/><strong>{t('IG 貼文', 'Instagram post')}</strong><small>{t('1080 px 輪播貼文，自動選圖、排版與文案', '1080 px carousel posts with picked photos, layouts and a caption')}</small></button>
     <button class="choice" onclick={addWall}><Icon name="wall" size={22}/><strong>{t('掛畫', 'Wall art')}</strong><small>{t('客廳情境模擬、組合牆、框與畫布', 'Room previews, clusters, frames and canvas')}</small></button>
     <button class="choice" onclick={addShow}><Icon name="film" size={22}/><strong>{t('幻燈片', 'Slideshow')}</strong><small>{t('配樂與節拍同步，輸出 MP4', 'Beat-synced music, MP4 export')}</small></button>
+    <button class="choice" onclick={addPhotoWall}><Icon name="frames" size={22}/><strong>{t('相片牆', 'Photo wall')}</strong><small>{t('相框掛在牆上，緩慢滑過或淡入淡出', 'Framed prints on a wall, sliding by or fading')}</small></button>
    </div>
   </div>
  </div>

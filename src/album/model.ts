@@ -140,7 +140,14 @@ export interface Show {
  id: Id; name: string; aspect: '16:9' | '9:16' | '1:1' | '4:3'; slides: Slide[]; music: Id[];
  mode: 'beat' | 'timed'; pattern: BeatPattern; speed: number; duration: number; match: boolean;
  transition: 'fade' | 'cut' | 'black'; fade: number; kenburns: boolean; bg: string; ink: string;
+ /** Full-screen slides (the default), or framed prints on a wall. */
+ style?: 'slides' | 'wall';
+ wall?: PhotoWall;
 }
+/** Photo wall: the wall slides past slowly, or stays still while prints are swapped with a fade.
+ *  frames is a collection ('mixed', 'gallery', 'wood', 'classic') or one frame's id. */
+export interface PhotoWall { motion: 'slide' | 'fade'; frames: string; mat: 'auto' | 'on' | 'off'; color: string }
+export const photoWall = (): PhotoWall => ({motion: 'slide', frames: 'mixed', mat: 'auto', color: '#ece9e3'});
 
 export type AssetKind = 'decor' | 'background' | 'room' | 'audio' | 'font' | 'template';
 export interface Asset {

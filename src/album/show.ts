@@ -7,6 +7,7 @@ import {image, ready} from './cache.svelte.ts';
 import {renderPreview} from './export/exporter.ts';
 import {builtinRoomImage, drawWall, roomInfo} from './wall.ts';
 import type {Source} from './render.ts';
+import {drawPhotoWall} from './photowall.ts';
 
 export const ASPECTS: Record<Show['aspect'], {w: number; h: number}> = {
  '16:9': {w: 1920, h: 1080}, '9:16': {w: 1080, h: 1920}, '1:1': {w: 1080, h: 1080}, '4:3': {w: 1440, h: 1080},
@@ -95,7 +96,16 @@ export function drawFrame(ctx: CanvasRenderingContext2D, W: number, H: number, s
  const n = show.slides.length;
  ctx.save();
  ctx.imageSmoothingQuality = 'high';
- if (!n) {ctx.fillStyle = show.bg; ctx.fillRect(0, 0, W, H); ctx.restore(); return;}
+ if (show.style === 'wall') drawPhotoWall(ctx, W, H, show, tl, t, sources, studio, projectName);
+ else if (!n) {ctx.fillStyle = show.bg; ctx.fillRect(0, 0, W, H); ctx.restore(); return;}
+ else drawSlides(ctx, W, H, show, tl, t, sources, studio, projectName);
+ ctx.globalAlpha = 1;
+ // Fade the last second to the background colour.
+ const tail = tl.total - t;
+ if (n && tail < 1 && tl.total > 2) {ctx.globalAlpha = 1 - Math.max(0, tail); ctx.fillStyle = show.bg; ctx.fillRect(0, 0, W, H);}
+ ctx.restore();
+}
+function drawSlides(ctx: CanvasRenderingContext2D, W: number, H: number, show: Show, tl: Timeline, t: number, sources: Sources, studio: string, projectName: string) {
  const i = slideAt(tl, t);
  const start = tl.starts[i], end = tl.starts[i + 1] ?? tl.total;
  const len = Math.max(.1, end - start), local = t - start;
@@ -114,11 +124,6 @@ export function drawFrame(ctx: CanvasRenderingContext2D, W: number, H: number, s
    draw(i, kb(len, local));
   }
  } else draw(i, kb(len, local));
- ctx.globalAlpha = 1;
- // Fade the last second to the background colour.
- const tail = tl.total - t;
- if (tail < 1 && tl.total > 2) {ctx.globalAlpha = 1 - Math.max(0, tail); ctx.fillStyle = show.bg; ctx.fillRect(0, 0, W, H);}
- ctx.restore();
 }
 
 /** Decodes and joins the show's music into one buffer, trimmed and faded at the end. */

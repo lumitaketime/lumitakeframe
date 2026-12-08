@@ -12,7 +12,7 @@
   [['↑', '↓'], '切換版型變化', 'Step through layout variations'],
   [['M'], '鏡像目前跨頁', 'Mirror the spread'],
   [['T'], '新增文字', 'Add text'],
-  [['Tab'], '劇院模式（全螢幕預覽）', 'Theater (full-screen preview)'],
+  [['Tab'], '劇院模式（全螢幕預覽）；幻燈片與相片牆全螢幕播放', 'Theater (full-screen preview); play a slideshow or photo wall full screen'],
   [[mod, 'Z'], '復原', 'Undo'],
   [['⇧', mod, 'Z'], '重做', 'Redo'],
   [['⌫'], '移除選取的照片或物件', 'Remove the selected photo or item'],
