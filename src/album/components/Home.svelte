@@ -324,31 +324,25 @@
   {#if loaded && !projects.length}
    <section class="home-welcome" data-testid="first-run">
     <div class="welcome-drop" class:hot={dragging}>
-     <img src="./album-icon.svg" alt="" width="56" height="56"/>
-     <h1>{t('從一次拍攝的照片開始', 'Start with the photos from a shoot')}</h1>
-     <p>{t(`把照片資料夾拖進視窗，或選擇資料夾。照片只在${here()}上處理，不會上傳。`, `Drop the photo folder on the window, or choose it. Photos are processed on ${here()} and never uploaded.`)}</p>
+     <Icon name="folder" size={34}/>
+     <h1>{t('拖入照片資料夾', 'Drop a photo folder')}</h1>
      <div class="row-buttons">
-      <button class="btn primary" onclick={() => choosePhotos(true)}><Icon name="folder" size={16}/>{t('選擇照片資料夾…', 'Choose a photo folder…')}</button>
+      <button class="btn primary" onclick={() => choosePhotos(true)}>{t('選擇資料夾…', 'Choose folder…')}</button>
       <button class="btn" onclick={() => startNew([], '')}>＋ {t('新增專案', 'New project')}</button>
+      <button class="btn" onclick={importPackage}>{t('開啟專案套件…', 'Open package…')}</button>
      </div>
-     <button class="chip ghost" onclick={importPackage}>{t('或開啟專案套件（.lumialbum）…', 'Or open a package (.lumialbum)…')}</button>
     </div>
-    <ol class="welcome-steps">
-     <li><b>{t('一次拍攝一個專案', 'One project per shoot')}</b><span>{t('名稱寫主題和日期就好，選資料夾時會自動帶入。', 'Name it with the subject and date; a chosen folder fills it in.')}</span></li>
-     <li><b>{t('選要做什麼', 'Choose what to make')}</b><span>{t('相簿、IG 貼文、卡片、掛畫或幻燈片，自動排好再微調。', 'An album, Instagram post, card, wall art or slideshow: laid out for you, then refine.')}</span></li>
-     <li><b>{t('匯出', 'Export')}</b><span>{t('300 DPI 印刷檔、IG 圖片或影片，隨時回來繼續改。', '300 DPI print files, Instagram images or video; come back and change it any time.')}</span></li>
-    </ol>
    </section>
   {/if}
 
   {#if latest && !searching}
    {@const kinds = made(latest)}
-   <section class="resume" class:drop={dropOn === latest.id} data-drop={latest.id} aria-label={t('繼續上次的工作', 'Pick up where you left off')}>
+   <section class="resume" class:drop={dropOn === latest.id} data-drop={latest.id} aria-label={t('最近編輯', 'Last edited')}>
     <button class="resume-cover" data-n={Math.min(covers[latest.id]?.length ?? 0, 4)} onclick={() => openWith(latest.id)} aria-label={t('開啟', 'Open') + ' ' + latest.name} tabindex="-1">
      {#each covers[latest.id] ?? [] as src (src)}<img {src} alt=""/>{:else}<Icon name="images" size={36}/>{/each}
     </button>
     <div class="resume-body">
-     <span class="eyebrow">{t('繼續上次的工作', 'Pick up where you left off')}</span>
+     <span class="eyebrow">{t('最近編輯', 'Last edited')}</span>
      {@render title(latest, 'h2')}
      <p class="meta">{photosLabel(latest)} · {t('上次編輯', 'Edited')} {when(latest.updated)}{latest.storeOriginals ? ' · ' + t('含原檔', 'originals stored') : ''}</p>
      <div class="kinds">

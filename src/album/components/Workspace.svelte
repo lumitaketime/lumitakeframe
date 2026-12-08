@@ -271,8 +271,8 @@
    {#await import('./ShowEditor.svelte') then {default: ShowEditor}}<ShowEditor/>{/await}
   {:else}
    <div class="welcome">
-    <h2>{t('開始第一個作品', 'Start your first item')}</h2>
-    <p>{t('先在左側匯入照片，再選擇要做的作品。同一批照片可以做相簿、IG 貼文、卡片、掛畫和幻燈片。', 'Import photos on the left, then choose what to make. The same photos can make albums, Instagram posts, cards, wall art and slideshows.')}</p>
+    <h2>{t('要做什麼？', 'What to make?')}</h2>
+    {#if !project.photos.length}<p>{t('先在左側匯入照片。', 'Import photos on the left first.')}</p>{/if}
     <div class="card-grid" data-coach="make">
      <button class="choice" onclick={() => spec = 'album'}><Icon name="album" size={22}/><strong>{t('相簿', 'Album')}</strong><small>{t('跨頁相簿、雜誌冊、父母本', 'Albums, magazines and parent albums')}</small></button>
      <button class="choice" onclick={() => spec = 'card'}><Icon name="card" size={22}/><strong>{t('卡片', 'Card')}</strong><small>{t('謝卡、喜帖、明信片', 'Thank-you cards, invitations, postcards')}</small></button>
