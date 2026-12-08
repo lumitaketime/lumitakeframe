@@ -168,6 +168,62 @@ def _text_query(terms: list[str]) -> str | None:
 
 CACHE_SECONDS = 30
 _recent: dict[tuple, tuple[float, list]] = {}
+FOLDER_CHUNK = 200  # 資料夾路徑符合的：一次看這麼多個資料夾裡的檔案，夠了就停
+
+
+def _match(col: str, alt: str, t: str) -> tuple[str, list]:
+    """一個詞比對一個欄位（檔名或資料夾路徑）。
+    有中日韓文字或 % 的詞：比對目錄裡存的搜尋用寫法（繁簡一致、解開網址編碼；和原本寫法一樣時沒有另外存，就用原本的）——
+    「術科」也找到「术科」與「%E8%A1%93…」。搜尋用寫法是小寫的，而 LIKE 只把英文字母當成大小寫一樣，
+    所以詞裡有其他文字的大寫字母（例如 Ä）時，也照原本的寫法比對一次。"""
+    if not _needs_fold(t):
+        return f"{col} LIKE ? ESCAPE '\\'", [_like(t)]
+    sql, args = f"COALESCE({alt}, {col}) LIKE ? ESCAPE '\\'", [_like(fold.chars(t.lower()))]
+    if any(ord(ch) > 127 and ch.lower() != ch for ch in t):
+        sql, args = f"({col} LIKE ? ESCAPE '\\' OR {sql})", [_like(t)] + args
+    return sql, args
+
+
+def _name_and_path(conn: sqlite3.Connection, terms: list[str], where: str, args: list, add, full) -> None:
+    """檔名全都符合的排前面（檔名短的優先），其次是資料夾路徑符合的（淺的資料夾優先，同一個資料夾的放在一起）。
+
+    一百萬個檔案時，逐一比對每個檔案的資料夾路徑很慢；資料夾只有幾萬個，所以先找出路徑符合的資料夾，
+    再只看那些資料夾裡的檔案，找到夠多就停。"""
+    names = [_match("f.name", "f.alt", t) for t in terms]
+    all_in_name = " AND ".join(s for s, _ in names)
+    name_args = [a for _, xs in names for a in xs]
+    add([r[0] for r in conn.execute(
+        f"SELECT f.id {_SCAN} WHERE {where} AND {all_in_name} ORDER BY length(f.name) LIMIT {MAX_HITS}",
+        args + name_args)], "name")
+    if full():
+        return
+    # 每個資料夾：路徑符合哪幾個詞（其餘的詞要在檔名裡）
+    paths = [_match("d.path", "d.alt", t) for t in terms]
+    hits: dict[int, tuple[int, str, frozenset]] = {}
+    for i, (sql, xs) in enumerate(paths):
+        for fid, path in conn.execute(f"SELECT d.id, d.path FROM folders d WHERE {sql}", xs):
+            old = hits.get(fid)
+            hits[fid] = (fid, path, (old[2] if old else frozenset()) | {i})
+    ranked = sorted(hits.values(), key=lambda h: (h[1].count("/"), len(h[1]), h[1]))
+    for start in range(0, len(ranked), FOLDER_CHUNK):
+        chunk = ranked[start:start + FOLDER_CHUNK]
+        rank = {h[0]: n for n, h in enumerate(chunk)}
+        # 依「還有哪幾個詞要在檔名裡」分批查
+        groups: dict[frozenset, list[int]] = {}
+        for fid, _, got in chunk:
+            groups.setdefault(frozenset(range(len(terms))) - got, []).append(fid)
+        found = []
+        for missing, ids in groups.items():
+            extra = [names[i] for i in sorted(missing)]
+            cond = "".join(f" AND {s}" for s, _ in extra)
+            found += conn.execute(
+                f"SELECT f.id, f.folder_id, f.name {_SCAN} WHERE d.id IN ({','.join('?' * len(ids))}) AND {where}{cond}",
+                ids + args + [a for _, xs in extra for a in xs]).fetchall()
+        found.sort(key=lambda r: (rank[r[1]], (r[2] or "").lower()))
+        for r in found:
+            add([r[0]], "path")
+            if full():
+                return
 
 
 def _hits(conn: sqlite3.Connection, query: Query, root, path, kind, year, size, drive, meaning=None,
@@ -185,27 +241,8 @@ def _hits(conn: sqlite3.Connection, query: Query, root, path, kind, year, size, 
                 order.append((i, why))
 
     if terms:
-        # 1. 檔名與資料夾路徑：掃一次，檔名全都符合的排前面（檔名短的優先），其次是資料夾路徑符合的
-        # 有中日韓文字或 % 的詞：也比對目錄裡存的搜尋用寫法（繁簡一致、解開網址編碼）——「術科」也找到「术科」與「%E8%A1%93…」
-        def cond(col: str, alt: str, t: str) -> tuple[str, list]:
-            if not _needs_fold(t):
-                return f"{col} LIKE ? ESCAPE '\\'", [_like(t)]
-            return (f"({col} LIKE ? ESCAPE '\\' OR {col} LIKE ? ESCAPE '\\' OR {alt} LIKE ? ESCAPE '\\')",
-                    [_like(t), _like(fold.chars(t.lower())), _like(fold.chars(t.lower()))])
-
-        name_sql, name_args, any_sql, any_args = [], [], [], []
-        for t in terms:
-            n_sql, n_args = cond("f.name", "f.alt", t)
-            p_sql, p_args = cond("d.path", "d.alt", t)
-            name_sql.append(n_sql)
-            name_args += n_args
-            any_sql.append(f"({n_sql} OR {p_sql})")
-            any_args += n_args + p_args
-        rows = conn.execute(
-            f"SELECT f.id, ({' AND '.join(name_sql)}) AS in_name {_SCAN} WHERE {where} AND {' AND '.join(any_sql)} "
-            f"ORDER BY in_name DESC, length(f.name) LIMIT {MAX_HITS}", name_args + args + any_args).fetchall()
-        for r in rows:
-            add([r[0]], "name" if r[1] else "path")
+        # 1. 檔名與資料夾路徑
+        _name_and_path(conn, terms, where, args, add, lambda: len(order) >= MAX_HITS)
         # 2. 文件內容與文字辨識（依全文索引的關聯度）
         match = _text_query(terms)
         if match:

@@ -47,9 +47,10 @@ class UnderstandTests(CatalogTestCase):
         return sorted(i["name"] for i in res["items"])
 
     def test_models(self):
-        self.assertEqual(understand.pick_models(["gemma4:26b", "qwen3.8:27b"]), {"fast": "gemma4:26b", "fine": "qwen3.8:27b"})
-        self.assertEqual(understand.pick_models(["qwen3.8:27b"]), {"fast": "qwen3.8:27b", "fine": None})
-        self.assertEqual(understand.pick_models(["llava"]), {"fast": None, "fine": None})
+        # 0＝不知道記憶體：不排除大模型（依記憶體挑的部分見 test_models_auto）
+        self.assertEqual(understand.pick_models(["gemma4:26b", "qwen3.8:27b"], 0), {"fast": "gemma4:26b", "fine": "qwen3.8:27b"})
+        self.assertEqual(understand.pick_models(["qwen3.8:27b"], 0), {"fast": "qwen3.8:27b", "fine": None})
+        self.assertEqual(understand.pick_models(["llava"], 0), {"fast": None, "fine": None})
 
     def test_fast_then_fine_and_search(self):
         models = {"fast": "gemma4:26b", "fine": "qwen3.8:27b"}

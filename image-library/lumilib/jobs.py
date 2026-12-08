@@ -115,6 +115,8 @@ class JobRunner:
 
     # ---- 工作紀錄：寫進資料庫，關掉 App 再開仍然看得到；紀錄失敗不影響工作本身 ----
     LOGGED = ("scan", "index", "compare", "retire_verify", "consolidate", "covers", "extract", "ocr", "analyze", "embed_docs", "photos", "classify_ai", "classify_review", "understand")
+    # 做完以後目錄可能變了（檔案增減、比對出指紋）：順便把總覽、重複檔案的統計在背景重算（statcache）
+    WARM_AFTER = ("scan", "index", "compare", "retire_verify", "consolidate", "sync_import", "move_catalog")
     RESUMABLE = ("scan", "index", "compare", "retire_verify", "consolidate", "covers", "extract", "ocr", "embed_docs", "photos", "classify_ai", "classify_review", "understand")
 
     def _log_sql(self, sql: str, args: tuple = ()) -> int | None:
@@ -429,6 +431,10 @@ class JobRunner:
                 fn(job)
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
+        if job["kind"] in self.WARM_AFTER:  # 目錄可能變了：在背景把總覽與重複檔案的統計先算好
+            from . import statcache
+
+            statcache.warm(self.cfg.db_path)
         with self.lock:
             self.last = {
                 "id": job["id"], "kind": job["kind"], "label": job["label"], "lane": job["lane"],
@@ -572,7 +578,13 @@ class JobRunner:
             self._semantic_follow_up()
             return message + "；接著替文件建立「用意思找」的索引"
 
-        if not (model and same_model(model, self.cfg.vision_model) and self.cfg.auto_analyze):
+        from .models import vision_model
+
+        try:
+            installed = self.client_factory().list_models()
+        except Exception:  # noqa: BLE001
+            installed = None
+        if not (model and same_model(model, vision_model(self.cfg, installed)) and self.cfg.auto_analyze):
             return message
         try:
             conn = db.connect(self.cfg.db_path)
@@ -994,7 +1006,7 @@ class JobRunner:
 
                 models = understand.pick_models(self.client_factory().list_models())
                 if not models["fast"]:
-                    raise RuntimeError("還沒有可以讀文件的模型：請到「設定 → AI 助理」下載 Gemma 4 或 Qwen 3.8")
+                    raise RuntimeError("還沒有可以讀文件的模型：請到「設定 → AI 助理」下載推薦的模型")
                 # 自動開始的只在 AI 時段裡讀；本人按「現在開始」的不受時段限制
                 allowed = (lambda: analysis_allowed(self.cfg)[0]) if opts.get("auto") else None
                 res = understand.run(conn, self.client_factory(), models, stop=stop, allowed=allowed,

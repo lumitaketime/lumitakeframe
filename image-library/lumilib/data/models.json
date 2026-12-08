@@ -1,7 +1,9 @@
 {
   "format": 1,
-  "updated": "2026-12-06",
-  "about": "Re'memor 的 AI 模型推薦清單。App 每週下載一次（設定裡可以關）；verified=false 的模型還沒實測，不會被自動選用。",
+  "updated": "2026-12-08",
+  "about": "Re'memor 的 AI 模型推薦清單。App 每週下載一次（設定裡可以關）；verified=false 的模型還沒實測，不會被自動選用。程式裡不寫死模型名稱：照片分析、助理、讀文件都從這份清單挑（assistant_ladder 由大到小；doc_fast＝讀文件第一輪，快；doc_fine＝第二輪，中文最好）。",
+  "doc_fast": ["gemma4:26b", "gemma4:e4b", "gemma4:e2b"],
+  "doc_fine": ["qwen3.8:27b"],
   "assistant_ladder": [
     "qwen3.8:27b",
     "gemma4:26b",

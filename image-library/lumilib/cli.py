@@ -206,14 +206,18 @@ def cmd_doctor(conn, cfg, args):
         models = client.list_models()
     except OllamaUnavailable as exc:
         print(f"Ollama：無法連線 — {exc}")
-        print("  安裝：https://ollama.com/download，安裝後執行：ollama pull " + cfg.vision_model)
+        from .models import vision_model
+
+        print("  安裝：https://ollama.com/download，安裝後執行：ollama pull " + vision_model(cfg))
         return 2
     print(f"Ollama：已連線 {cfg.ollama_url}，已下載 {len(models)} 個模型")
 
     def has(name: str) -> bool:
         return any(m == name or m == f"{name}:latest" or m.split(":")[0] == name for m in models)
 
-    for label, name in (("視覺模型", cfg.vision_model), ("向量模型", cfg.embed_model)):
+    from .models import vision_model
+
+    for label, name in (("視覺模型", vision_model(cfg, models)), ("向量模型", cfg.embed_model)):
         if not name:
             print(f"{label}：未設定（選用）")
         elif has(name):

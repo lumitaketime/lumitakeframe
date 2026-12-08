@@ -129,7 +129,7 @@ def folder_listing(conn: sqlite3.Connection, root_id: int, path: str = "") -> di
     }
 
 
-def drives_overview(conn: sqlite3.Connection, scanning: dict | list | None = None, detail: bool = False) -> list[dict]:
+def drives_overview(conn: sqlite3.Connection, scanning: dict | list | None = None, detail: bool = False, db_path=None) -> list[dict]:
     """側邊欄的硬碟清單：每顆硬碟（不論有沒有接上）的容量、已編目的檔案數與大小、連線與掃描狀態。
 
     scanning 是正在執行的掃描工作回報的 {"root_id", "files"}（好幾顆同時掃就是一個清單）。
@@ -172,10 +172,11 @@ def drives_overview(conn: sqlite3.Connection, scanning: dict | list | None = Non
             if r["last_scan"] and r["files"]:
                 item["progress"] = min(0.99, (scanning.get("files") or 0) / r["files"])
     if detail:  # 硬碟總覽：每顆硬碟各類型的檔案數與大小（容量條依類型分色）
+        from . import statcache
+
         by_root: dict[int, dict[str, list[int]]] = {}
-        for r in conn.execute("SELECT root_id, kind, COUNT(*) AS n, COALESCE(SUM(size), 0) AS b FROM files INDEXED BY idx_files_root_kind "
-                              "WHERE status = 'ok' GROUP BY root_id, kind"):
-            by_root.setdefault(r["root_id"], {})[r["kind"]] = [r["n"], r["b"]]
+        for root_id, kind, n, b in statcache.get(conn, "root_kinds", db_path):  # 存好的統計，目錄變了才重算
+            by_root.setdefault(root_id, {})[kind] = [n, b]
         for item in out.values():
             total: dict[str, list[int]] = {}
             for root in item["roots"]:
@@ -251,6 +252,38 @@ def _date_group(col: str) -> str:
             f"WHEN {col} >= {month} THEN '2:month' {years}ELSE '3:' || (9999 - {old}) || ':' || {old} END")
 
 
+def _mtime_groups(conn: sqlite3.Connection, kinds: tuple[str, ...]) -> list[tuple[str, int, str, list]]:
+    """某些類型的檔案依修改日期分組（和 _date_group 一樣的分法）：[(組別鍵, 檔案數, 條件, 參數), ...]，依組別順序，只列出有檔案的組。
+
+    日期分組其實就是一段一段連續的時間：每一段沿著「狀態＋修改日期＋類型」的索引數一下就好，
+    不必替幾十萬個檔案逐一算出組別再排序（一百萬個檔案時從將近一秒變成幾十毫秒）。"""
+    import time as _time
+
+    now = _time.localtime()
+    today = int(_time.mktime((now.tm_year, now.tm_mon, now.tm_mday, 0, 0, 0, 0, 0, -1)))
+    week, month = today - 6 * 86400, today - 29 * 86400
+    ranges: list[tuple[str, int | None, int | None]] = [("0:today", today, None), ("1:week", week, today), ("2:month", month, week)]
+    nxt = month
+    for y in range(now.tm_year, 1979, -1):
+        start = int(_time.mktime((y, 1, 1, 0, 0, 0, 0, 0, -1)))
+        if start < nxt:
+            ranges.append((f"3:{9999 - y}:{y}", start, nxt))
+            nxt = start
+    marks = ",".join("?" * len(kinds))
+    base = f"FROM files AS f INDEXED BY idx_files_all_mtime WHERE f.status = 'ok' AND f.kind IN ({marks})"
+    out = []
+    for key, lo, hi in ranges:
+        cond = " AND ".join(c for c in ((f"f.mtime >= {lo}" if lo is not None else ""), (f"f.mtime < {hi}" if hi is not None else "")) if c)
+        n = conn.execute(f"SELECT COUNT(*) {base} AND {cond}", kinds).fetchone()[0]
+        if n:
+            out.append((key, n, cond, []))
+    # 1980 年以前（很少）：逐年換算（修改日期一定有，不會有「不明」那一組）
+    old = "CAST(strftime('%Y', f.mtime, 'unixepoch', 'localtime') AS INTEGER)"
+    for y, n in conn.execute(f"SELECT {old} AS y, COUNT(*) {base} AND f.mtime < {nxt} GROUP BY y ORDER BY y DESC", kinds):
+        out.append((f"3:{9999 - y}:{y}", n, f"f.mtime < {nxt} AND {old} = ?", [y]))
+    return out
+
+
 def _group_expr(group: str | None, a: str = "f") -> str | None:
     if group not in GROUPS:
         return None
@@ -319,6 +352,24 @@ def items_page(conn: sqlite3.Connection, *, root_id: int | None = None, path: st
         if not kinds:
             return None
         marks = ",".join("?" * len(kinds))
+        if group == "mtime":
+            # 依修改日期分組：先數好每一組，再只到這一頁落在的那幾組裡取（組內依使用者選的排序）
+            groups = _mtime_groups(conn, kinds)
+            inner = f"{_FILE_ORDER[sort].format(w=way)}, f.id {way}"  # 一樣的排在一起時依編號，一頁一頁往下翻不會重複或漏掉
+            items, skip = [], offset
+            for _, n, cond, cargs in groups:
+                if len(items) >= limit:
+                    break
+                if skip >= n:
+                    skip -= n
+                    continue
+                rows = conn.execute(
+                    f"SELECT {file_cols} FROM (SELECT f.id FROM files AS f INDEXED BY idx_files_all_mtime WHERE f.status = 'ok' "
+                    f"AND f.kind IN ({marks}) AND {cond} ORDER BY {inner} LIMIT ? OFFSET ?) p "
+                    "JOIN files f ON f.id = p.id JOIN folders d ON d.id = f.folder_id", (*kinds, *cargs, limit - len(items), skip)).fetchall()
+                items += [_file_item(r) for r in rows]
+                skip = 0
+            return {"total": sum(g[1] for g in groups), "folders": 0, "offset": offset, "items": annotate_copies(conn, items)}
         total = conn.execute(f"SELECT COUNT(*) FROM files WHERE status = 'ok' AND kind IN ({marks})", kinds).fetchone()[0]
         # 沿著「狀態＋排序欄位＋類型」的索引走，邊走邊挑類型：不必先把幾十萬筆排好再取一段
         index = f"INDEXED BY {_ALL_INDEX[sort]}" if sort in _ALL_INDEX and not grp else ""
@@ -593,6 +644,8 @@ def item_groups(conn: sqlite3.Connection, group: str, *, root_id: int | None = N
         kinds = KIND_GROUPS.get(kind)
         if not kinds:
             return None
+        if group == "mtime":
+            return {"folders": 0, "groups": [{"key": k, "count": n} for k, n, _, _ in _mtime_groups(conn, kinds)]}
         where, args, folders = f"f.status = 'ok' AND f.kind IN ({','.join('?' * len(kinds))})", list(kinds), 0
     elif category is not None:
         from .classify import scope_sql

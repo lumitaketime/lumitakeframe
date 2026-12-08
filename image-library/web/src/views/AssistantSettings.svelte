@@ -50,7 +50,7 @@
 
   // ---- 這台電腦 ----
   const machine = $derived(models?.machine || null);
-  const pick = $derived(models?.assistant_pick || settings?.assistant_model_effective || "gemma4:e4b");
+  const pick = $derived(models?.assistant_pick || settings?.assistant_model_effective || ""); // 伺服器依推薦清單與記憶體挑的
   const installed = $derived((models?.installed || []).filter((m) => !/embed|nomic|bge|minilm/i.test(m.name)).map((m) => m.name));
   const recommended = $derived((models?.recommended || []).filter((m) => m.kind === "vision"));
   const chosen = $derived(settings?.assistant_model || ""); // 空白＝自動
@@ -60,7 +60,9 @@
   const options = $derived.by(() => {
     const out = [{ value: "", label: `${t("set.ai.auto", { model: pick })} · ${t("set.ai.badge.best")}` }];
     const seen = new Set();
-    const sorted = [...recommended].sort((a, b) => (a.family === "Gemma 4" ? 0 : 1) - (b.family === "Gemma 4" ? 0 : 1));
+    // 跑得順的在前，同樣跑得順的品質好的在前（依推薦清單的評分，不依模型名稱）
+    const rank = { good: 0, tight: 1, too_big: 2 };
+    const sorted = [...recommended].sort((a, b) => (rank[a.fit] ?? 3) - (rank[b.fit] ?? 3) || b.quality - a.quality || b.speed - a.speed);
     for (const m of sorted) {
       seen.add(m.name);
       out.push({ value: m.name, label: [m.name, `${m.size_gb} GB`, badge(m), m.installed ? t("set.ai.installed") : ""].filter(Boolean).join(" · ") });
@@ -242,7 +244,7 @@
           </div>
           {#if claudeInfo}<p class="mac-caption-1 sub">{t("set.ai.price", { in: claudeInfo.price[0], out: claudeInfo.price[1] })}</p>{/if}
         {:else}
-          <TextField label={t("set.ai.modelName")} bind:value={model} placeholder={provider === "custom" ? "gemma-4-e4b" : ""} />
+          <TextField label={t("set.ai.modelName")} bind:value={model} placeholder="" />
           <div class="row">
             <Button size="small" variant="bordered" loading={listing} disabled={provider === "custom" ? !url.trim() : !(keySet || key.trim())}
               onclick={fetchList}>{t("set.ai.fetchModels")}</Button>

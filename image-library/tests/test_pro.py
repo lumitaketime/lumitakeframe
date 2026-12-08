@@ -282,7 +282,9 @@ class CustomModelTests(Base):
         self.assertIn("標註助手", build_prompt(self.cfg, row))
         self.cfg.analysis_prompt = "只用英文列出畫面中的器材。"
         self.assertTrue(build_prompt(self.cfg, row).startswith("只用英文列出畫面中的器材。"))
-        self.assertEqual(self.cfg.search_model, self.cfg.vision_model)
+        from lumilib.models import vision_model
+
+        self.assertEqual(self.cfg.search_model, vision_model(self.cfg))  # 沒指定純文字模型：和照片分析同一個
         self.cfg.text_model = "qwen3:8b"
         self.assertEqual(self.cfg.search_model, "qwen3:8b")
         self.assertIsNone(faces.model_info(self.cfg, "custom"))

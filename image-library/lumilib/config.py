@@ -16,7 +16,7 @@ from pathlib import Path
 DEFAULTS = {
     "ollama_url": "http://127.0.0.1:11434",
     # 視覺模型：負責描述圖片、產生關鍵字、辨識圖中文字
-    "vision_model": "gemma4:e4b",
+    "vision_model": "",  # 照片分析的視覺模型；空白＝依這台電腦與已下載的模型自動挑（推薦清單 models.json）
     # 向量模型：選用，用於語意搜尋（輸入「海邊夕陽」也能找到描述為「黃昏的沙灘」的照片）
     "embed_model": "",
     # 文字模型：搜尋詞翻譯、描述翻譯用（空白＝使用視覺模型）
@@ -233,8 +233,10 @@ class Config:
 
     @property
     def search_model(self) -> str:
-        """搜尋詞翻譯與描述翻譯用的模型。"""
-        return self.text_model.strip() or self.vision_model
+        """搜尋詞翻譯與描述翻譯用的模型（本人沒指定時自動挑，見 models.search_model）。"""
+        from .models import search_model
+
+        return search_model(self)
 
     @property
     def db_path(self) -> Path:

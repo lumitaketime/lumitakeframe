@@ -2,7 +2,7 @@
 一句話摘要、文件種類、主題、提到的人／單位／地點、文件裡的日期與學年度。
 
 - 只用這台電腦上的 Ollama（核心原則二）：就算助理設成雲端服務，這裡也不會把文件送出去
-- 先快後精：先用快的模型（Gemma 4）讀完一輪，之後再用中文最好的模型（Qwen 3.8）重讀最近幾年的文件
+- 先快後精：先用快的模型讀完一輪，之後再用中文最好的模型重讀最近幾年的文件（用哪個模型由推薦清單 models.json 決定，程式裡不寫死）
 - 隨時可以停：每讀完一份就存好，下次從還沒讀的接著讀（核心原則六）；只讀目錄裡已經抽好的文字，不碰硬碟
 - AI 讀到的是建議（核心原則八）：本人改過的摘要與種類另外存（doc_user），永遠優先，重讀也不會蓋掉
 - 讀到的內容也放進搜尋（understand_fts）：可以用描述找檔案（「108 學年的段考數學考卷」），也可以依文件種類篩選
@@ -43,8 +43,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS understand_fts USING fts5(tokens, content = '
 # 文件種類（固定的幾種，篩選才整齊）；認不出來就是「其他」
 DOC_TYPES = ["教案", "講義", "考卷", "作業", "成績", "公文", "會議紀錄", "計畫書", "報告", "論文", "合約", "收據發票",
              "履歷", "信件", "表單", "簡報", "行程", "名單", "樂譜", "筆記", "說明書", "其他"]
-FAST_MODELS = ("gemma4:26b", "gemma4:e4b", "gemma4:e2b")  # 第一輪：快
-FINE_MODELS = ("qwen3.8:27b",)  # 第二輪：中文最好
 FINE_YEARS = 5  # 第二輪只重讀最近幾年改過的文件
 MIN_CHARS = 40  # 文字太少（只有標題）就不讀
 HEAD_CHARS = 3000
@@ -71,16 +69,11 @@ def _sig_sql(a: str = "f") -> str:
     return f"{a}.size || '|' || {a}.mtime"
 
 
-def pick_models(installed: list[str]) -> dict:
-    """依已經下載的模型挑第一輪（快）與第二輪（精）；沒有適合的就是 None。"""
-    from .models import same_model
+def pick_models(installed: list[str], ram_gb: int | None = None) -> dict:
+    """依已經下載、這台電腦跑得動的模型挑第一輪（快）與第二輪（精）；沒有適合的就是 None。"""
+    from .models import doc_models
 
-    have = lambda name: any(same_model(name, n) for n in installed)  # noqa: E731
-    fast = next((m for m in FAST_MODELS if have(m)), None)
-    fine = next((m for m in FINE_MODELS if have(m)), None)
-    if fast is None:
-        fast = fine
-    return {"fast": fast, "fine": fine if fine and fine != fast else None}
+    return doc_models(installed, ram_gb)
 
 
 def _base_sql() -> str:

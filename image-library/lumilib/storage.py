@@ -113,10 +113,14 @@ def usage(conn: sqlite3.Connection, cfg: Config, ollama_models: list[dict] | Non
             "thumb_bytes": thumb_bytes,
         })
 
+    from .models import vision_model
+
     models = []
+    using = {"vision_model": vision_model(cfg, [m["name"] for m in ollama_models or []]), "embed_model": cfg.embed_model,
+             "text_model": cfg.text_model}  # 照片分析沒指定時是自動挑的那一個
     for m in ollama_models or []:
         roles = [label for key, label in (("vision_model", "照片分析"), ("embed_model", "語意搜尋"), ("text_model", "搜尋翻譯"))
-                 if _same(getattr(cfg, key), m["name"])]
+                 if _same(using[key], m["name"])]
         models.append({"kind": "ollama", "name": m["name"], "bytes": m.get("size") or 0, "roles": roles,
                        "detail": m.get("parameter_size") or ""})
     folders = (("face", cfg.home / "models", cfg.face_model, cfg.face_enabled, "人臉辨識"),

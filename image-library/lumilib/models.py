@@ -61,12 +61,20 @@ def validate(feed) -> dict:
         })
     if not any(m["kind"] == "vision" and m["verified"] for m in models) or not any(m["kind"] == "embed" for m in models):
         raise ValueError("推薦清單少了視覺或向量模型")
-    ladder = [str(n) for n in (feed.get("assistant_ladder") or []) if str(n) in seen][:10]
-    return {"format": 1, "updated": updated, "models": models, "assistant_ladder": ladder}
+    def names(key: str) -> list[str]:
+        return [str(n) for n in (feed.get(key) or []) if str(n) in seen][:10]
+
+    # assistant_ladder：助理（由大到小）；doc_fast／doc_fine：AI 讀文件的第一輪（快）與第二輪（中文最好），依偏好排序
+    return {"format": 1, "updated": updated, "models": models, "assistant_ladder": names("assistant_ladder"),
+            "doc_fast": names("doc_fast"), "doc_fine": names("doc_fine")}
+
+
+def _read_raw(path: Path = BUNDLED) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _read(path: Path) -> dict:
-    return validate(json.loads(path.read_text(encoding="utf-8")))
+    return validate(_read_raw(path))
 
 
 _bundled = _read(BUNDLED)
@@ -76,6 +84,11 @@ _lock = threading.Lock()
 # 隨 App 附的清單（測試與舊程式用；畫面與推薦一律用 catalog()）
 RECOMMENDED = _bundled["models"]
 ASSISTANT_LADDER = tuple(_bundled["assistant_ladder"])
+
+
+def _ladder(key: str) -> list[str]:
+    """推薦清單裡的排序；網路上的清單比較舊、還沒有這一項時，用 App 附的。"""
+    return catalog().get(key) or _bundled.get(key) or []
 
 
 def catalog() -> dict:
@@ -201,20 +214,94 @@ def annotated(ram_gb: int, installed_names: list[str], live_sizes: dict | None =
 
 # ---- 檔案管理助理用的模型（依這台電腦的記憶體挑） ----
 # 由大到小（清單裡的 assistant_ladder）：記憶體夠就用比較聰明的。助理一次只回答一個問題，品質比速度重要，
-# 36 GB 以上用中文最好的 Qwen 3.8 27B；再小一點用 Gemma 4（實測過、速度快）。還沒實測的模型不會被自動選用。
+# 模型名稱一律來自推薦清單（models.json），程式裡不寫死；新模型實測過後改清單就會被選用。還沒實測的模型不會被自動選用。
+UNKNOWN_RAM = 16  # 不知道這台電腦的記憶體時，當作 16 GB 來挑
+
+
 def recommend_assistant(ram_gb: int) -> str:
-    """這台電腦最適合的助理模型：8 GB → E2B，16 GB → E4B，32 GB → Gemma 4 26B，36 GB 以上 → Qwen 3.8 27B。不知道記憶體時用 E4B。"""
-    if not ram_gb:
-        return "gemma4:e4b"
-    cat = catalog()
-    by_name = {m["name"]: m for m in cat["models"] if m["verified"]}
-    ladder = [n for n in cat["assistant_ladder"] if n in by_name] or [n for n in ASSISTANT_LADDER if n in by_name]
+    """這台電腦最適合的助理模型：清單 assistant_ladder 由大到小，第一個記憶體夠的。"""
+    ram_gb = ram_gb or UNKNOWN_RAM
+    by_name = {m["name"]: m for m in catalog()["models"] if m["verified"]}
+    ladder = [n for n in _ladder("assistant_ladder") if n in by_name]
     for name in ladder:
         if fit(by_name[name], ram_gb) == "good":
             return name
-    return ladder[-1] if ladder else "gemma4:e2b"
+    if ladder:
+        return ladder[-1]
+    return min((m for m in by_name.values() if m["kind"] == "vision"), key=lambda m: m["size_gb"])["name"]
 
 
 def assistant_model(cfg) -> str:
     """助理現在用的模型：本人選過的，或依這台電腦挑的。"""
     return cfg.assistant_model or recommend_assistant(machine_info()["ram_gb"])
+
+
+# ---- 照片分析與讀文件用的模型（本人沒有指定時自動挑） ----
+_seen_installed: list[str] | None = None  # 最近一次從 Ollama 看到的已下載模型
+
+
+def note_installed(names: list[str]) -> None:
+    """記下 Ollama 已下載的模型（每次查詢 Ollama 時更新），自動挑模型時用。"""
+    global _seen_installed
+    _seen_installed = list(names)
+
+
+def _usable(installed: list[str], ram_gb: int, kind: str = "vision") -> list[dict]:
+    """已下載、實測過、這台電腦跑得動的模型。"""
+    return [m for m in catalog()["models"]
+            if m["kind"] == kind and m["verified"] and fit(m, ram_gb) != "too_big"
+            and any(same_model(m["name"], n) for n in installed)]
+
+
+def auto_vision(installed: list[str], ram_gb: int) -> str:
+    """本人沒選過照片分析模型時：已下載、適合這台電腦的視覺模型裡品質最好的；一個都還沒下載時，是建議下載的那一個。"""
+    have = _usable(installed, ram_gb)
+    if have:
+        good = [m for m in have if fit(m, ram_gb) == "good"] or have
+        return max(good, key=lambda m: (m["quality"], m["speed"], -m["size_gb"]))["name"]
+    # 已下載的都偏大（這台電腦跑起來會慢）：還是先用最小的那個，不要叫本人再下載一個
+    big = [m for m in catalog()["models"] if m["kind"] == "vision" and m["verified"] and any(same_model(m["name"], n) for n in installed)]
+    if big:
+        return min(big, key=lambda m: m["size_gb"])["name"]
+    return recommend(ram_gb or UNKNOWN_RAM)["best"]
+
+
+def vision_model(cfg, installed: list[str] | None = None) -> str:
+    """照片分析、搜尋翻譯用的視覺模型：本人在設定裡選的；沒選（空白＝自動）就依這台電腦與已下載的模型挑。
+    installed：Ollama 已下載的模型名稱；沒給時用最近一次看到的。"""
+    if cfg.vision_model:
+        return cfg.vision_model
+    if installed is not None:
+        note_installed(installed)
+    return auto_vision(_seen_installed or [], machine_info()["ram_gb"])
+
+
+def search_model(cfg, installed: list[str] | None = None) -> str:
+    """搜尋詞翻譯與描述翻譯用的模型：本人指定的純文字模型，否則和照片分析一樣。"""
+    return cfg.text_model.strip() or vision_model(cfg, installed)
+
+
+def doc_models(installed: list[str], ram_gb: int | None = None) -> dict:
+    """AI 讀文件：第一輪（快）與第二輪（中文最好，重讀最近幾年的）。
+    依清單 doc_fast／doc_fine 的順序，從已下載、跑得動的模型裡挑；清單裡的都沒有時，挑最快與品質最好的。"""
+    ram_gb = machine_info()["ram_gb"] if ram_gb is None else ram_gb
+    usable = {m["name"]: m for m in _usable(installed, ram_gb)}
+    fast = next((n for n in _ladder("doc_fast") if n in usable), None)
+    fine = next((n for n in _ladder("doc_fine") if n in usable), None)
+    if fast is None and usable:
+        fast = max(usable.values(), key=lambda m: (m["speed"], m["quality"], -m["size_gb"]))["name"]
+    if fine is None and fast is not None:
+        best = max(usable.values(), key=lambda m: (m["quality"], m["speed"]))
+        fine = best["name"] if best["quality"] > usable[fast]["quality"] else None
+    if fast is None:
+        fast = fine
+    return {"fast": fast, "fine": fine if fine and fine != fast else None}
+
+
+def doc_suggest(ram_gb: int | None = None) -> dict:
+    """還沒有可以讀文件的模型時，建議下載哪個（依這台電腦的記憶體）。"""
+    ram_gb = (machine_info()["ram_gb"] if ram_gb is None else ram_gb) or UNKNOWN_RAM
+    ok = {m["name"] for m in catalog()["models"] if m["kind"] == "vision" and m["verified"] and fit(m, ram_gb) == "good"}
+    fast = next((n for n in _ladder("doc_fast") if n in ok), None) or recommend(ram_gb)["fast"]
+    fine = next((n for n in _ladder("doc_fine") if n in ok), None)
+    return {"fast": fast, "fine": fine}

@@ -243,11 +243,20 @@ def summarize(conn: sqlite3.Connection, llm, file_id: int, lang: str = "zh-Hant"
 
 # ---- 這週的摘要（總覽頁） ----
 
-def week_report(conn: sqlite3.Connection, days: int = 7) -> dict:
+def week_report(conn: sqlite3.Connection, days: int = 7, db_path=None) -> dict:
+    """db_path：有的話，本週的檔案統計用存好的（statcache），變舊了在背景重算。"""
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
     kinds: dict = {}
-    for r in conn.execute("SELECT kind, COUNT(*) AS n, COALESCE(SUM(size), 0) AS b FROM files WHERE status = 'ok' AND first_seen >= ? GROUP BY kind",
-                          (since,)):
+    if days == 7:
+        from . import statcache
+
+        week = statcache.get(conn, "week", db_path)
+        since, rows, hashed = week["since"], week["kinds"], week["hashed"]
+    else:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT kind, COUNT(*) AS n, COALESCE(SUM(size), 0) AS b FROM files WHERE status = 'ok' AND first_seen >= ? GROUP BY kind", (since,))]
+        hashed = conn.execute("SELECT COUNT(*) FROM files WHERE hashed_at >= ?", (since,)).fetchone()[0]
+    for r in rows:
         g = GROUP.get(r["kind"], r["kind"])
         k = kinds.setdefault(g, {"kind": g, "files": 0, "bytes": 0})
         k["files"] += r["n"]
@@ -255,7 +264,6 @@ def week_report(conn: sqlite3.Connection, days: int = 7) -> dict:
     scans = [r["label"] for r in conn.execute(
         "SELECT DISTINCT COALESCE(json_extract(options, '$.target'), '') AS label FROM job_log WHERE kind IN ('scan', 'index') AND state = 'done' "
         "AND finished_at >= ?", (since,)) if r["label"]]
-    hashed = conn.execute("SELECT COUNT(*) FROM files WHERE hashed_at >= ?", (since,)).fetchone()[0]
     acts = conn.execute("SELECT COUNT(*) FROM assistant_actions WHERE state IN ('done', 'partial') AND done_at >= ?", (since,)).fetchone()[0]
     docs = conn.execute("SELECT COUNT(*) FROM file_text WHERE extracted_at >= ? AND body IS NOT NULL", (since,)).fetchone()[0]
     return {"days": days, "kinds": sorted(kinds.values(), key=lambda k: -k["bytes"]), "files": sum(k["files"] for k in kinds.values()),

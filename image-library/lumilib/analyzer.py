@@ -139,7 +139,11 @@ class OllamaClient:
         ]
 
     def list_models(self) -> list[str]:
-        return [m["name"] for m in self.installed()]
+        from .models import note_installed
+
+        names = [m["name"] for m in self.installed()]
+        note_installed(names)  # 自動挑模型時用
+        return names
 
     def pull(self, model: str, progress: Callable[[str, int, int], None] | None = None,
              stop: threading.Event | None = None) -> None:
@@ -242,7 +246,7 @@ class OllamaClient:
             if partial:
                 return partial
             if data.get("done_reason") == "length":
-                raise ValueError("模型輸出太長被截斷（可能不斷重複）。建議改用 Gemma 4 或其他模型。") from None
+                raise ValueError("模型輸出太長被截斷（可能不斷重複）。建議到「設定 → AI 分析」換一個模型。") from None
             raise
 
     def chat_json(self, model: str, prompt: str, schema: dict, timeout: int | None = None,
@@ -436,11 +440,21 @@ def analyze_images(
     album_id: int | None = None,
     wait: Callable[[], bool] | None = None,
 ) -> AnalyzeResult:
+    from .models import vision_model
+
     result = AnalyzeResult()
     rows = _pending_images(conn, redo, retry_failed, root_id, ids, folder, album_id)
     if limit:
         rows = rows[:limit]
     total = len(rows)
+    model = cfg.vision_model
+    if rows and not model:  # 本人沒指定：依這台電腦與已下載的模型自動挑
+        try:
+            model = vision_model(cfg, client.list_models())
+        except OllamaUnavailable:
+            raise
+        except Exception:  # noqa: BLE001  測試用的假模型沒有清單
+            model = vision_model(cfg)
     streak: list[tuple[int, str]] = []  # 連續發生的伺服器錯誤：同一個問題就停下來，不要把整批都標成失敗
     for index, image in enumerate(rows, 1):
         if stop is not None and stop.is_set():
@@ -457,7 +471,7 @@ def analyze_images(
                 image["duration"], image["orientation"],
             )
             prompt = build_prompt(cfg, image, len(images))
-            parsed = normalize_result(client.describe(cfg.vision_model, prompt, images))
+            parsed = normalize_result(client.describe(model, prompt, images))
             if not parsed["description"] and not parsed["tags"]:
                 raise ValueError("模型回傳空白結果")
         except OllamaUnavailable:
@@ -491,7 +505,7 @@ def analyze_images(
                    scene = ?, ocr_text = ?, error = NULL, embedding = NULL, embed_model = NULL
                WHERE id = ?""",
             (
-                db.now_iso(), cfg.vision_model, parsed["description"],
+                db.now_iso(), model, parsed["description"],
                 json.dumps(parsed["tags"], ensure_ascii=False),
                 json.dumps(parsed["objects"], ensure_ascii=False),
                 parsed["scene"], parsed["ocr_text"], image["id"],
@@ -669,11 +683,11 @@ def ollama_installed() -> dict:
 
 
 def ai_status(client, cfg: Config) -> dict:
-    """{"ready", "ollama", "model_installed", "model", "message"}：讓介面說清楚為什麼還沒開始分析。"""
-    from .models import same_model
+    """{"ready", "ollama", "model_installed", "model", "auto", "message"}：讓介面說清楚為什麼還沒開始分析。"""
+    from .models import same_model, vision_model
 
-    out = {"ready": False, "ollama": False, "model_installed": False, "model": cfg.vision_model, "message": "",
-           "installed": False}
+    out = {"ready": False, "ollama": False, "model_installed": False, "model": vision_model(cfg), "auto": not cfg.vision_model,
+           "message": "", "installed": False}
     try:
         names = client.list_models()
     except OllamaUnavailable:
@@ -686,12 +700,10 @@ def ai_status(client, cfg: Config) -> dict:
         return out
     out["ollama"] = True
     out["installed"] = True
-    if not cfg.vision_model:
-        out["message"] = "尚未選擇視覺模型。"
-        return out
-    out["model_installed"] = any(same_model(cfg.vision_model, n) for n in names)
+    model = out["model"] = vision_model(cfg, names)
+    out["model_installed"] = any(same_model(model, n) for n in names)
     if not out["model_installed"]:
-        out["message"] = f"視覺模型「{cfg.vision_model}」還沒下載，請到設定 → AI 分析下載或選擇已下載的模型。"
+        out["message"] = f"視覺模型「{model}」還沒下載，請到設定 → AI 分析下載或選擇已下載的模型。"
         return out
     out["ready"] = True
     return out

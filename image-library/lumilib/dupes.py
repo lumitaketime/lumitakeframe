@@ -46,17 +46,18 @@ def hash_file(path: Path, stop=None, on_bytes=None) -> str:
     return h.hexdigest()
 
 
-def compare_plan(conn: sqlite3.Connection) -> dict:
+def compare_plan(conn: sqlite3.Connection, db_path=None) -> dict:
     """還要讀多少資料才能確認重複：1GB 以下、1GB 以上、硬碟沒接上的，各有幾個檔案與多少位元組。"""
+    from . import statcache
+
     online = {r["id"]: db.root_online(conn, r) for r in conn.execute("SELECT id, path FROM roots")}
     plan = {"small": [0, 0], "large": [0, 0], "offline": [0, 0], "done": 0}
-    for r in conn.execute(
-            f"SELECT root_id, size > {BIG_FILE} AS big, COUNT(*) AS n, SUM(size) AS b FROM files "
-            f"WHERE status = 'ok' AND content_hash IS NULL AND size > 0 AND size IN ({_CANDIDATE_SIZES}) GROUP BY root_id, big"):
-        slot = plan["offline"] if not online.get(r["root_id"]) else plan["large"] if r["big"] else plan["small"]
-        slot[0] += r["n"]
-        slot[1] += r["b"]
-    plan["done"] = conn.execute("SELECT COUNT(*) FROM files WHERE status = 'ok' AND content_hash IS NOT NULL").fetchone()[0]
+    cached = statcache.get(conn, "compare_plan", db_path)  # 一百萬個檔案要算兩秒：存起來，目錄變了才重算
+    for root_id, big, n, b in cached["rows"]:
+        slot = plan["offline"] if not online.get(root_id) else plan["large"] if big else plan["small"]
+        slot[0] += n
+        slot[1] += b or 0
+    plan["done"] = cached["done"]
     return {k: ({"files": v[0], "bytes": v[1]} if isinstance(v, list) else v) for k, v in plan.items()}
 
 
@@ -298,25 +299,32 @@ def duplicate_folders(conn: sqlite3.Connection, offset: int = 0, limit: int = 10
             "groups": groups[offset:offset + limit]}
 
 
-def duplicate_files(conn: sqlite3.Connection, offset: int = 0, limit: int = 100, pending: bool = False) -> dict:
-    """重複檔案。pending＝False：完整指紋相同的（已確認）；True：檔名與大小都相同、但還沒比對內容的（待確認）。"""
+def duplicate_files(conn: sqlite3.Connection, offset: int = 0, limit: int = 100, pending: bool = False, db_path=None) -> dict:
+    """重複檔案。pending＝False：完整指紋相同的（已確認）；True：檔名與大小都相同、但還沒比對內容的（待確認）。
+    組別與總數用存好的統計（statcache；一百萬個檔案要算兩秒），每組裡有哪些檔案當場查（一定是現在的狀態）。"""
+    from . import statcache
+
     place = _place(conn)
+    cached = statcache.get(conn, "dupes_pending" if pending else "dupes_confirmed", db_path)
+    stats = (cached["total"], cached["releasable"])
     if pending:
+        cols = ("size", "name", "n")
+        member_sql, key = "f.content_hash IS NULL AND f.size = ? AND f.name = ?", lambda g: (g["size"], g["name"])
+    else:
+        cols = ("content_hash", "size", "name", "n")
+        member_sql, key = "f.content_hash = ? AND f.size = ?", lambda g: (g["content_hash"], g["size"])
+    if not limit:
+        head = []
+    elif offset + limit <= statcache.TOP_GROUPS:
+        head = [dict(zip(cols, g)) for g in cached["groups"][offset:offset + limit]]
+    elif pending:  # 很後面的頁：當場查
         head = conn.execute(
             "SELECT size, name, COUNT(*) AS n FROM files WHERE status = 'ok' AND content_hash IS NULL AND size > 0 "
             "GROUP BY size, name HAVING n > 1 ORDER BY (n - 1) * size DESC, name LIMIT ? OFFSET ?", (limit, offset)).fetchall()
-        stats = conn.execute(
-            "SELECT COUNT(*), COALESCE(SUM((n - 1) * size), 0) FROM (SELECT size, COUNT(*) AS n FROM files "
-            "WHERE status = 'ok' AND content_hash IS NULL AND size > 0 GROUP BY size, name HAVING n > 1)").fetchone()
-        member_sql, key = "f.content_hash IS NULL AND f.size = ? AND f.name = ?", lambda g: (g["size"], g["name"])
     else:
         head = conn.execute(
             "SELECT content_hash, size, MIN(name) AS name, COUNT(*) AS n FROM files WHERE status = 'ok' AND content_hash IS NOT NULL "
             "GROUP BY content_hash, size HAVING n > 1 ORDER BY (n - 1) * size DESC, name LIMIT ? OFFSET ?", (limit, offset)).fetchall()
-        stats = conn.execute(
-            "SELECT COUNT(*), COALESCE(SUM((n - 1) * size), 0) FROM (SELECT size, COUNT(*) AS n FROM files "
-            "WHERE status = 'ok' AND content_hash IS NOT NULL GROUP BY content_hash, size HAVING n > 1)").fetchone()
-        member_sql, key = "f.content_hash = ? AND f.size = ?", lambda g: (g["content_hash"], g["size"])
     # 已經列為「重複資料夾」的資料夾：裡面的檔案組別加上記號，介面會標示「已包含在重複資料夾中」
     covered: dict[int, list[str]] = {}
     if not pending and head:
@@ -334,6 +342,8 @@ def duplicate_files(conn: sqlite3.Connection, offset: int = 0, limit: int = 100,
         members = conn.execute(
             f"SELECT f.id, f.name, f.kind, f.mtime, f.root_id, f.image_id, d.path AS folder FROM files f JOIN folders d ON d.id = f.folder_id "
             f"WHERE f.status = 'ok' AND {member_sql}", key(g)).fetchall()
+        if len(members) < 2:  # 存好的統計之後有檔案被移走：這組已經不算重複
+            continue
         groups.append({
             "key": f"{'p' if pending else 'h'}:{g['size']}:{g['name'] if pending else g['content_hash']}",
             "name": g["name"], "size": g["size"], "copies": len(members), "releasable": g["size"] * (len(members) - 1),

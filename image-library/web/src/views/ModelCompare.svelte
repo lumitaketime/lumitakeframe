@@ -2,7 +2,7 @@
   /**
    * 實測比較：挑兩個已下載的模型，用幾張你自己的照片各跑一次，並排看速度與寫出來的結果，再決定用哪個分析照片。
    * 只讀照片、不寫進圖庫（現有的分析結果不會被換掉）；全部在這台電腦上執行。
-   * 還沒有可以比較的模型時，提供下載 Qwen 3.8 27B（先跳確認，說明大小與會連到 Ollama 網站）。
+   * 還沒有可以比較的模型時，建議下載推薦清單裡最適合這台電腦、和現在用的不一樣的模型（先跳確認，說明大小與會連到 Ollama 網站）。
    */
   import { Alert, Button, List, ListRow, PopUpButton, ProgressIndicator } from "../ui/index.js";
   import { loadModels, saveSetting } from "../data/settings.js";
@@ -14,7 +14,6 @@
   import { compareTarget } from "../lib/modelpick.svelte.js";
   import { untrack } from "svelte";
 
-  const SUGGEST = "qwen3.8:27b";
   let models = $state(null);
   let result = $state(null);
   let a = $state("");
@@ -38,15 +37,22 @@
   });
 
   const norm = (x) => (x && !x.includes(":") ? `${x}:latest` : x);
+  // 建議拿來比較的模型：推薦清單裡實測過、這台電腦跑得順、品質最好、和現在用的不一樣的（名稱不寫死，清單更新就跟著換）
+  const SUGGEST = $derived.by(() => {
+    const cur = norm(models?.active?.vision);
+    const good = (models?.recommended || []).filter((m) => m.kind === "vision" && m.verified && m.fit === "good" && norm(m.name) !== cur);
+    good.sort((x, y) => y.quality - x.quality || y.speed - x.speed);
+    return good[0]?.name || "";
+  });
   const vision = $derived((models?.installed || []).filter((m) => !/embed|nomic|bge|minilm|clip/i.test(m.name)).map((m) => m.name));
-  // 預設：目前分析照片用的模型 vs. Qwen 3.8（有下載的話），否則第二個已下載的模型
+  // 預設：目前分析照片用的模型 vs. 建議的模型（有下載的話），否則第二個已下載的模型
   $effect(() => {
     if (!models || a) return;
     const active = vision.find((x) => norm(x) === norm(models.active?.vision)) || vision[0] || "";
     a = active;
     b = vision.find((x) => x !== active && norm(x) === norm(SUGGEST)) || vision.find((x) => x !== active) || "";
   });
-  const suggestInfo = $derived((models?.recommended || []).find((m) => m.name === SUGGEST));
+  const suggestInfo = $derived(SUGGEST ? (models?.recommended || []).find((m) => m.name === SUGGEST) : null);
   const hasSuggest = $derived(vision.some((x) => norm(x) === norm(SUGGEST)));
   const job = $derived((app.server?.jobs?.active || []).find((j) => j.kind === "model_compare") || null);
   const queued = $derived((app.server?.jobs?.queued || []).some((j) => j.kind === "model_compare"));

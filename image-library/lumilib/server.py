@@ -31,7 +31,7 @@ from .auth import COOKIE, SESSION_DAYS, Auth
 from .config import CONFIG_KEYS, Config
 from .jobs import JobRunner
 from .media import BROWSER_VIDEO, MediaError, encode, exiftool, load_image, thumb_path, tool_status, write_thumbnail
-from .models import annotated, machine_info, recommend, recommend_assistant, same_model
+from .models import annotated, doc_suggest, machine_info, recommend, recommend_assistant, same_model, search_model, vision_model
 from .search import STACK_COUNT_SQL, search, summarize, tag_covers, top_tags
 
 WEB_DIR = Path(__file__).parent / "web"
@@ -364,7 +364,7 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
                 "roots": roots,
                 "jobs": jobs().snapshot(),
                 "health_alerts": health_alerts(c),
-                "models": {"vision": cfg.vision_model, "embed": cfg.embed_model, "language": cfg.language},
+                "models": {"vision": vision_model(cfg), "vision_auto": not cfg.vision_model, "embed": cfg.embed_model, "language": cfg.language},
                 "tools": tool_status(),
                 "ssl_ca": bool(ca_file()),
                 "ai": cached_ai_status(),
@@ -974,7 +974,7 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
                 ).fetchone()
             if image is None:
                 raise HTTPException(404, "圖庫裡還沒有照片")
-            model = str(body.get("model") or cfg.vision_model)
+            model = str(body.get("model") or vision_model(cfg))
             out = {"id": image["id"], "name": image["rel_path"].rsplit("/", 1)[-1], "model": model, "ok": False}
             t0 = time.monotonic()
             try:
@@ -1254,7 +1254,7 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
         ok, reason = analysis_allowed(cfg)
         job = next((j for j in [*jobs().snapshot()["active"], *jobs().snapshot()["queued"]] if j["kind"] == "understand"), None)
         return {**p, "total": total, "ollama": ollama, "models": models, "auto": bool(cfg.auto_understand),
-                "allowed_now": ok, "reason": reason, "running": job is not None, "suggest": {"fast": understand.FAST_MODELS[0], "fine": understand.FINE_MODELS[0]}}
+                "allowed_now": ok, "reason": reason, "running": job is not None, "suggest": doc_suggest()}
 
     @app.post("/api/understand/start")
     def understand_start():
@@ -1483,7 +1483,7 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
             groups, english = None, ""
             if smart and cfg.query_rewrite and terms:
                 try:
-                    rw = rewrite_query(client_factory(), cfg.search_model, terms)
+                    rw = rewrite_query(client_factory(), search_model(cfg), terms)
                     groups, english = rw["groups"], rw["english"]
                 except Exception as exc:  # noqa: BLE001  改寫失敗就只用原本的關鍵字，不打擾使用者
                     print(f"查詢改寫失敗，改用原始關鍵字：{exc}", flush=True)
@@ -1527,7 +1527,7 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
         if not image["description"]:
             raise HTTPException(400, "這張還沒有 AI 描述")
         try:
-            return translate_analysis(client_factory(), cfg.search_model, image["description"],
+            return translate_analysis(client_factory(), search_model(cfg), image["description"],
                                       db.json_list(image["tags"]), body.get("language") or cfg.language)
         except OllamaUnavailable as exc:
             raise HTTPException(503, str(exc))
@@ -1585,7 +1585,7 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
             from .classify import overview as category_overview
             from .classify import review_count
 
-            out = {"drives": drives_overview(c, scanning, detail=detail), "kinds": kinds_overview(c),
+            out = {"drives": drives_overview(c, scanning, detail=detail, db_path=cfg.db_path), "kinds": kinds_overview(c),
                    "categories": category_overview(c), "category_review": review_count(c),
                    "labels": labels_overview(c),
                    "pending": c.execute("SELECT COUNT(*) FROM delete_marks").fetchone()[0],
@@ -1870,10 +1870,10 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
         c = conn()
         try:
             folders = duplicate_folders(c, limit=0)
-            files = duplicate_files(c, limit=0)
-            waiting = duplicate_files(c, limit=0, pending=True)
+            files = duplicate_files(c, limit=0, db_path=cfg.db_path)
+            waiting = duplicate_files(c, limit=0, pending=True, db_path=cfg.db_path)
             return {
-                "plan": compare_plan(c),
+                "plan": compare_plan(c, cfg.db_path),
                 "folders": {"total": folders["total"], "confirmed": folders["confirmed"], "releasable": folders["releasable"]},
                 "files": {"confirmed": files["total"], "releasable": files["releasable"],
                           "pending": waiting["total"], "pending_releasable": waiting["pending_releasable"]},
@@ -1897,7 +1897,7 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
 
         c = conn()
         try:
-            return duplicate_files(c, max(0, offset), max(1, min(200, limit)), pending=pending)
+            return duplicate_files(c, max(0, offset), max(1, min(200, limit)), pending=pending, db_path=cfg.db_path)
         finally:
             c.close()
 
@@ -1974,14 +1974,21 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
 
         c = conn()
         try:
-            week = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")
-            recent = c.execute("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS b FROM files WHERE status = 'ok' AND first_seen >= ?", (week,)).fetchone()
+            from . import statcache
+
+            # 一百萬個檔案時，整個目錄的統計每項要一兩秒：用存好的（目錄變了在背景重算，見 statcache）
+            wk = statcache.get(c, "week", cfg.db_path)
+            week = wk["since"]
+            recent = {"n": sum(k["n"] for k in wk["kinds"]), "b": sum(k["b"] for k in wk["kinds"])}
+            # 最新加入的：沿著編號由新到舊找（新檔案的編號比較大），不把這週的幾十萬個全部排序；照片排前面（有縮圖，一眼看得出是什麼）
+            # （只看最後加入的 400 個；這週加入的少時，也不會為了找它們把整張表從頭看到尾）
+            latest = c.execute("SELECT f.id, f.name, f.kind, f.size, f.mtime, f.root_id, f.image_id, f.first_seen, d.path AS folder, "
+                               "(SELECT ok FROM file_covers v WHERE v.file_id = f.id) AS cover FROM files f JOIN folders d ON d.id = f.folder_id "
+                               "WHERE f.status = 'ok' ORDER BY f.id DESC LIMIT 400").fetchall()
+            latest = sorted((r for r in latest if r["first_seen"] >= week), key=lambda r: r["image_id"] is None)[:12]  # sorted 保持由新到舊
             newest = [{"type": "file", "id": r["id"], "name": r["name"], "kind": r["kind"], "size": r["size"], "mtime": r["mtime"],
                        "root_id": r["root_id"], "folder": r["folder"], "image_id": r["image_id"], "cover": bool(r["cover"])}
-                      for r in c.execute("SELECT f.id, f.name, f.kind, f.size, f.mtime, f.root_id, f.image_id, d.path AS folder, "
-                                         "(SELECT ok FROM file_covers v WHERE v.file_id = f.id) AS cover FROM files f JOIN folders d ON d.id = f.folder_id "
-                                         "WHERE f.status = 'ok' AND f.first_seen >= ? ORDER BY (f.image_id IS NOT NULL) DESC, f.id DESC LIMIT 12", (week,))]
-            # 照片排前面（有縮圖，一眼看得出是什麼）；其他新檔案接在後面
+                      for r in latest]
             # 要你決定的事（硬碟狀況、計畫卡、請你確認、待刪除）都在「待辦」；這裡只列硬碟的掃描狀況
             attention = []
             old = (datetime.now(timezone.utc) - timedelta(days=180)).isoformat(timespec="seconds")
@@ -2009,12 +2016,9 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
             from .insight import week_report
 
             # 每年的檔案（依修改日期）：原本在「檔案分析」，併進總覽
-            years = [dict(r) for r in c.execute(
-                "SELECT CAST(strftime('%Y', mtime, 'unixepoch', 'localtime') AS INTEGER) AS year, COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes "
-                "FROM files WHERE status = 'ok' AND mtime > 0 GROUP BY year ORDER BY year")]
-            years = [y for y in years if y["year"] and 1980 <= y["year"] <= 2100]
+            years = statcache.get(c, "years", cfg.db_path)
             return {"recent": {"files": recent["n"], "bytes": recent["b"], "items": newest}, "attention": attention, "retire": retire,
-                    "week": week_report(c), "inbox": waiting, "years": years}
+                    "week": week_report(c, db_path=cfg.db_path), "inbox": waiting, "years": years}
         finally:
             c.close()
 
@@ -3222,7 +3226,7 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
             "recommended": annotated(machine["ram_gb"], names, feed_state.get("live_sizes")),
             "feed": modelfeed.public(feed_state, machine["ram_gb"], names, bool(cfg.model_check)),
             "assistant_pick": recommend_assistant(machine["ram_gb"]),
-            "active": {"vision": cfg.vision_model, "embed": cfg.embed_model, "text": cfg.text_model},
+            "active": {"vision": vision_model(cfg, names), "vision_auto": not cfg.vision_model, "embed": cfg.embed_model, "text": cfg.text_model},
             "ollama_url": cfg.ollama_url,
         }
 
@@ -3321,6 +3325,7 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
         from .models import assistant_model
 
         out["assistant_model_effective"] = assistant_model(cfg)
+        out["vision_model_effective"] = vision_model(cfg)  # 空白＝自動時，實際用的是哪一個
         return out
 
     # ---- 手機連線 ----
