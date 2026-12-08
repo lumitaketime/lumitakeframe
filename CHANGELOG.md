@@ -23,8 +23,10 @@
 
 ### 開發
 - 工具鏈：Vite 8（Rolldown）、vite-plugin-svelte 7、TypeScript 6。
-- Mac App：GitHub Actions 在 macOS 上建置 Apple silicon 與 Intel 的 `.dmg`，並對打包好的 App
-  執行端對端測試（開啟、匯入、關閉重開後資料仍在）；Linux 上每次推送都在 Electron 裡跑同一個測試。
+- Mac App：GitHub Actions 在 macOS 上建置 Apple silicon 與 Intel 的 `.dmg`（各自一個下載，保留 30 天），
+  並對打包好的 App 執行端對端測試（開啟、匯入、關閉重開後資料仍在）；另外照 README 的一行指令實際安裝，
+  再測試安裝好的 App 與它顯示的版本、commit。Linux 上每次推送都在 Electron 裡跑同一個測試。
+- 安裝指令的 `LUMITAKE_REF` 也接受完整的 commit。
 - 畫面比對測試：固定的合成專案，比對相簿跨頁、翻頁動畫中間畫面與 IG 貼文。
 - 新的端對端測試：匯入的兩條路徑與 EXIF 方向、HEIC 匯入、MP4 輸出（讀回檔案檢查）與取消輸出。
 - `scripts/perf/`：可重現的匯入與編輯效能量測；量測結果與「專案維持整份儲存」的決定記在

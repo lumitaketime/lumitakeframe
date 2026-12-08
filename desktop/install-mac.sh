@@ -51,8 +51,11 @@ main() {
  step "下載程式原始碼 · Downloading the source"
  mkdir src
  # The exact commit is fetched (and shown in the app's Help) when GitHub says which one is current.
+ # LUMITAKE_REF may also be an exact commit (CI installs the one it tests).
  local SHA
- SHA=$(curl -fsSL -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/${REPO}/commits/${REF}" 2>/dev/null | head -c 40 || true)
+ if [[ "${REF}" =~ ^[0-9a-f]{40}$ ]]; then SHA=${REF}
+ else SHA=$(curl -fsSL -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/${REPO}/commits/${REF}" 2>/dev/null | head -c 40 || true)
+ fi
  if [[ "${SHA}" =~ ^[0-9a-f]{40}$ ]]; then
   curl -fL --progress-bar "https://github.com/${REPO}/archive/${SHA}.tar.gz" | tar -xz -C src --strip-components 1
   export LUMITAKE_COMMIT="${SHA:0:7}"

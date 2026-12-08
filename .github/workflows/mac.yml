@@ -1,8 +1,9 @@
 name: Mac app
-# Builds the Mac app and its .dmg on macOS for Apple silicon and Intel, as install-mac.sh does on
-# a Mac, then runs the desktop test (desktop/test) against the packaged Apple silicon app.
-# The .dmg files are kept for two weeks. It runs when the desktop app or the dependencies change,
-# weekly on main (Electron, Xcode and the runner image move on), and on demand.
+# On macOS: builds the .dmg for Apple silicon and Intel and tests the packaged app (build), and
+# runs the install command exactly as a user pastes it, then tests the installed app (install).
+# The .dmg files are kept as one download per chip for 30 days. It runs when the desktop app, the
+# dependencies or the build config change, weekly on main (Electron, Xcode and the runner image
+# move on), and on demand.
 on:
   push:
     paths:
@@ -41,6 +42,7 @@ jobs:
       - name: Check the signature and the bundle
         run: |
           set -euo pipefail
+          echo "VERSION=$(node -p "require('./desktop/package.json').version")" >> "$GITHUB_ENV"
           mount="$RUNNER_TEMP/dmg"
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" desktop/out/Lumitake-Album-*-arm64.dmg
           cp -R "$mount/Lumitake Album.app" "$RUNNER_TEMP/"
@@ -56,13 +58,59 @@ jobs:
           CI: '1'
       - uses: actions/upload-artifact@v4
         with:
-          name: lumitake-album-dmg
-          path: desktop/out/*.dmg
-          retention-days: 14
+          name: Lumitake-Album-${{ env.VERSION }}-arm64-AppleSilicon
+          path: desktop/out/*-arm64.dmg
+          retention-days: 30
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumitake-Album-${{ env.VERSION }}-x64-Intel
+          path: desktop/out/*-x64.dmg
+          retention-days: 30
           compression-level: 0
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: mac-test-results
+          path: desktop/test-results
+          retention-days: 7
+
+  install:
+    # The command in the README, on a Mac with only what the runner image has: the script brings
+    # its own Node.js when needed, builds for this Mac and puts the app in Applications.
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Install with the one-line command
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/desktop/install-mac.sh" | LUMITAKE_REF=${{ github.sha }} bash
+          sleep 5
+          osascript -e 'quit app "Lumitake Album"' || true
+          app="/Applications/Lumitake Album.app"
+          test -d "$app" || app="$HOME/Applications/Lumitake Album.app"
+          codesign --verify --deep "$app"
+          ls "$HOME/Downloads"/Lumitake-Album-*-arm64.dmg
+          test ! -e "${TMPDIR:-/tmp}/lumitake-album-build"
+          echo "LUMITAKE_APP=$app/Contents/MacOS/Lumitake Album" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.19.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run the desktop test against the installed app
+        run: |
+          export LUMITAKE_EXPECT_BUILD="v$(node -p "require('./package.json').version") · ${GITHUB_SHA::7}"
+          pnpm exec playwright test -c desktop/test/playwright.config.mts
+        env:
+          CI: '1'
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-test-results
           path: desktop/test-results
           retention-days: 7

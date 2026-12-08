@@ -55,7 +55,9 @@ HEIC 測試照片由 `e2e/fixtures/make-heic.py` 產生（漸層＋虛構 EXIF�
 CI（`.github/workflows/ci.yml`）在每次推送與 PR 執行 `pnpm verify` 的所有步驟，並在 Linux 的
 Electron 裡執行桌面版測試（相依鎖定檔、腳本語法、`app://` 下的 worker 與 IndexedDB、關閉前存檔）。
 `mac.yml` 在 macOS 上建置 Apple silicon 與 Intel 的 `.dmg`、檢查簽章與映像內容，並對打包好的
-App 執行同一個桌面版測試；`.dmg` 保留兩週。它在 `desktop/`、相依套件或建置設定改變時、每週一
+App 執行同一個桌面版測試；`.dmg` 依晶片分成兩個下載，保留 30 天。另一個工作在乾淨的 macOS 上照 README
+的一行指令安裝（`LUMITAKE_REF` 指定受測的 commit），再對安裝好的 App 執行桌面版測試，並確認
+App 顯示的版本與 commit 正確。它在 `desktop/`、相依套件或建置設定改變時、每週一
 （`main`）與手動時執行。`main` 的 Pages 發布流程另外執行大小預算檢查。
 
 ## 4. 效能預算與基準
@@ -162,7 +164,7 @@ worker 與主執行緒產生的縮圖尺寸、方向相同，像素平均差 0.6
 4. 推送後 CI 綠燈；動到 `desktop/` 或相依套件時，「Mac app」工作流程也要綠燈
 5. 網頁版：合併到 `main`，Pages 工作流程自動發布
 6. Mac App：在 Mac 上執行安裝指令，確認「說明 › 診斷資訊」顯示的版本與 commit 正確
-   （也可以從「Mac app」工作流程的產出下載 `.dmg` 先試）
+   （也可以從「Mac app」工作流程的 Artifacts 下載 `.dmg` 先試）
 
 ## 8. 已知技術債與下一步
 

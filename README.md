@@ -237,6 +237,11 @@ PNG/JPG 輸出是重新繪製的圖像，不承諾保留來源 HDR、色彩描�
 curl -fsSL https://raw.githubusercontent.com/lumitaketime/lumitakeframe/ccr-fdaf7a33-ic5olg/desktop/install-mac.sh | bash
 ```
 
+**下載 .dmg**：GitHub 的 [Mac app 工作流程](https://github.com/lumitaketime/lumitakeframe/actions/workflows/mac.yml)
+每次建置後，在該次執行頁面最下方的 Artifacts 有兩個下載：`…-arm64-AppleSilicon`（M 系列晶片）與
+`…-x64-Intel`，保留 30 天，需要登入 GitHub。下載的是 ZIP，解開後就是 `.dmg`。
+不確定是哪種晶片：選單列  › 關於這台 Mac，「晶片」寫 Apple M 開頭的選 arm64。
+
 **用 .dmg 安裝**：打開 `.dmg`，把 Lumitake Album 拖到「應用程式」。這個 App 沒有 Apple 開發者簽章，只有 ad-hoc 簽章，所以第一次開啟時 macOS 會擋下：
 
 1. 按「完成」。
@@ -246,6 +251,9 @@ curl -fsSL https://raw.githubusercontent.com/lumitaketime/lumitakeframe/ccr-fdaf
 `.dmg` 內附的 README.txt 有同樣的說明。
 
 **資料**：專案存在 `~/Library/Application Support/Lumitake Album`，和瀏覽器裡的專案分開。要把網頁版的專案搬到 App，請匯出 `.lumialbum` 後在 App 匯入。
+
+**自動測試**：每次改到 Mac App 相關檔案，GitHub 會在 macOS 上建置兩種 `.dmg` 並測試打包好的 App，
+另外照上面那行指令實際安裝一次，再測試安裝好的 App（開啟、匯入、關閉重開後資料還在、版本與 commit 正確）。
 
 **建置**：程式在 `desktop/`，它是獨立的 pnpm 專案，所以網頁版開發不會下載 Electron。
 
