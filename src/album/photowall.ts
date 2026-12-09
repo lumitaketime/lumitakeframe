@@ -6,6 +6,7 @@ import {photoWall} from './model.ts';
 import {frameById, frameParts, framesOf, hashOf, luminance, matOf, pickFrame, plasterTile, renderPrint, type FramedPrint} from './frames.ts';
 import type {Timeline} from './beats.ts';
 import type {Source} from './render.ts';
+import type {Sources} from './slideimages.ts';
 
 /** What the layout needs to know about a slide. */
 export interface WallSlide { id: string; text: boolean; aspect: number }
@@ -201,15 +202,29 @@ function lettering(ctx: Ctx, cx: number, cy: number, w: number, unit: number, in
 }
 
 const layouts = new Map<string, Hanging>();
-/** Draws the photo wall at time t; sources hold each slide's picture by slide id. */
-export function drawPhotoWall(ctx: Ctx, W: number, H: number, show: Show, tl: Timeline, t: number, sources: Map<string, Source>, studio: string, projectName: string) {
+const wallSlides = (show: Show, sources: Sources): WallSlide[] => show.slides.map(s => ({id: s.id, text: s.t === 'title' || s.t === 'logo', aspect: sources.aspect(s)}));
+function layoutOf(W: number, H: number, pw: PhotoWall, slides: WallSlide[]): Hanging {
+ const key = `${W}x${H}|${pw.frames}|${pw.mat}|${slides.map(s => s.id + (s.text ? 't' : s.aspect.toFixed(2))).join(',')}`;
+ let hang = layouts.get(key);
+ if (!hang) {hang = hangStrip(slides, W, H, pw); layouts.set(key, hang); if (layouts.size > 6) layouts.delete(layouts.keys().next().value!);}
+ return hang;
+}
+/** The slides on screen at time t, by index, with a margin for prints about to come into view. */
+export function wallSlidesAt(W: number, H: number, show: Show, tl: Timeline, t: number, sources: Sources): number[] {
+ const pw = show.wall ?? photoWall(), slides = wallSlides(show, sources);
+ if (pw.motion === 'fade') {
+  const K = slotsFor(W, H).length, st = fadeState(slides.length, K, tl.starts, t, Math.max(.3, show.fade * 1.6));
+  return st.flatMap(x => [x.prev, x.cur, x.cur < 0 ? (x.prev < 0 ? -1 : x.prev + K) : x.cur + K]).filter(i => i >= 0 && i < slides.length);
+ }
+ const hang = layoutOf(W, H, pw, slides), x = wallOffset(hang.width, W, t, tl.total), m = hang.unit * .5;
+ return hang.items.filter(it => it.x - it.e - m < x + W && it.x + it.w + it.e + m > x).map(it => it.slide);
+}
+/** Draws the photo wall at time t. */
+export function drawPhotoWall(ctx: Ctx, W: number, H: number, show: Show, tl: Timeline, t: number, sources: Sources, studio: string, projectName: string) {
  const pw = show.wall ?? photoWall(), px = densityOf(ctx), unit = unitOf(W, H);
  const ink = luminance(pw.color) > .32 ? '#2c2a27' : '#eeebe4';
  const light = luminance(pw.color) > .32 ? .12 : .17;
- const slides: WallSlide[] = show.slides.map(s => {
-  const src = sources.get(s.id);
-  return {id: s.id, text: s.t === 'title' || s.t === 'logo', aspect: src && src.width && src.height ? src.width / src.height : 1.5};
- });
+ const slides = wallSlides(show, sources);
  const words = (i: number): [string, string] => {const s = show.slides[i]; return s.t === 'title' ? [s.title || projectName, s.sub] : [studio || 'Lumitake', ''];};
  if (pw.motion === 'fade') {
   const slots = slotsFor(W, H), state = fadeState(slides.length, slots.length, tl.starts, t, Math.max(.3, show.fade * 1.6));
@@ -221,25 +236,23 @@ export function drawPhotoWall(ctx: Ctx, W: number, H: number, show: Show, tl: Ti
    if (s.text) {const [a, b] = words(i); lettering(ctx, slot.cx, slot.cy, slot.bw, unit, ink, a, b, alpha); return;}
    const frame = pickFrame(list, s.id, i > 0 ? pickFrame(list, slides[i - 1].id) : ''), k = Math.min(1, Math.max(slot.bw, slot.bh) / unit);
    const e = extent(frame, pw, unit, k), {w, h} = fitSlot(slot, s.aspect, e);
-   const p = printFor(sources.get(s.id), {w, h, frame, k}, pw, unit, px);
+   const p = printFor(sources.get(show.slides[i]), {w, h, frame, k}, pw, unit, px);
    placePrint(ctx, p, slot.cx - w / 2, slot.cy - h / 2, e, alpha);
   };
   state.forEach((st, j) => {const a = swapAlpha(st.a); draw(st.prev, slots[j], st.prev >= 0 ? a.old : 0); draw(st.cur, slots[j], st.prev >= 0 ? a.new : Math.min(1, st.a * 1.4));});
  } else {
-  const key = `${W}x${H}|${pw.frames}|${pw.mat}|${slides.map(s => s.id + (s.text ? 't' : s.aspect.toFixed(2))).join(',')}`;
-  let hang = layouts.get(key);
-  if (!hang) {hang = hangStrip(slides, W, H, pw); layouts.set(key, hang); if (layouts.size > 6) layouts.delete(layouts.keys().next().value!);}
+  const hang = layoutOf(W, H, pw, slides);
   const x = wallOffset(hang.width, W, t, tl.total);
   ctx.drawImage(wallCanvas(W, H, pw.color, px, [], light), 0, 0, W, H);
   const seen = hang.items.filter(it => it.x - it.e - unit * .3 < x + W && it.x + it.w + it.e + unit * .3 > x);
   travellingLights(ctx, W, H, seen.filter(it => !it.text).map(it => ({cx: it.x - x + it.w / 2, top: it.y - it.e, w: it.w + it.e * 2, h: it.h + it.e * 2})), light);
   for (const it of seen) {
    if (it.text) {const [a, b] = words(it.slide); lettering(ctx, it.x - x + it.w / 2, it.y + it.h / 2, it.w, unit, ink, a, b, 1); continue;}
-   placePrint(ctx, printFor(sources.get(show.slides[it.slide].id), it, pw, unit, px), it.x - x, it.y, it.e, 1);
+   placePrint(ctx, printFor(sources.get(show.slides[it.slide]), it, pw, unit, px), it.x - x, it.y, it.e, 1);
   }
   // Frame the next print before it comes into view, one per frame, so none arrives with a stall.
   const next = hang.items.find(it => !it.text && it.x - it.e - unit * .3 >= x + W && it.x - it.e < x + W * 1.6
-   && !prints.has(printKey(sources.get(show.slides[it.slide].id), it, pw, unit, px)));
-  if (next) printFor(sources.get(show.slides[next.slide].id), next, pw, unit, px);
+   && !prints.has(printKey(sources.get(show.slides[it.slide]), it, pw, unit, px)));
+  if (next) printFor(sources.get(show.slides[next.slide]), next, pw, unit, px);
  }
 }

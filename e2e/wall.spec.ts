@@ -101,3 +101,61 @@ test('a photo wall exports as an MP4', async ({page}) => {
  expect(await input.computeDuration()).toBeGreaterThan(2);
  expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('a photo wall with more photos than the screen cache holds plays and exports', async ({page}) => {
+ test.setTimeout(300_000);
+ const errors = watchErrors(page);
+ await newProject(page);
+ await importPhotos(page, 45);
+ await page.locator('.choice', {hasText: '相片牆'}).first().click();
+ await expect(page.locator('.slide-card')).not.toHaveCount(0);
+ // Every photo once more, so the show uses more photos than the 40 screen proxies kept in memory.
+ const thumbs = page.locator('.well-grid .thumb');
+ await thumbs.first().click();
+ await thumbs.last().scrollIntoViewIfNeeded();
+ await thumbs.last().click({modifiers: ['Shift']});
+ await page.getByRole('button', {name: '＋ 選取的 45 張'}).click();
+ await expect(page.locator('.toast', {hasText: '已加入選取的 45 張照片'})).toBeVisible();
+ await page.locator('.toast .icon-btn').click();
+ const duration = page.getByRole('slider', {name: /每張秒數/});
+ await duration.fill('1');
+ await duration.dispatchEvent('change');
+ // Scrub through the whole wall, then play a little.
+ const scrub = page.locator('.transport input[type=range]');
+ for (const at of [.1, .35, .6, .85, .99]) {
+  await scrub.evaluate((el: HTMLInputElement, v) => {el.value = String(Number(el.max) * v); el.dispatchEvent(new Event('input', {bubbles: true}));}, at);
+  await page.waitForTimeout(250);
+ }
+ await scrub.evaluate((el: HTMLInputElement) => {el.value = '0'; el.dispatchEvent(new Event('input', {bubbles: true}));});
+ await page.getByRole('button', {name: '全螢幕播放'}).click();
+ await page.waitForTimeout(1500);
+ for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+ await page.waitForTimeout(800);
+ await page.keyboard.press('Escape');
+ await expect(page.getByTestId('show-full')).toHaveCount(0);
+ expect(errors, errors.join('\n')).toEqual([]);
+ await page.locator('select', {has: page.locator('option[value="1:1"]')}).first().selectOption('1:1');
+ const [download] = await Promise.all([page.waitForEvent('download', {timeout: 280_000}), page.getByRole('button', {name: /輸出 MP4/}).click()]);
+ const input = new Input({source: new BufferSource(readFileSync(await download.path())), formats: ALL_FORMATS});
+ expect(await input.computeDuration()).toBeGreaterThan(60);
+ expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('slideshows export in 4K', async ({page}) => {
+ test.setTimeout(240_000);
+ const errors = watchErrors(page);
+ await newProject(page);
+ await importPhotos(page, 3);
+ await page.locator('.choice', {hasText: '相片牆'}).first().click();
+ await expect(page.locator('.slide-card')).not.toHaveCount(0);
+ const duration = page.getByRole('slider', {name: /每張秒數/});
+ await duration.fill('1');
+ await duration.dispatchEvent('change');
+ await page.getByRole('button', {name: '4K', exact: true}).click();
+ await expect(page.getByText('3840 × 2160')).toBeVisible();
+ const [download] = await Promise.all([page.waitForEvent('download', {timeout: 200_000}), page.getByRole('button', {name: /輸出 MP4/}).click()]);
+ const input = new Input({source: new BufferSource(readFileSync(await download.path())), formats: ALL_FORMATS});
+ const video = await input.getPrimaryVideoTrack();
+ expect([video?.displayWidth, video?.displayHeight]).toEqual([3840, 2160]);
+ expect(errors, errors.join('\n')).toEqual([]);
+});

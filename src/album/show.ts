@@ -3,59 +3,54 @@
 import type {Asset, Project, Show, Slide} from './model.ts';
 import {slideAt, timeline, type Timeline} from './beats.ts';
 import {blobKey, getBlob} from './db.ts';
-import {image, ready} from './cache.svelte.ts';
-import {renderPreview} from './export/exporter.ts';
-import {builtinRoomImage, drawWall, roomInfo} from './wall.ts';
+import {drawPhotoWall, wallSlidesAt} from './photowall.ts';
+import {SlideImages, type Sources} from './slideimages.ts';
 import type {Source} from './render.ts';
-import {drawPhotoWall} from './photowall.ts';
 
+/** The drawing size of each shape; frames are drawn at this size and scaled to the video's. */
 export const ASPECTS: Record<Show['aspect'], {w: number; h: number}> = {
  '16:9': {w: 1920, h: 1080}, '9:16': {w: 1080, h: 1920}, '1:1': {w: 1080, h: 1080}, '4:3': {w: 1440, h: 1080},
 };
+/** The video's size in pixels: 1080 or 2160 (4K) on the short side. */
+export function videoSize(show: Show): {w: number; h: number} {
+ const a = ASPECTS[show.aspect], k = show.res === '4k' ? 2 : 1;
+ return {w: a.w * k, h: a.h * k};
+}
 export const FPS = 30;
 
 export function musicOf(project: Project, show: Show): Asset[] {
  return show.music.map(id => project.assets.find(a => a.id === id)).filter((a): a is Asset => !!a && a.kind === 'audio');
 }
 export {slideAt, timeline, type Timeline} from './beats.ts';
+export {SlideImages, type Sources} from './slideimages.ts';
 
-/** Prepared images for slides; title and logo slides are drawn directly. */
-export type Sources = Map<string, Source>;
-export async function prepareSlides(project: Project, show: Show, longEdge: number, sources: Sources = new Map(), onEach?: () => void): Promise<Sources> {
- for (const s of show.slides) {
-  if (sources.has(s.id)) continue;
-  try {
-   if (s.t === 'photo') {
-    await ready('proxy', [s.photo]);
-    const img = image('proxy', s.photo) as Source | undefined;
-    if (img) sources.set(s.id, img);
-   } else if (s.t === 'spread') {
-    const d = project.designs.find(x => x.id === s.design), sp = d?.spreads.find(x => x.id === s.spread) ?? (d?.cover?.id === s.spread ? d.cover : undefined);
-    if (d && sp) sources.set(s.id, await renderPreview(project, d, sp, longEdge));
-   } else if (s.t === 'wall') {
-    const w = project.walls.find(x => x.id === s.wall);
-    if (w) sources.set(s.id, await renderWall(project, w, longEdge));
-   }
-  } catch {/* A missing image leaves the slide blank. */}
-  onEach?.();
+/** The long edge, in video pixels, a slide's picture is drawn at: full-screen slides fill the frame
+ *  (a cropped photo more); photo-wall prints are at most about half of it. */
+export function edgeFor(show: Show, s: Slide, sources: Sources, W: number, H: number): number {
+ if (show.style === 'wall') return Math.max(W, H) * .56;
+ if (s.t === 'photo' && s.fit === 'cover') {
+  const a = sources.aspect(s), sc = Math.max(W / a, H);
+  return Math.max(W, H, sc * Math.max(a, 1)) * (show.kenburns ? 1.07 : 1);
  }
- return sources;
+ return Math.max(W, H) * (show.kenburns && s.t === 'photo' ? 1.07 : 1);
 }
-async function renderWall(project: Project, w: Project['walls'][number], longEdge: number): Promise<HTMLCanvasElement> {
- const info = roomInfo(project, w);
- await ready('proxy', w.prints.flatMap(p => p.content ? [p.content.photo] : []));
- let room: Source | undefined;
- if (info.builtin) {
-  room = builtinRoomImage(info.builtin, w.wallColor, () => undefined);
-  for (let i = 0; i < 20 && !room; i++) {await new Promise(r => setTimeout(r, 50)); room = builtinRoomImage(info.builtin, w.wallColor, () => undefined);}
- } else {await ready('asset', [w.room]); room = image('asset', w.room) as Source | undefined;}
- const s = longEdge / Math.max(info.width, info.height);
- const c = document.createElement('canvas');
- c.width = Math.round(info.width * s); c.height = Math.round(info.height * s);
- const ctx = c.getContext('2d')!;
- ctx.imageSmoothingQuality = 'high';
- drawWall(ctx, {room, info, wall: w, image: id => image('proxy', id) as Source | undefined, sizeOf: id => {const p = project.photos.find(x => x.id === id); return p ? {w: p.width, h: p.height} : undefined;}}, s);
- return c;
+/** The slides drawn at time t, by index. */
+export function slidesAt(show: Show, tl: Timeline, t: number, sources: Sources): number[] {
+ if (!show.slides.length) return [];
+ const {w, h} = ASPECTS[show.aspect];
+ if (show.style === 'wall') return wallSlidesAt(w, h, show, tl, t, sources);
+ const i = slideAt(tl, t);
+ return i > 0 ? [i - 1, i] : [i];
+}
+/** Loads the pictures drawn at time t and the next few seconds', and lets go of the rest;
+ *  resolves when the ones for time t are ready. */
+export function holdAround(images: SlideImages, show: Show, tl: Timeline, t: number): Promise<void> {
+ const pick = (ix: number[]) => ix.map(i => show.slides[i]).filter((s): s is Slide => !!s);
+ const now = pick(slidesAt(show, tl, t, images));
+ const soon = pick([...slidesAt(show, tl, Math.min(tl.total, t + 2.5), images), ...slidesAt(show, tl, Math.min(tl.total, t + 5), images)]);
+ images.keep([...now, ...soon]);
+ void images.want(soon);
+ return images.want(now);
 }
 
 function drawText(ctx: CanvasRenderingContext2D, W: number, H: number, show: Show, main: string, sub: string) {
@@ -112,7 +107,7 @@ function drawSlides(ctx: CanvasRenderingContext2D, W: number, H: number, show: S
  const fade = show.transition === 'cut' ? 0 : Math.min(show.fade, len * .5);
  const prevLen = i > 0 ? Math.max(.1, start - tl.starts[i - 1]) : 1;
  const kb = (l: number, at: number) => Math.max(0, Math.min(1, at / (l + fade)));
- const draw = (k: number, u: number) => drawSlide(ctx, W, H, show, show.slides[k], k, sources.get(show.slides[k].id), u, studio, projectName);
+ const draw = (k: number, u: number) => drawSlide(ctx, W, H, show, show.slides[k], k, sources.get(show.slides[k]), u, studio, projectName);
  if (i > 0 && local < fade) {
   const a = local / fade;
   if (show.transition === 'black') {
@@ -161,13 +156,14 @@ export async function exportVideo(project: Project, show: Show, studio: string, 
 
 /** Real-time fallback for browsers without WebCodecs: records the canvas and music. */
 export async function recordVideo(project: Project, show: Show, studio: string, progress: (p: VideoProgress) => void, cancel: {cancel: boolean}): Promise<Blob | undefined> {
- const {w: W, h: H} = ASPECTS[show.aspect];
+ const {w: W, h: H} = videoSize(show), {w: LW, h: LH} = ASPECTS[show.aspect];
  const music = musicOf(project, show), tl = timeline(show, music);
  if (!tl.total || typeof MediaRecorder !== 'function') return undefined;
- const sources = await prepareSlides(project, show, Math.max(W, H));
+ const images: SlideImages = new SlideImages(() => project, {live: false, edgeOf: (s): number => edgeFor(show, s, images, W, H)});
  const canvas = document.createElement('canvas');
  canvas.width = W; canvas.height = H;
  const ctx = canvas.getContext('2d')!;
+ await holdAround(images, show, tl, 0);
  const stream = canvas.captureStream(FPS);
  const ac = new AudioContext();
  const pcm = await mixMusic(project, music, tl.total, ac.sampleRate);
@@ -178,25 +174,31 @@ export async function recordVideo(project: Project, show: Show, studio: string, 
   for (const tr of dest.stream.getAudioTracks()) stream.addTrack(tr);
  }
  const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) ?? '';
- const rec = new MediaRecorder(stream, {mimeType: type, videoBitsPerSecond: 12_000_000});
+ const rec = new MediaRecorder(stream, {mimeType: type, videoBitsPerSecond: W * H * 5});
  const parts: Blob[] = [];
  rec.ondataavailable = e => {if (e.data.size) parts.push(e.data);};
  const stopped = new Promise(r => rec.onstop = r);
  rec.start(1000);
  node?.start();
  const t0 = ac.currentTime;
- await new Promise<void>(resolve => {
-  const tick = () => {
-   const t = ac.currentTime - t0;
-   if (t >= tl.total || cancel.cancel) {resolve(); return;}
-   drawFrame(ctx, W, H, show, tl, t, sources, studio, project.name);
-   progress({done: Math.round(t * FPS), total: Math.ceil(tl.total * FPS), stage: 'record'});
-   requestAnimationFrame(tick);
-  };
-  tick();
- });
- rec.stop(); node?.stop();
- await stopped;
- void ac.close();
+ try {
+  await new Promise<void>(resolve => {
+   const tick = () => {
+    const t = ac.currentTime - t0;
+    if (t >= tl.total || cancel.cancel) {resolve(); return;}
+    void holdAround(images, show, tl, t);
+    ctx.setTransform(W / LW, 0, 0, H / LH, 0, 0);
+    drawFrame(ctx, LW, LH, show, tl, t, images, studio, project.name);
+    progress({done: Math.round(t * FPS), total: Math.ceil(tl.total * FPS), stage: 'record'});
+    requestAnimationFrame(tick);
+   };
+   tick();
+  });
+ } finally {
+  rec.stop(); node?.stop();
+  await stopped;
+  void ac.close();
+  images.close();
+ }
  return cancel.cancel ? undefined : new Blob(parts, {type: type || 'video/webm'});
 }

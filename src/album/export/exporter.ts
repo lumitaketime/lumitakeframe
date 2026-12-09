@@ -266,18 +266,21 @@ export async function saveToFolder(files: Output[]): Promise<boolean> {
 }
 
 /** Renders a spread at a size for slides and previews, from proxies. */
-export async function renderPreview(project: Project, design: Design, shown: Spread, longEdge: number): Promise<HTMLCanvasElement> {
+/** A spread as one picture; from originals when it is larger than the screen proxies (4K video). */
+export async function renderPreview(project: Project, design: Design, shown: Spread, longEdge: number, fromOriginals = false): Promise<HTMLCanvasElement> {
  const spread = composed(design, shown);
  const g = geometry(design.spec, spread.kind);
  const k = longEdge / Math.max(g.w, g.h);
  const byId = new Map(project.photos.map(p => [p.id, p]));
- await ready('proxy', spread.items.flatMap(i => i.t === 'block' ? blockLayout(i, id => {const p = byId.get(id); return p ? p.width / p.height : 1.5;}).cells.map(c => c.leaf.photo) : []));
+ const aspectOf = (id: string) => {const p = byId.get(id); return p ? p.width / p.height : 1.5;};
+ const prepared = fromOriginals ? await preparePhotos(project, spread, k, undefined, aspectOf, id => {const p = byId.get(id); return p ? {w: p.width, h: p.height} : {w: 3, h: 2};}) : undefined;
+ if (!prepared) await ready('proxy', spread.items.flatMap(i => i.t === 'block' ? blockLayout(i, aspectOf).cells.map(c => c.leaf.photo) : []));
  await ready('asset', [spread.bg.asset, ...spread.items.map(i => i.t === 'decor' ? i.asset : undefined)].filter((x): x is string => !!x));
  await fontsReady(spread, 12 * k);
  const c = document.createElement('canvas');
  c.width = Math.round(g.w * k); c.height = Math.round(g.h * k);
  const ctx = c.getContext('2d')!;
  ctx.imageSmoothingQuality = 'high';
- drawSpread(ctx, context(project, design, spread, k, 0, 0, undefined, false));
+ try {drawSpread(ctx, context(project, design, spread, k, 0, 0, prepared?.sources, false));} finally {prepared?.release();}
  return c;
 }

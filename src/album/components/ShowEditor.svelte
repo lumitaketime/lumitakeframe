@@ -10,7 +10,7 @@
  import {assetUrls, images, thumbUrls} from '../cache.svelte.ts';
  import {dropTarget, type DragPayload} from '../drag.svelte.ts';
  import {sortPhotos} from '../autodesign.ts';
- import {ASPECTS, canEncodeVideo, drawFrame, exportVideo, musicOf, prepareSlides, recordVideo, slideAt, timeline, type Sources} from '../show.ts';
+ import {ASPECTS, SlideImages, canEncodeVideo, drawFrame, edgeFor, exportVideo, holdAround, musicOf, recordVideo, slideAt, timeline, videoSize} from '../show.ts';
  import {download} from '../export/exporter.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
  import {live} from '../presenter.svelte.ts';
@@ -31,8 +31,14 @@
  let insertAt = $state<number | null>(null);
  let exporting = $state<{done: number; total: number; stage: string} | null>(null);
  let templateName = $state('');
- const sources: Sources = new Map();
  let prepared = $state(0);
+ // Pictures for the preview: the screen proxies in the editor; originals at the screen's size in
+ // full screen, so a 4K or Retina display shows every pixel.
+ let drawEdge = 720;
+ const sources: SlideImages = new SlideImages(() => store.project, {live: true, onLoad: () => prepared++, edgeOf: (s): number => {
+  const a = ASPECTS[show.aspect], k = drawEdge / Math.min(a.w, a.h);
+  return edgeFor(show, s, sources, a.w * k, a.h * k);
+ }});
  const cancel = {cancel: false};
  const aspect = $derived(ASPECTS[show.aspect]);
  const view = $derived.by(() => {
@@ -48,17 +54,11 @@
   const off = dropTarget({el: () => strip, over, leave: () => insertAt = null, drop});
   // A new photo wall starts with the best photos already hung.
   if (show.style === 'wall' && !show.slides.length && project.photos.length) addPhotos();
-  return () => {ro.disconnect(); off(); stop(); live.playback = undefined; if (store.theater) store.theater = false;};
+  return () => {ro.disconnect(); off(); stop(); sources.close(); live.playback = undefined; if (store.theater) store.theater = false;};
  });
  // The client screen plays the same slideshow on this window's clock; the music stays here.
  const share = () => {live.playback = {show: show.id, playing, time, at: Date.now()};};
  $effect(() => {if (!playing) share();});
- // Prepare slide images for the preview whenever slides change.
- $effect(() => {
-  void JSON.stringify(show.slides); void images.tick;
-  for (const [id] of sources) if (!show.slides.some(s => s.id === id)) sources.delete(id);
-  void prepareSlides(project, $state.snapshot(show) as Show, 1280, sources, () => prepared++);
- });
  // Size the preview when its space changes, and repaint when the show or its pictures do; playback
  // paints each frame itself, so the canvas is not reallocated on every tick.
  $effect(() => {
@@ -68,13 +68,16 @@
   untrack(paint);
  });
  $effect(() => {
-  void prepared; void JSON.stringify(show); void tl; void store.user.studio;
+  void prepared; void images.tick; void JSON.stringify(show); void tl; void store.user.studio;
   untrack(paint);
  });
  function paint() {
   const c = full ? fullCanvas : canvas, ctx = c?.getContext('2d');
   if (!ctx || !c) return;
   const at = Math.min(time, Math.max(0, tl.total - .001));
+  // In full screen, pictures are wanted at the screen's size (by its short side, as for a video).
+  drawEdge = full ? Math.min(2160, Math.min(c.width, c.height)) : 720;
+  void holdAround(sources, show, tl, at);
   if (!full) {
    ctx.setTransform(c.width / aspect.w, 0, 0, c.height / aspect.h, 0, 0);
    drawFrame(ctx, aspect.w, aspect.h, show, tl, at, sources, store.user.studio, project.name);
@@ -256,7 +259,8 @@
    const blob = await run(project, snap, store.user.studio, p => exporting = {...p}, cancel);
    if (blob) download(blob, `${project.name}_${show.name}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`.replace(/[\\/:*?"<>|]+/g, '-'));
   } catch (e) {
-   store.notify(t('影片輸出失敗：', 'Video export failed: ') + (e instanceof Error ? e.message : String(e)));
+   const msg = e instanceof Error ? e.message : String(e);
+   store.notify(msg === 'video codec 4k' ? t('這台裝置無法編碼 4K 影片，請改選 1080p。', 'This device cannot encode 4K video; choose 1080p.') : t('影片輸出失敗：', 'Video export failed: ') + msg);
   } finally {exporting = null;}
  }
  const clock2 = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -416,7 +420,11 @@
   </section>
   <section>
    <h3>{t('輸出影片', 'Export video')}</h3>
-   <p class="hint">{aspect.w} × {aspect.h} · 30 fps · {canEncodeVideo() ? 'MP4 (H.264)' : t('即時錄製（此瀏覽器不支援快速編碼）', 'real-time recording (fast encoding unavailable here)')}</p>
+   <div class="seg" role="group" aria-label={t('影片解析度', 'Video resolution')}>
+    <button class:on={show.res !== '4k'} onclick={() => store.edit(() => {show.res = '1080';})}>1080p</button>
+    <button class:on={show.res === '4k'} onclick={() => store.edit(() => {show.res = '4k';})}>4K</button>
+   </div>
+   <p class="hint">{videoSize(show).w} × {videoSize(show).h} · 30 fps · {canEncodeVideo() ? 'MP4 (H.264)' : t('即時錄製（此瀏覽器不支援快速編碼）', 'real-time recording (fast encoding unavailable here)')}{show.res === '4k' ? t('・照片從原檔讀取', ' · photos read from originals') : ''}</p>
    {#if exporting}
     <div class="import-progress"><span>{exporting.stage === 'prepare' ? t('準備中', 'Preparing') : exporting.stage === 'audio' ? t('編碼音樂', 'Encoding audio') : `${Math.round(exporting.done / Math.max(1, exporting.total) * 100)}%`}</span><progress max={exporting.total} value={exporting.done}></progress><button class="chip" onclick={() => cancel.cancel = true}>{t('取消', 'Cancel')}</button></div>
    {:else}

@@ -12,7 +12,7 @@
  import {registerFont} from '../fonts.ts';
  import {closeImage, decodeOriginal, sessionOriginals} from '../images.ts';
  import {builtinRoomImage, drawPrint, drawWall, outer, roomInfo} from '../wall.ts';
- import {ASPECTS, drawFrame, musicOf, prepareSlides, timeline, type Sources} from '../show.ts';
+ import {ASPECTS, SlideImages, drawFrame, edgeFor, holdAround, musicOf, timeline} from '../show.ts';
  import {CHANNEL, actualSize, bounds, gridOf, playhead, rulerLength, settleAsked, type DisplayState, type Scene, type ToClient, type ToPresenter} from '../present.ts';
  import {turn, type TurnStyle} from '../turn.svelte.ts';
  import type {Source} from '../render.ts';
@@ -101,7 +101,7 @@
    clearInterval(beat); clearTimeout(wait); clearTimeout(idleTimer);
    removeEventListener('resize', resize); document.removeEventListener('fullscreenchange', fs);
    removeEventListener('keydown', key); removeEventListener('pagehide', bye);
-   bye(); channel?.close();
+   bye(); channel?.close(); showSources.close();
   };
  });
 
@@ -113,7 +113,7 @@
   if (!id) {if (store.project) {store.project = null; closeCache();} return;}
   const p = await db.loadProject(id);
   if (!p || loaded !== key) return;
-  if (currentProject() !== id) {await openCache(id); fonts.clear(); showSources.clear();}
+  if (currentProject() !== id) {await openCache(id); fonts.clear(); showSources.keep([]);}
   await store.loadUser().catch(() => undefined);
   for (const a of p.assets) {
    if (a.kind === 'font' ? fonts.has(a.id) : assetUrls[a.id]) continue;
@@ -220,19 +220,18 @@
  });
 
  // Slideshows play here in step with the presenter's clock; the music plays in the presenter window.
- const showSources: Sources = new Map();
+ let showEdge = 1080;
+ const showSources: SlideImages = new SlideImages(() => store.project, {live: true, edgeOf: (s): number => {
+  const sh = showData?.sh;
+  if (!sh) return 1280;
+  const a = ASPECTS[sh.aspect], k = showEdge / Math.min(a.w, a.h);
+  return edgeFor(sh, s, showSources, a.w * k, a.h * k);
+ }});
  const showData = $derived.by(() => {
   if (scene.t !== 'show') return undefined;
   const p = store.project, sh = p?.shows.find(x => x.id === scene.show);
   if (!p || !sh) return undefined;
   return {sh, tl: timeline(sh, musicOf(p, sh)), aspect: ASPECTS[sh.aspect]};
- });
- $effect(() => {
-  const d = showData, p = store.project;
-  if (!d || !p) return;
-  const longEdge = Math.min(2560, Math.round(Math.max(size.w, size.h) * Math.min(2, devicePixelRatio || 1)));
-  for (const [id] of showSources) if (!d.sh.slides.some(s => s.id === id)) showSources.delete(id);
-  void prepareSlides(p, $state.snapshot(d.sh) as Show, longEdge, showSources);
  });
  $effect(() => {
   if (!canvas || visible !== 'show') return;
@@ -251,6 +250,8 @@
    const k = Math.min(W / d.aspect.w, H / d.aspect.h);
    ctx.setTransform(k, 0, 0, k, (W - d.aspect.w * k) / 2, (H - d.aspect.h * k) / 2);
    const time = Math.min(playhead(s, Date.now(), d.tl.total), Math.max(0, d.tl.total - .001));
+   showEdge = Math.min(2160, Math.min(d.aspect.w, d.aspect.h) * k);
+   void holdAround(showSources, d.sh, d.tl, time);
    drawFrame(ctx, d.aspect.w, d.aspect.h, d.sh, d.tl, time, showSources, store.user.studio, store.project?.name ?? '');
   };
   raf = requestAnimationFrame(frame);

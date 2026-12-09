@@ -143,6 +143,8 @@ export interface Show {
  /** Full-screen slides (the default), or framed prints on a wall. */
  style?: 'slides' | 'wall';
  wall?: PhotoWall;
+ /** Video size: 1080p (the default) or 4K. */
+ res?: '1080' | '4k';
 }
 /** Photo wall: the wall slides past slowly, or stays still while prints are swapped with a fade.
  *  frames is a collection ('mixed', 'gallery', 'wood', 'classic') or one frame's id. */
