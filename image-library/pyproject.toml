@@ -39,7 +39,7 @@ rememor = "lumilib.cli:main"
 lumilib = "lumilib.cli:main"  # 舊名稱，繼續可用
 
 [tool.setuptools]
-packages = ["lumilib"]
+packages = ["lumilib", "lumilib.api"]
 
 [tool.setuptools.package-data]
 lumilib = ["web/*", "web/assets/*", "web/icons/*", "data/*"]

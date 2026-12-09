@@ -66,7 +66,10 @@ Re'memor 是以 Lumitake Library（`image-library/`，0.19.2）為基礎擴充�
 ## 程式位置與測試
 
 - 引擎（Python、FastAPI）：`image-library/lumilib/`；掃描器 `scanner.py`、資料庫 `db.py`、背景工作 `jobs.py`。
+  - API 依功能分檔放在 `lumilib/api/`（照片、人物、檔案、總覽、助理、同步…），每個檔案用 `register(app, ctx)` 加上自己的路由；
+    `server.py` 只留啟動、連線保護、快取等共用部分。註冊順序在 `lumilib/api/__init__.py` 的 `PARTS`，順序會影響網址比對，不要隨意調換。
 - 介面（Svelte 5）：`image-library/web/src/`，建置結果輸出到 `image-library/lumilib/web/` 並一起提交。
+  - 每一頁分開下載（`web/src/lib/pageLoaders.js`、`lib/pages.js`）；新增頁面時加進這兩張表，App.svelte 用 `<Lazy page={PAGES.名稱} />` 顯示。
 - Mac App 外殼（Tauri）：`image-library/desktop/`。
 - 後端測試：
 
