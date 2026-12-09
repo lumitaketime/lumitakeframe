@@ -706,6 +706,11 @@ button.picker-item:hover,.picker-item.pinned>button:hover{border-color:var(--blu
 .suggest-more{display:flex;flex-direction:column;padding:2px 10px 8px;border-radius:9px;background:var(--control)}
 .suggest-more .field{margin:6px 0 0}
 .suggest-more select{min-height:30px!important;padding:3px 6px!important;font-size:12px!important}
+.space-ctl{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;margin:8px 0}
+.space-ctl .seg{margin:0;flex:0 0 auto}
+.space-ctl input[type=range]{flex:1;min-width:80px;width:auto}
+.space-name{font-size:13px;color:var(--muted)}
+.space-hint{flex-basis:100%;font-size:12px;color:var(--muted)}
 .suggest-range{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-top:8px}
 .suggest-range input{flex:1;width:auto}
 .suggest-range b{font-weight:500;font-variant-numeric:tabular-nums;min-width:24px;text-align:right;color:var(--text)}

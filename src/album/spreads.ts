@@ -28,7 +28,7 @@ const LIKE: Record<string, [number, number]> = {
  blank: [.85, .35], bleed: [.8, .6], border: [.6, .55], fullheight: [.7, .7], port: [.6, .5], porttall: [.95, .8],
  land: [.7, .6], landlow: [.9, .8], fullwidth: [.5, .6], square: [.5, .5], duo: [.3, .7], stack: [.35, .7],
  stagger: [.25, .6], topbottom: [.15, .55], stackbleed: [.1, .4], trio: [.05, .6], grid4: [0, .4],
- pano: [.8, .7], wide: [.95, .8], widesmall: [.9, .7], twoport: [.6, .7], portbleed: [.7, .7], landport: [.45, .7],
+ pano: [.8, .7], wide: [.95, .8], widesmall: [.9, .7], bleedspan: [.85, .7], bleedspanplus: [.35, .7], wideoff: [.75, .6], twoport: [.6, .7], portbleed: [.7, .7], landport: [.45, .7],
  portland: [.45, .7], portland2: [.55, .7], landover: [.25, .6], overlap: [.2, .55], collage4: [0, .45], collage5: [0, .4],
 };
 const AT: Record<SpreadStyle, number> = {minimal: 0, magazine: 1};
@@ -41,7 +41,7 @@ export const layoutPresets = (l: SpreadLayout): Preset[] => (l.pair ? [l.pair] :
 /** Frames a layout holds. */
 export const layoutFrames = (l: SpreadLayout) => layoutPresets(l).reduce((n, p) => n + p.frames.length, 0);
 export function layoutName(l: SpreadLayout, lang: 'zh' | 'en'): string {
- if (l.pair) {const p = getPreset(l.pair); return p ? p[lang] : l.pair;}
+ if (l.pair) {const p = getPreset(l.pair); return p ? (l.mirror && p.flip ? p.flip[lang === 'zh' ? 0 : 1] : p[lang]) : l.pair;}
  const name = (id?: string) => {const p = getPreset(id); return p ? p[lang] : '';};
  return [name(l.left), name(l.right)].filter(Boolean).join(' ｜ ');
 }
@@ -70,23 +70,61 @@ export function spreadLayouts(kind: SpreadKind, style: SpreadStyle): {l: SpreadL
 
 type Slots = {rect: Rect; edge: boolean; p: Preset}[];
 const slotCache = new Map<string, Slots>();
-/** Frames of a layout on a spread or single page of this spec, in fill order, in spread coordinates (bleed included). */
-export function layoutSlots(l: SpreadLayout, spec: Spec, kind: SpreadKind): Slots {
- const key = `${layoutId(l)}|${kind}|${spec.pageW}|${spec.pageH}|${spec.bleed}`;
+/** White space, from -1 (tight) through 0 (as the preset was drawn) to 1 (airy). */
+export const SPACE_STEPS: [number, string, string][] = [[-.7, '緊密', 'Tight'], [0, '標準', 'Standard'], [.7, '寬鬆', 'Airy']];
+/** How much the floating frames of a layout grow (tight) or shrink (airy) for an amount of white space. */
+export const spaceScale = (space: number) => 2 ** (-Math.max(-1, Math.min(1, space)) * .34);
+/**
+ * Frames of a layout on a spread or single page of this spec, in fill order, in spread coordinates
+ * (bleed included). space makes the white space tighter or airier: see spaceFrames.
+ */
+export function layoutSlots(l: SpreadLayout, spec: Spec, kind: SpreadKind, space = 0): Slots {
+ const key = `${layoutId(l)}|${kind}|${spec.pageW}|${spec.pageH}|${spec.bleed}|${space.toFixed(2)}`;
  const hit = slotCache.get(key);
  if (hit && !layoutPresets(l).some(p => p.mine)) return hit.map(s => ({...s, rect: {...s.rect}}));
- const out = makeSlots(l, spec, kind);
+ const out = makeSlots(l, spec, kind, space);
  if (slotCache.size > 4000) slotCache.clear();
  slotCache.set(key, out);
  return out.map(s => ({...s, rect: {...s.rect}}));
 }
-function makeSlots(l: SpreadLayout, spec: Spec, kind: SpreadKind): Slots {
+const overlaps = (a: Rect, b: Rect, gap: number) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+/**
+ * Tighter or airier white space on one page (or across a two-page layout): the frames that float in
+ * white space grow or shrink together, each keeping its place in the free space (a photo set low
+ * stays low), while frames that bleed stay as they are. Growing stops short of the page's edge and
+ * of the bleeding frames, so a tight layout never runs into either.
+ */
+export function spaceFrames(slots: {rect: Rect; edge: boolean}[], page: Rect, space: number, min: number) {
+ const free = slots.filter(s => !s.edge), fixed = slots.filter(s => s.edge);
+ if (!free.length || Math.abs(space) < .01) return;
+ const x0 = Math.min(...free.map(s => s.rect.x)), y0 = Math.min(...free.map(s => s.rect.y));
+ const box = {x: x0, y: y0, w: Math.max(...free.map(s => s.rect.x + s.rect.w)) - x0, h: Math.max(...free.map(s => s.rect.y + s.rect.h)) - y0};
+ const at = (span: number, from: number, size: number, lo: number) => span - size > 1e-6 ? (from - lo) / (span - size) : .5;
+ const rx = at(page.w, box.x, box.w, page.x), ry = at(page.h, box.y, box.h, page.y);
+ const moved = (f: number) => {
+  const w = box.w * f, h = box.h * f, X = page.x + (page.w - w) * rx, Y = page.y + (page.h - h) * ry;
+  return free.map(s => ({x: X + (s.rect.x - box.x) * f, y: Y + (s.rect.y - box.y) * f, w: s.rect.w * f, h: s.rect.h * f}));
+ };
+ const fits = (rs: Rect[]) => rs.every(r => r.x >= page.x + min - 1e-6 && r.y >= page.y + min - 1e-6 && r.x + r.w <= page.x + page.w - min + 1e-6 && r.y + r.h <= page.y + page.h - min + 1e-6
+  && fixed.every(e => !overlaps(r, e.rect, min * .6)));
+ let f = spaceScale(space);
+ if (f > 1 && !fits(moved(f))) {
+  // As tight as it goes: the largest scale that still fits.
+  let lo = 1, hi = f;
+  for (let i = 0; i < 14; i++) {const m = (lo + hi) / 2; if (fits(moved(m))) lo = m; else hi = m;}
+  f = lo;
+ }
+ moved(f).forEach((r, i) => Object.assign(free[i].rect, r));
+}
+function makeSlots(l: SpreadLayout, spec: Spec, kind: SpreadKind, space = 0): Slots {
  const g = geometry(spec, kind), W = spec.pageW, H = spec.pageH, b = g.bleed;
- const out: Slots = [];
+ const out: Slots = [], min = Math.min(W, H) * .035;
  // Frames reaching an outer edge of the paper run on into the bleed; the fold is not an outer edge.
  const place = (p: Preset, mirror: boolean, x0: number, outerL: boolean, outerR: boolean, span: number) => {
-  for (const s of presetSlots(p, W, H, mirror)) {
-   const r = s.rect, e = .01;
+  const here = presetSlots(p, W, H, mirror).map(s => ({rect: {...s.rect, x: x0 + s.rect.x, y: b + s.rect.y}, edge: s.edge}));
+  spaceFrames(here, {x: x0, y: b, w: span, h: H}, space, min);
+  for (const s of here) {
+   const r = {...s.rect, x: s.rect.x - x0, y: s.rect.y - b}, e = .01;
    let x = x0 + r.x, w = r.w, y = b + r.y, h = r.h;
    if (r.x <= e && outerL) {x -= b; w += b;}
    if (r.x + r.w >= span - e && outerR) w += b;
@@ -105,8 +143,8 @@ function makeSlots(l: SpreadLayout, spec: Spec, kind: SpreadKind): Slots {
 }
 
 /** Photo blocks for a layout: photos go to frames of their shape (in order otherwise); floating frames take the photo's shape. */
-export function layoutItems(l: SpreadLayout, photos: string[], spec: Spec, kind: SpreadKind, aspectOf: AspectOf, defaults: Defaults): Item[] {
- const slots = layoutSlots(l, spec, kind);
+export function layoutItems(l: SpreadLayout, photos: string[], spec: Spec, kind: SpreadKind, aspectOf: AspectOf, defaults: Defaults, space = 0): Item[] {
+ const slots = layoutSlots(l, spec, kind, space);
  const ids = photos.filter(Boolean).slice(0, slots.length);
  const {map} = assignShapes(slots.map(s => shapeOf(s.rect.w / s.rect.h)), ids.map(id => shapeOf(aspectOf(id))));
  const d = {...defaults, spacing: 0, stroke: 0, radius: 0, shadow: {...defaults.shadow, opacity: 0}};

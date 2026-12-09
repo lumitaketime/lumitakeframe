@@ -12,6 +12,7 @@
  import {defaultSuggest, recommend, type SuggestOptions, type SuggestRequest, type SuggestStyle, type Suggestion} from '../recommend.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
  import Icon from './Icon.svelte';
+ import SpaceControl from './SpaceControl.svelte';
 
  const KEY = 'album-suggest';
  const saved = (() => {try {return JSON.parse(localStorage.getItem(KEY) ?? 'null') as {more?: boolean; o?: Partial<SuggestOptions>} | null;} catch {return null;}})();
@@ -40,7 +41,7 @@
  // Two-page spreads get one card per row, single pages two.
  const cols = $derived(g.w / g.h > 1.2 ? 1 : 2);
  const cardW = $derived(Math.max(80, Math.floor((rowW - 10 * (cols - 1) - 12) / cols)));
- $effect(() => {try {localStorage.setItem(KEY, JSON.stringify({more, o: {style: o.style, ratio: o.ratio, spacing: o.spacing, margin: o.margin, order: o.order}}));} catch {/* optional */}});
+ $effect(() => {try {localStorage.setItem(KEY, JSON.stringify({more, o: {style: o.style, ratio: o.ratio, spacing: o.spacing, margin: o.margin, order: o.order, space: o.space}}));} catch {/* optional */}});
  // A new spread starts from the whole spread and the album's own spacing; its original is forgotten.
  let lastSpread = '';
  $effect(() => {
@@ -60,14 +61,35 @@
   if (flying) return;
   const r = waiting; waiting = null;
   const id = flying = ++nextId;
+  flyingSpace = r.options.space ?? 0;
   if (worker) worker.postMessage({id, req: r});
   else setTimeout(() => done(id, recommend(r)), 0);
  }
  function done(id: number, result: Suggestion[]) {
   if (id !== flying) return;
   flying = 0;
-  list = result;
-  if (waiting) {const r = waiting; waiting = null; send(r);} else busy = false;
+  list = result; listSpace = flyingSpace;
+  if (waiting) {const r = waiting; waiting = null; send(r);}
+  else {
+   busy = false;
+   // White space changed with an airy layout on the spread: the same layout, with the new white space.
+   if (reapply && listSpace === (o.space ?? 0)) reapplyNow();
+  }
+ }
+ /** The airy layout (by name) to put back on the spread once the list for the new white space is in. */
+ let reapply = '', flyingSpace = 0, listSpace = 0;
+ function reapplyNow() {
+  const i = list.findIndex(s => s.kind === 'minimal' && s.name?.[0] === reapply);
+  reapply = '';
+  // Not in the list: the layout looks the same at this white space (full bleed), and is already on the spread.
+  if (i >= 0) apply(i);
+ }
+ function spaceChanged() {
+  const name = active >= 0 && list[active]?.kind === 'minimal' ? list[active].name?.[0] : undefined;
+  if (!name) return;
+  reapply = name;
+  // The slider may stop where the last list was already made: put it back now.
+  if (!busy && listSpace === (o.space ?? 0)) reapplyNow();
  }
  onMount(() => {
   try {
@@ -154,6 +176,7 @@
   <div class="style-chips" role="group" aria-label={t('風格', 'Style')}>
    {#each styles as [v, zh, en] (v)}<button class="chip" class:on={o.style === v} aria-pressed={o.style === v} onclick={() => o.style = v}>{t(zh, en)}</button>{/each}
   </div>
+  {#if o.style === 'auto' || o.style === 'minimal'}<SpaceControl bind:value={o.space} onchange={spaceChanged}/>{/if}
   <div class="suggest-actions">
    <button class="chip ghost" onclick={() => seed++} title={t('換一批建議', 'More suggestions')}><Icon name="redo" size={14}/>{t('換一批', 'Shuffle')}</button>
    <button class="chip ghost" class:on={more} onclick={() => more = !more} aria-expanded={more}><Icon name="filter" size={14}/>{t('更多選項', 'Options')}</button>
@@ -194,7 +217,7 @@
    <button class="suggest-card" class:on={i === active} aria-pressed={i === active} data-testid="suggestion"
     onpointerenter={e => {if (e.pointerType === 'mouse') preview(s.items);}} onclick={() => apply(i)}>
     <SpreadCanvas spec={design.spec} spread={spread} items={s.items} width={cardW}/>
-    <small>{i + 1}. {kindLabel(s)}</small>
+    <small>{i + 1}. {s.name ? t(s.name[0], s.name[1]) : kindLabel(s)}</small>
    </button>
   {:else}
    <p class="hint">{photoIds.length ? (busy ? t('正在找版型…', 'Finding layouts…') : t('沒有其他版型；試試別的選項。', 'No other layouts; try other options.')) : t('這個跨頁還沒有照片，從左側拖照片進來就會出現版型變化。', 'Drop photos on this spread from the left to see layout variations.')}</p>

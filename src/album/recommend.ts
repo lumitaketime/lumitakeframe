@@ -7,7 +7,7 @@ import {block, leaf, uid} from './model.ts';
 import {cached, designBlock, designSpread, picker, random, spreadPhotos, type SpreadPlan} from './autodesign.ts';
 import {blockLayout, leaves, placePhoto, ratioAspect, type AspectOf} from './layout.ts';
 import {bleedArea, designArea, geometry} from './units.ts';
-import {layoutItems, spreadChoices} from './spreads.ts';
+import {layoutItems, layoutName, spreadChoices} from './spreads.ts';
 
 export type Scope = 'spread' | 'left' | 'right';
 /** auto mixes styles; minimal uses the airy spread layouts; clean leaves white space; bold uses full-bleed photos; grid is even cells; collage fills the page. */
@@ -24,11 +24,14 @@ export interface SuggestOptions {
  hero: string;
  /** keep: photos stay in reading order; free: order may change for a better fit. */
  order: 'keep' | 'free';
+ /** White space of the airy spread layouts, -1 (tight) to 1 (airy). */
+ space?: number;
 }
-export const defaultSuggest = (spec: Pick<Spec, 'spacing' | 'buffer'>): SuggestOptions => ({scope: 'spread', style: 'auto', ratio: 'original', spacing: spec.spacing, margin: spec.buffer, hero: 'auto', order: 'keep'});
+export const defaultSuggest = (spec: Pick<Spec, 'spacing' | 'buffer'>): SuggestOptions => ({scope: 'spread', style: 'auto', ratio: 'original', spacing: spec.spacing, margin: spec.buffer, hero: 'auto', order: 'keep', space: 0});
 export interface SuggestRequest { spread: Spread; spec: Spec; photos: Photo[]; options: SuggestOptions; defaults: Defaults; count: number; seed: number }
 export type SuggestKind = 'minimal' | 'clean' | 'bold' | 'grid' | 'collage';
-export interface Suggestion { items: Item[]; score: number; kind: SuggestKind; hero: boolean }
+/** name: an airy layout's own name (Chinese, English), such as full bleed leaning left. */
+export interface Suggestion { items: Item[]; score: number; kind: SuggestKind; hero: boolean; name?: [string, string] }
 
 /** Photos of a spread split by page side: blocks whose centre lies left of the fold belong to the left page. */
 export function pagePhotos(spread: Spread, fold: number | undefined, side: 'left' | 'right'): {ids: string[]; blocks: Set<string>} {
@@ -79,7 +82,7 @@ export function gridBlocks(photos: Photo[], area: Rect, ratio: Ratio, spacing: n
  if (rows > 1 && last < cols) return [make(ls.slice(0, (rows - 1) * cols), rows - 1, top), make(ls.slice((rows - 1) * cols), 1, top + (rows - 1) * (h + spacing))];
  return [make(ls, rows, top)];
 }
-
+interface Built { items: Item[]; kind: SuggestKind; hero: boolean; name?: [string, string] }
 interface Built { items: Item[]; kind: SuggestKind; hero: boolean }
 
 /** Suggestions for the request, best first and all different from each other and from the current layout. */
@@ -119,7 +122,7 @@ function build(r: SuggestRequest): Suggestion[] {
   for (const list of orders.slice(0, o.style === 'minimal' ? orders.length : 1))
    for (const style of ['minimal', 'magazine'] as const)
     for (const l of spreadChoices(list, spec, r.spread.kind, style, aspectOf).slice(0, o.style === 'minimal' ? 10 : 3))
-     airy.push({items: layoutItems(l, list.map(p => p.id), spec, r.spread.kind, aspectOf, r.defaults), kind: 'minimal', hero: false});
+     airy.push({items: layoutItems(l, list.map(p => p.id), spec, r.spread.kind, aspectOf, r.defaults, o.space ?? 0), kind: 'minimal', hero: false, name: [layoutName(l, 'zh'), layoutName(l, 'en')]});
  }
  if (o.style === 'minimal') built.push(...airy);
  else if (o.style === 'grid' || o.style === 'collage') {
@@ -171,7 +174,7 @@ function build(r: SuggestRequest): Suggestion[] {
   if (seen.has(sig)) continue;
   seen.add(sig);
   const area = side ? [areaOf(g.pages[side === 'left' ? 0 : 1])] : g.pages.map(areaOf);
-  out.push({items: [...b.items, ...keep], kind: b.kind, hero: b.hero, score: score(blocks, area, aspectOf, b.hero, byId, g.fold)});
+  out.push({items: [...b.items, ...keep], kind: b.kind, hero: b.hero, score: score(blocks, area, aspectOf, b.hero, byId, g.fold), ...(b.name ? {name: b.name} : {})});
  }
  // Airy layouts use less of the page, so the score would always rank them last: keep their own order.
  if (o.style === 'minimal') return out.slice(0, r.count);
@@ -181,7 +184,7 @@ function build(r: SuggestRequest): Suggestion[] {
   const blocks = b.items.filter((i): i is Block => i.t === 'block'), sig = signature(blocks);
   if (!blocks.length || seen.has(sig) || extra.length >= 3) continue;
   seen.add(sig);
-  extra.push({items: [...b.items, ...keep], kind: 'minimal', hero: false, score: 0});
+  extra.push({items: [...b.items, ...keep], kind: 'minimal', hero: false, score: 0, ...(b.name ? {name: b.name} : {})});
  }
  // In the mixed list they come second, fourth and sixth.
  extra.forEach((e, i) => ranked.splice(Math.min(ranked.length, 1 + i * 2), 0, e));

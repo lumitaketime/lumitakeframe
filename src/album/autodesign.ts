@@ -31,8 +31,12 @@ export interface WizardOptions {
  filter: PhotoFilter; order: 'date' | 'name' | 'custom'; ratio: Ratio;
  /** Page count, or 0 to choose from the photo count. */
  pages: number; min: number; max: number; style: Style; spacing: number; seed: number;
+ /** White space, -1 (tight) to 1 (airy): the spread layouts' frames grow or shrink; classic pages get narrower or wider margins. */
+ space?: number;
 }
-export const defaultWizard = (): WizardOptions => ({filter: {minRating: 0, favorites: false, tag: '', unused: false}, order: 'date', ratio: 'original', pages: 0, min: 2, max: 6, style: 'minimal', spacing: 4, seed: 1});
+export const defaultWizard = (): WizardOptions => ({filter: {minRating: 0, favorites: false, tag: '', unused: false}, order: 'date', ratio: 'original', pages: 0, min: 2, max: 6, style: 'minimal', spacing: 4, seed: 1, space: 0});
+/** The page margin classic pages get for an amount of white space. */
+export const marginFor = (buffer: number, space = 0) => buffer * 2 ** Math.max(-1, Math.min(1, space));
 /** Photos a spread holds on average in each style. */
 export const perSpread = (o: Pick<WizardOptions, 'style' | 'min' | 'max'>) => presetStyle(o.style) ? PER_SPREAD[o.style] : (Math.min(o.min, o.max) + Math.max(o.min, o.max)) / 2;
 /** How many photos the smart pick takes from a pool when the page count is left to it. */
@@ -319,11 +323,13 @@ export function autoDesign(all: Photo[], spec: Spec, o: WizardOptions, aspectOf:
   const plan = planSpreads(all, kinds, spec, o.style, aspectOf, o.seed);
   const spreads = plan.map(p => {
    const s = makeSpread(p.kind, p.side);
-   if (p.layout) s.items = layoutItems(p.layout, p.photos.map(x => x.id), spec, p.kind, aspectOf, defaults);
+   if (p.layout) s.items = layoutItems(p.layout, p.photos.map(x => x.id), spec, p.kind, aspectOf, defaults, o.space ?? 0);
    return s;
   });
   return {spreads, cover, used: plan.reduce((n, p) => n + p.photos.length, 0)};
  }
+ // Classic pages: white space sets how far the photos keep from the page edge.
+ if (o.space) spec = {...spec, buffer: marginFor(spec.buffer, o.space)};
  // Panoramas take whole spreads; place them among the regular ones by capture time.
  const regularSlots = kinds.map((k, i) => ({...k, i}));
  const panoSlots = Math.min(panos.length, regularSlots.filter(k => k.kind === 'spread').length - 1);

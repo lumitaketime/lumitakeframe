@@ -11,6 +11,7 @@
  import {thumbUrls} from '../cache.svelte.ts';
  import {pickLocal, type PhotoFeatures, type PickResult} from '../social.ts';
  import {featuresFor} from '../post.ts';
+ import SpaceControl from './SpaceControl.svelte';
  import Icon from './Icon.svelte';
 
  let {onclose}: {onclose: () => void} = $props();
@@ -144,6 +145,8 @@
     </button>
    {/each}
   </div>
+
+  <SpaceControl bind:value={o.space} hint={classic ? t('照片與頁緣的距離', 'How far photos keep from the page edge') : t('緊密時照片放大、寬鬆時縮小，滿版照片不受影響', 'Tight makes photos larger, airy smaller; full-bleed photos stay as they are')}/>
 
   <div class="wiz-row">
    <div class="seg" role="group" aria-label={t('照片', 'Photos')}>

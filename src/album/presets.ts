@@ -31,6 +31,8 @@ export interface Preset {
  w?: [number, number, number];
  /** Saved by the user from one of their own slides. */
  mine?: boolean;
+ /** Its name when mirrored, for looks that lean to one side. */
+ flip?: [string, string];
 }
 
 const R45: [number, number] = [1080, 1350], R34: [number, number] = [1500, 2000], RP: [number, number] = [720, 960], RL: [number, number] = [1440, 1800];
@@ -58,6 +60,10 @@ export const PRESETS: Preset[] = [
  {id: 'pano', zh: '全景滿版', en: 'Panorama, edge to edge', slides: 2, ref: R34, frames: [r(0, 0, 3000, 2000)], stretch: true, w: [.6, 1, .3]},
  {id: 'wide', zh: '大橫幅跨頁', en: 'Wide band across', slides: 2, ref: RP, frames: [r(114, 66, 1212, 828)], w: [.8, .7, .4]},
  {id: 'widesmall', zh: '橫幅置中跨頁', en: 'Smaller band across', slides: 2, ref: RP, frames: [r(203, 104, 1129, 752)], w: [.7, .4, .3]},
+ // Full bleed and bands that lean to one side, so the fold falls on a third of the photo instead of its middle.
+ {id: 'bleedspan', zh: '滿版跨頁靠左', en: 'Full bleed across, from the left', flip: ['滿版跨頁靠右', 'Full bleed across, from the right'], slides: 2, ref: RP, frames: [r(0, 0, 1040, 960)], stretch: true},
+ {id: 'bleedspanplus', zh: '滿版跨頁靠左＋小圖', en: 'Full bleed from the left, a small photo beside', flip: ['滿版跨頁靠右＋小圖', 'Full bleed from the right, a small photo beside'], slides: 2, ref: RP, frames: [r(0, 0, 1000, 960), r(1100, 318, 250, 324)]},
+ {id: 'wideoff', zh: '橫幅跨頁靠左', en: 'Band across, to the left', flip: ['橫幅跨頁靠右', 'Band across, to the right'], slides: 2, ref: RP, frames: [r(64, 150, 1010, 660)]},
  {id: 'twoport', zh: '直式一大一小', en: 'Two portraits, small then large', slides: 2, ref: RP, frames: [r(97, 64, 544, 814), r(737, 14, 640, 930)], w: [.7, .5, .4]},
  {id: 'portbleed', zh: '直式＋右側出血', en: 'Portrait, then bleed', slides: 2, ref: RP, frames: [r(106, 66, 561, 815), r(780, 0, 660, 960)], w: [.7, .7, .4]},
  {id: 'landport', zh: '橫幅跨頁＋直式', en: 'Band across, then a portrait', slides: 2, ref: R34, frames: [r(144, 795, 1498, 1030), r(1698, 94, 1214, 1736)], w: [.8, .6, .5]},

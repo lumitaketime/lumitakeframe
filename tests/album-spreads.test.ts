@@ -4,7 +4,7 @@ import type {Block, Photo} from '../src/album/model.ts';
 import {baseDefaults} from '../src/album/model.ts';
 import {ALBUM_PRESETS, bookKinds, geometry} from '../src/album/units.ts';
 import {autoDesign, defaultWizard, smartCount, spreadPhotos} from '../src/album/autodesign.ts';
-import {layoutFrames, layoutId, layoutItems, layoutSlots, planSpreads, spreadChoices, spreadLayouts} from '../src/album/spreads.ts';
+import {layoutFrames, layoutId, layoutItems, layoutName, layoutSlots, planSpreads, spreadChoices, spreadLayouts} from '../src/album/spreads.ts';
 
 const specs = ['30 × 30 cm', '30 × 20 cm', 'A4 直式 Portrait'].map(n => ALBUM_PRESETS.find(s => s.name === n)!);
 const photo = (i: number, port = false, extra: Partial<Photo> = {}): Photo => ({id: 'p' + i, name: `IMG_${i}.jpg`, size: 1, modified: 0, type: 'image/jpeg',
@@ -80,4 +80,47 @@ test('auto design: minimal albums hold one to three photos a spread and keep a c
  assert.ok(spreadPhotos(own.spreads[0]).includes('p7'), 'the opening photo is on the first spread');
  assert.equal(smartCount(10, 'minimal'), 10);
  assert.ok(smartCount(300, 'minimal') < smartCount(300, 'magazine'));
+});
+
+test('white space: tight layouts grow, airy ones shrink, bleeds stay, and nothing leaves the page', () => {
+ const spec = specs[0], g = geometry(spec, 'spread'), W = spec.pageW, H = spec.pageH, min = Math.min(W, H) * .035;
+ const area = (rs: {rect: {w: number; h: number}}[]) => rs.reduce((a, s) => a + s.rect.w * s.rect.h, 0);
+ for (const {l} of [...spreadLayouts('spread', 'minimal'), ...spreadLayouts('spread', 'magazine')]) {
+  const base = layoutSlots(l, spec, 'spread'), tight = layoutSlots(l, spec, 'spread', -1), airy = layoutSlots(l, spec, 'spread', 1);
+  assert.ok(area(tight) >= area(base) - 1e-6 && area(airy) <= area(base) + 1e-6, `${layoutId(l)} grows when tight, shrinks when airy`);
+  base.forEach((s, i) => {
+   if (s.edge) {assert.deepEqual(tight[i].rect, s.rect); assert.deepEqual(airy[i].rect, s.rect); return;}
+   for (const r of [tight[i].rect, airy[i].rect]) {
+    assert.ok(r.x >= -.01 && r.y >= -.01 && r.x + r.w <= g.w + .01 && r.y + r.h <= g.h + .01, `${layoutId(l)} stays on the paper`);
+    // A frame on one page stays on that page.
+    if (!l.pair) assert.equal(r.x + r.w / 2 < g.fold!, s.rect.x + s.rect.w / 2 < g.fold!, `${layoutId(l)} stays on its page`);
+   }
+   // Tight frames keep a margin from the page edge and from bleeding frames.
+   const t = tight[i].rect;
+   if (t.w > s.rect.w + 1e-6) {
+    assert.ok(t.y >= g.bleed + min - .01 && t.y + t.h <= g.bleed + H - min + .01, `${layoutId(l)} tight keeps a margin`);
+    for (const e of tight.filter(x => x.edge)) assert.ok(t.x >= e.rect.x + e.rect.w || t.x + t.w <= e.rect.x || t.y >= e.rect.y + e.rect.h || t.y + t.h <= e.rect.y, `${layoutId(l)} tight stays off the bleed`);
+   }
+  });
+ }
+ // One photo centred on a page: airy keeps it centred and gives it a wider margin.
+ const [mid] = layoutSlots({left: 'square', right: 'blank'}, spec, 'spread'), [wide] = layoutSlots({left: 'square', right: 'blank'}, spec, 'spread', 1);
+ assert.ok(Math.abs((mid.rect.x + mid.rect.w / 2) - (wide.rect.x + wide.rect.w / 2)) < W * .01 && wide.rect.w < mid.rect.w * .85);
+});
+
+test('full bleed across the fold can lean left or right, so the fold misses the middle of the photo', () => {
+ const spec = specs[1], g = geometry(spec, 'spread');
+ const [left] = layoutSlots({pair: 'bleedspan'}, spec, 'spread'), [right] = layoutSlots({pair: 'bleedspan', mirror: true}, spec, 'spread');
+ assert.deepEqual({x: left.rect.x, y: left.rect.y, h: left.rect.h}, {x: 0, y: 0, h: g.h});
+ assert.ok(Math.abs(right.rect.x + right.rect.w - g.w) < .01);
+ for (const s of [left, right]) {
+  const at = (g.fold! - s.rect.x) / s.rect.w;
+  assert.ok(at > .6 || at < .4, `the fold falls at ${at.toFixed(2)} of the photo`);
+  assert.ok(s.rect.w > g.w * .6 && s.rect.w < g.w * .8);
+ }
+ // Each lean has its own name.
+ assert.equal(layoutName({pair: 'bleedspan'}, 'zh'), '滿版跨頁靠左');
+ assert.equal(layoutName({pair: 'bleedspan', mirror: true}, 'zh'), '滿版跨頁靠右');
+ // The planner uses it for a single photo on a spread.
+ assert.ok(spreadChoices([shots[0]], spec, 'spread', 'minimal', aspectOf).some(l => l.pair === 'bleedspan'));
 });
