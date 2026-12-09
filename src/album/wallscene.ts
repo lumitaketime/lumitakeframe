@@ -303,23 +303,28 @@ export function drawBoards(ctx: Ctx, W: number, H: number, list: Board[], pw: Ph
   softRect(ctx, x, back - s * .004, b.w, s * .008, s * .022, 'rgba(0,0,0,.42)');
   softRect(ctx, X - s * .004, back, s * .008, H - back + s * .1, s * .03, 'rgba(0,0,0,.38)');
   softRect(ctx, x - s * .004, back, s * .008, H - back + s * .1, s * .03, 'rgba(0,0,0,.22)');
-  // The ends.
-  const end = (bx: number, fx: number, k: number) => {
+  // The ends: the top's end out to its front edge, and the body's end, set back under the top.
+  const end = (bx: number, ex: number, k: number) => {
+   const [fbx] = proj(cam, bx, back, sd), [fex] = proj(cam, ex, back, sb), y1 = back + slab;
+   const [, ys] = proj(cam, bx, y1, sd), [, yb] = proj(cam, ex, y1, sb);
    ctx.save();
-   ctx.beginPath(); ctx.moveTo(bx, back); ctx.lineTo(fx, yf); ctx.lineTo(fx, H + 1); ctx.lineTo(bx, H + 1); ctx.closePath(); ctx.clip();
-   const x0 = Math.min(bx, fx), w = Math.abs(fx - bx);
+   ctx.beginPath();
+   ctx.moveTo(bx, back); ctx.lineTo(fbx, yf); ctx.lineTo(fbx, ys); ctx.lineTo(bx, y1); ctx.closePath();
+   ctx.moveTo(ex, y1); ctx.lineTo(fex, yb); ctx.lineTo(fex, H + 1); ctx.lineTo(ex, H + 1); ctx.closePath();
+   ctx.clip();
+   const x0 = Math.min(bx, ex, fbx, fex), w = Math.max(bx, ex, fbx, fex) - x0;
    woodFill(ctx, finish, k, s, b.seed + 3, x0, back, w, H - back);
    // Darker towards the floor, and where the end meets the wall.
    const down = ctx.createLinearGradient(0, back, 0, H);
    down.addColorStop(0, 'rgba(0,0,0,0)'); down.addColorStop(1, 'rgba(0,0,0,.3)');
    ctx.fillStyle = down; ctx.fillRect(x0, back, w, H - back);
-   const wall = ctx.createLinearGradient(bx, 0, fx, 0);
+   const wall = ctx.createLinearGradient(ex, 0, fex, 0);
    wall.addColorStop(0, 'rgba(0,0,0,.25)'); wall.addColorStop(.25, 'rgba(0,0,0,0)');
    ctx.fillStyle = wall; ctx.fillRect(x0, back, w, H - back);
    ctx.restore();
   };
-  if (x > cam.vx) end(x, fx0, .72);
-  if (X < cam.vx) end(X, fx1, .52);
+  if (x > cam.vx) end(x, x + over, .72);
+  if (X < cam.vx) end(X, X - over, .52);
   // The top, seen from above: shade against the wall, the lit wall reflected in its finish.
   ctx.save();
   ctx.beginPath(); ctx.moveTo(x, back); ctx.lineTo(X, back); ctx.lineTo(fx1, yf); ctx.lineTo(fx0, yf); ctx.closePath(); ctx.clip();
