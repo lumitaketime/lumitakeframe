@@ -1,15 +1,17 @@
 // Photo wall slideshows: framed prints in a room — a plain painted wall, a home with sideboards and
-// prints leaning on them, a gallery or a museum with labels and spotlights. The wall slides past
-// slowly, or stays still while prints are swapped one at a time with a fade. Shared by the
-// slideshow preview, full-screen playback, the preview window and the video export.
+// prints leaning on them, a gallery or a museum with labels and spotlights — as a camera standing
+// back from the wall sees it. The camera moves slowly along the wall, so what stands out from the
+// wall slides a little faster than the wall, or it stays still while prints are swapped one at a
+// time with a fade. Shared by the slideshow preview, full-screen playback, the preview window and
+// the video export.
 import type {PhotoWall, Show, Shot} from './model.ts';
 import {photoWall} from './model.ts';
-import {frameById, framesOf, luminance, matOf, pickFrame, renderPrint, type FramedPrint} from './frames.ts';
+import {frameById, frameParts, framesOf, luminance, matOf, pickFrame, renderPrint, type FrameDef, type FramedPrint} from './frames.ts';
 import type {Timeline} from './beats.ts';
 import type {Source} from './render.ts';
 import type {Sources} from './slideimages.ts';
 import {fadeState, framing, geoOf, hangWall, labelSpace, spotsFor, swapAlpha, wallOffset, type Geo, type Hanging, type Hung, type WallSlide} from './walllayout.ts';
-import {drawBoards, drawRoom, labelCard, softLights, spotLights, type LabelText, type Pool} from './wallscene.ts';
+import {atDepth, cameraOf, drawBoards, drawRoom, drawThing, frameSides, glassGlare, labelCard, lensFinish, softLights, spotLights, type Camera, type LabelText, type Pool} from './wallscene.ts';
 
 type Ctx = CanvasRenderingContext2D;
 /** Canvas pixels per wall unit, in quarter steps so cached prints are reused. */
@@ -45,6 +47,22 @@ function placePrint(ctx: Ctx, p: FramedPrint, x: number, y: number, e: number, a
  ctx.globalAlpha = alpha;
  ctx.drawImage(p.canvas, x - e - p.pad, y - e - p.pad, p.ow + p.pad * 2, p.oh + p.pad * 2);
  ctx.globalAlpha = 1;
+}
+/** The colour of a frame's outer sides: its outermost moulding, or the edge of frameless glass. */
+const sideColor = (def: FrameDef) => def.kind === 'clip' ? '#d9e4df' : (def.materials[def.profile[0]?.m ?? 0] ?? def.materials[0]).color;
+interface Placed { x: number; y: number; w: number; h: number; e: number; k: number; u?: number }
+/** A framed print whose back is z out from the wall (a leaning print's foot), as the camera sees
+ *  it: its face a little nearer than its back, the sides that show, and the room in its glass. */
+function framed(ctx: Ctx, cam: Camera, base: DOMMatrix, W: number, H: number, p: FramedPrint, def: FrameDef, it: Placed, z: number, alpha: number, pw: PhotoWall, unit: number, glare: number) {
+ if (alpha <= 0) return;
+ const u = it.u ?? 1, zf = def.depth * unit * u * .35, ox = it.x - it.e, oy = it.y - it.e, ow = it.w + it.e * 2, oh = it.h + it.e * 2;
+ atDepth(ctx, cam, z + zf, () => {
+  placePrint(ctx, p, it.x, it.y, it.e, alpha);
+  if (def.kind === 'float') return;
+  const fw = def.kind === 'clip' ? 0 : frameParts(def, matOf(def, pw.mat), unit * u, it.k).fw;
+  glassGlare(ctx, base, W, H, ox + fw, oy + fw, ow - fw * 2, oh - fw * 2, glare * alpha);
+ });
+ frameSides(ctx, cam, ox, oy, ow, oh, z, z + zf, sideColor(def), alpha);
 }
 /** Where a leaning print's foot rests on the sideboard. */
 function foot(ctx: Ctx, x: number, w: number, y: number, e: number, unit: number, alpha: number) {
@@ -133,7 +151,7 @@ export function wallSlidesAt(W: number, H: number, show: Show, tl: Timeline, t: 
 
 /** The room behind the fade motion's prints, which does not move: drawn once and kept. */
 const rooms = new Map<string, HTMLCanvasElement>();
-function stillRoom(W: number, H: number, geo: Geo, pw: PhotoWall, px: number, set: ReturnType<typeof spotsFor>): HTMLCanvasElement {
+function stillRoom(W: number, H: number, geo: Geo, pw: PhotoWall, px: number, set: ReturnType<typeof spotsFor>, cam: Camera): HTMLCanvasElement {
  const key = `${W}x${H}|${px}|${pw.color}|${pw.furniture ?? ''}|${sceneKey(pw)}`;
  const hit = rooms.get(key);
  if (hit) return hit;
@@ -142,7 +160,7 @@ function stillRoom(W: number, H: number, geo: Geo, pw: PhotoWall, px: number, se
  const g = c.getContext('2d')!;
  g.scale(px, px);
  drawRoom(g, W, H, geo, pw, px, 0);
- drawBoards(g, H, set.boards, set.things, pw, px, 0, W);
+ drawBoards(g, W, H, set.boards, pw, px, 0, cam);
  rooms.set(key, c);
  while (rooms.size > 2) {const [k, old] = rooms.entries().next().value!; rooms.delete(k); old.width = old.height = 0;}
  return c;
@@ -150,12 +168,12 @@ function stillRoom(W: number, H: number, geo: Geo, pw: PhotoWall, px: number, se
 
 /** Draws the photo wall at time t. */
 export function drawPhotoWall(ctx: Ctx, W: number, H: number, show: Show, tl: Timeline, t: number, sources: Sources, studio: string, projectName: string) {
- const pw = show.wall ?? photoWall(), px = densityOf(ctx), geo = geoOf(W, H, pw), unit = geo.unit;
+ const pw = show.wall ?? photoWall(), px = densityOf(ctx), geo = geoOf(W, H, pw), unit = geo.unit, cam = cameraOf(W, geo), base = ctx.getTransform();
  const scene = geo.scene, light = pw.light ?? 'soft', museum = scene === 'museum';
  const lum = luminance(pw.color), ink = lum > .32 ? '#2c2a27' : '#eeebe4', soft = lum > .32 ? .12 : .17;
+ const glare = light === 'spot' ? .07 : lum > .32 ? .12 : .1;
  const slides = wallSlides(show, sources), list = framesOf(pw.frames), lab = labelSpace(W, H);
  const words = (i: number): [string, string] => {const s = show.slides[i]; return s.t === 'title' ? [s.title || projectName, s.sub] : [studio || 'Lumitake', ''];};
- const pools: Pool[] = [];
  const label = (i: number, x: number, bottom: number, alpha: number) => {
   const text = labelText(show, i, sources, pw);
   if (!text || alpha <= 0) return;
@@ -163,44 +181,55 @@ export function drawPhotoWall(ctx: Ctx, W: number, H: number, show: Show, tl: Ti
   ctx.globalAlpha = alpha;
   ctx.drawImage(card.c, x - card.pad, y - card.pad, card.w + card.pad * 2, card.h + card.pad * 2);
   ctx.globalAlpha = 1;
-  pools.push({cx: x + card.w / 2, top: y - H * .02, w: card.w * .9, h: card.h * .8});
  };
+ /** A print's pool of light, reaching over its label when it has one. */
+ const pool = (x: number, y: number, w: number, h: number, labelled?: boolean): Pool => labelled
+  ? {cx: x + (w + lab.gap + lab.w) / 2, top: y, w: w + (lab.gap + lab.w) * .7, h}
+  : {cx: x + w / 2, top: y, w, h};
  if (pw.motion === 'fade') {
   const set = spotsOf(W, H, pw), state = fadeState(slides.length, set.spots.length, tl.starts, t, fadeOf(show));
-  ctx.drawImage(stillRoom(W, H, geo, pw, px, set), 0, 0, W, H);
-  const lit: Pool[] = set.spots.map(({box}) => ({cx: box.x + box.w / 2, top: box.y, w: box.w * .9, h: box.h * .9}));
+  ctx.drawImage(stillRoom(W, H, geo, pw, px, set, cam), 0, 0, W, H);
+  const lit: Pool[] = set.spots.map(({box, label: l}) => pool(box.x + box.w * .05, box.y, box.w * .9, box.h * .9, l));
   if (light !== 'even') softLights(ctx, W, H, lit, light === 'spot' ? soft * .8 : soft);
   const draw = (i: number, j: number, alpha: number) => {
    if (i < 0 || alpha <= 0) return;
-   const s = slides[i], {box, label: labelled} = set.spots[j];
+   const s = slides[i], {box, label: labelled, z = 0} = set.spots[j];
    if (s.text) {const [a, b] = words(i); lettering(ctx, box.x + box.w / 2, box.y + box.h / 2, box.w, unit, ink, a, b, alpha, scene === 'gallery'); return;}
    const frame = pickFrame(list, s.id, i > 0 ? pickFrame(list, slides[i - 1].id) : ''), p = framing(box, s.aspect, frame, pw, unit), e = p.e;
-   if (box.stand) foot(ctx, p.x, p.w, p.y + p.h + e, e, unit, alpha);
-   placePrint(ctx, printFor(sources.get(show.slides[i]), {...p, frame}, pw, unit, px), p.x, p.y, e, alpha);
+   if (box.stand) atDepth(ctx, cam, z, () => foot(ctx, p.x, p.w, p.y + p.h + e, e, unit, alpha));
+   framed(ctx, cam, base, W, H, printFor(sources.get(show.slides[i]), {...p, frame}, pw, unit, px), frameById(frame), p, z, alpha, pw, unit, glare);
    if (labelled) label(i, p.x + p.w + e + lab.gap, p.y + p.h + e, alpha);
   };
-  state.forEach((st, j) => {const a = swapAlpha(st.a); draw(st.prev, j, st.prev >= 0 ? a.old : 0); draw(st.cur, j, st.prev >= 0 ? a.new : Math.min(1, st.a * 1.4));});
-  if (light === 'spot') spotLights(ctx, W, H, [...lit, ...pools], pw.color);
+  const spot = (j: number) => {const st = state[j], a = swapAlpha(st.a); draw(st.prev, j, st.prev >= 0 ? a.old : 0); draw(st.cur, j, st.prev >= 0 ? a.new : Math.min(1, st.a * 1.4));};
+  set.spots.forEach((sp, j) => {if (!sp.box.stand) spot(j);});
+  // Leaning prints and things on the sideboard, the farthest from the camera first.
+  const front = [...set.spots.flatMap((sp, j) => sp.box.stand ? [{z: sp.z ?? 0, f: () => spot(j)}] : []), ...set.things.map(th => ({z: th.z, f: () => drawThing(ctx, cam, th, 0, px, W)}))];
+  for (const o of front.sort((a, b) => a.z - b.z)) o.f();
+  if (light === 'spot') spotLights(ctx, W, H, lit, pw.color);
+  lensFinish(ctx, W, H, px, t);
   return;
  }
  const hang = layoutOf(W, H, pw, slides), x = wallOffset(hang.width, W, t, tl.total);
  drawRoom(ctx, W, H, geo, pw, px, x);
  const seen = hang.items.filter(it => it.x - it.e - unit * .3 - (it.label ? lab.w + lab.gap : 0) < x + W && it.x + it.w + it.e + unit * .3 + (it.label ? lab.w + lab.gap : 0) > x);
- const lit: Pool[] = seen.map(it => ({cx: it.x - x + it.w / 2, top: it.y - it.e, w: it.w + it.e * 2, h: it.h + it.e * 2}));
+ const lit: Pool[] = seen.map(it => pool(it.x - x - it.e, it.y - it.e, it.w + it.e * 2, it.h + it.e * 2, it.label));
  if (light !== 'even') softLights(ctx, W, H, lit.filter((_, n) => !seen[n].text && !seen[n].stand), light === 'spot' ? soft * .8 : soft);
  const draw = (it: Hung) => {
   if (it.text) {const [a, b] = words(it.slide); lettering(ctx, it.x - x + it.w / 2, it.y + it.h / 2, it.w, unit, ink, a, b, 1, scene === 'gallery'); return;}
-  if (it.stand) foot(ctx, it.x - x, it.w, it.y + it.h + it.e, it.e, unit, 1);
-  placePrint(ctx, printFor(sources.get(show.slides[it.slide]), it, pw, unit, px), it.x - x, it.y, it.e, 1);
+  const z = it.z ?? 0;
+  if (it.stand) atDepth(ctx, cam, z, () => foot(ctx, it.x - x, it.w, it.y + it.h + it.e, it.e, unit, 1));
+  framed(ctx, cam, base, W, H, printFor(sources.get(show.slides[it.slide]), it, pw, unit, px), frameById(it.frame), {...it, x: it.x - x}, z, 1, pw, unit, glare);
   if (it.label) label(it.slide, it.x - x + it.w + it.e + lab.gap, it.y + it.h + it.e, 1);
  };
  for (const it of seen) if (!it.stand) draw(it);
  if (hang.boards.length) {
-  drawBoards(ctx, H, hang.boards, [], pw, px, x, W);
-  for (const it of seen) if (it.stand) draw(it);
-  drawBoards(ctx, H, [], hang.things, pw, px, x, W);
+  drawBoards(ctx, W, H, hang.boards, pw, px, x, cam);
+  // Leaning prints and things on the sideboard, the farthest from the camera first.
+  const front = [...seen.filter(it => it.stand).map(it => ({z: it.z ?? 0, f: () => draw(it)})), ...hang.things.map(th => ({z: th.z, f: () => drawThing(ctx, cam, th, x, px, W)}))];
+  for (const o of front.sort((a, b) => a.z - b.z)) o.f();
  }
- if (light === 'spot') spotLights(ctx, W, H, [...lit, ...pools], pw.color);
+ if (light === 'spot') spotLights(ctx, W, H, lit, pw.color);
+ lensFinish(ctx, W, H, px, t);
  // Frame the next print before it comes into view, one per frame, so none arrives with a stall.
  const next = hang.items.find(it => !it.text && it.x - it.e - unit * .3 >= x + W && it.x - it.e < x + W * 1.6
   && !prints.has(printKey(sources.get(show.slides[it.slide]), it, pw, unit, px)));

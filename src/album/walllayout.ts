@@ -9,12 +9,13 @@ export type Scene = NonNullable<PhotoWall['scene']>;
 export interface WallSlide { id: string; text: boolean; aspect: number }
 /** A print or a line of lettering: the picture's rectangle, the frame's extent e round it on every
  *  side; stand marks a print leaning on the sideboard; label where its label card starts. */
-export interface Hung { slide: number; text: boolean; x: number; y: number; w: number; h: number; frame: string; k: number; e: number; u?: number; stand?: boolean; label?: boolean }
-/** A sideboard: its span, the y of its top's back edge, and pixels per unit of H (smaller when a
- *  home group is shrunk to fit a narrow screen). */
-export interface Board { x: number; w: number; seed: number; back: number; scale: number }
-/** A thing standing on a sideboard at y, s high. */
-export interface Thing { kind: 'vase' | 'books' | 'bowl'; x: number; y: number; s: number; seed: number }
+export interface Hung { slide: number; text: boolean; x: number; y: number; w: number; h: number; frame: string; k: number; e: number; u?: number; stand?: boolean; label?: boolean; z?: number }
+/** A sideboard: its span, the y of its top's back edge, pixels per unit of H (smaller when a
+ *  home group is shrunk to fit a narrow screen), and how far its top reaches out from the wall
+ *  (pixels at the wall). */
+export interface Board { x: number; w: number; seed: number; back: number; scale: number; depth: number }
+/** A thing standing on a sideboard at y, s high, z out from the wall. */
+export interface Thing { kind: 'vase' | 'books' | 'bowl'; x: number; y: number; s: number; seed: number; z: number }
 export interface Hanging { items: Hung[]; boards: Board[]; things: Thing[]; width: number; unit: number }
 
 /** The room's proportions on a W × H screen, as fractions of H unless noted. */
@@ -30,14 +31,28 @@ export interface Geo {
  back?: number; front?: number;
  /** Space between prints in a row; whether a row may stack two small prints. */
  gap: number; pairs: boolean;
+ /** The camera: the height of the vanishing point (pixels from the top), its distance from the
+  *  wall, and the pixels a metre of wall takes, for what stands out from the wall. */
+ vp: number; dist: number; metre: number;
 }
 export function geoOf(W: number, H: number, pw: PhotoWall): Geo {
- const scene = pw.scene ?? 'wall';
- if (scene === 'gallery') {const unit = Math.min(H * .46, W * .5); return {scene, eye: H * .44, unit, top: H * .07, bottom: H * .79, floor: H * .865, gap: unit * .5, pairs: false};}
- if (scene === 'museum') {const unit = Math.min(H * .4, W * .5); return {scene, eye: H * .39, unit, top: H * .05, bottom: H * .66, floor: H * .875, rail: H * .7, gap: unit * .42, pairs: false};}
- if (scene === 'home') {const unit = Math.min(H * .44, W * .5); return {scene, eye: H * .36, unit, top: H * .055, bottom: H * .7, back: H * .776, front: H * .806, gap: unit * .26, pairs: true};}
+ const scene = pw.scene ?? 'wall', dist = H * 1.5;
+ if (scene === 'gallery') {const unit = Math.min(H * .46, W * .5); return {scene, eye: H * .44, unit, top: H * .07, bottom: H * .79, floor: H * .865, gap: unit * .5, pairs: false, vp: H * .44, dist, metre: H / 3.5};}
+ if (scene === 'museum') {const unit = Math.min(H * .4, W * .5); return {scene, eye: H * .39, unit, top: H * .05, bottom: H * .66, floor: H * .875, rail: H * .7, gap: unit * .42, pairs: false, vp: H * .39, dist, metre: H / 3.6};}
+ if (scene === 'home') {const unit = Math.min(H * .44, W * .5); return {scene, eye: H * .36, unit, top: H * .055, bottom: H * .7, back: H * .776, front: H * .806, gap: unit * .26, pairs: true, vp: H * .47, dist, metre: H / 1.9};}
  const unit = Math.min(H * .52, W * .55);
- return {scene, eye: H * .48, unit, top: H * .08, bottom: H * .88, gap: unit * .24, pairs: true};
+ return {scene, eye: H * .48, unit, top: H * .08, bottom: H * .88, gap: unit * .24, pairs: true, vp: H * .5, dist, metre: H / 2.4};
+}
+/** How much larger something z pixels out from the wall looks than the wall behind it. */
+export const depthScale = (geo: Pick<Geo, 'dist'>, z: number) => geo.dist / (geo.dist - Math.min(z, geo.dist * .8));
+/** A home group's sideboard, things and leaning prints, z out from the wall, for a group drawn
+ *  at scale pixels per unit of H (a metre is scale / 1.9). */
+const HOME_METRE = 1 / 1.9;
+export const boardDepth = (scale: number) => .44 * HOME_METRE * scale;
+export const standZ = (scale: number) => .045 * HOME_METRE * scale;
+export function thingZ(kind: Thing['kind'], seed: number, scale: number): number {
+ const r = (seed % 1000) / 1000, [a, b] = kind === 'vase' ? [.15, .27] : kind === 'books' ? [.1, .2] : [.18, .29];
+ return (a + (b - a) * r) * HOME_METRE * scale;
 }
 /** How the prints hang: home always in groups over sideboards. */
 export const hangOf = (pw: PhotoWall): 'line' | 'salon' | 'home' => (pw.scene ?? 'wall') === 'home' ? 'home' : pw.hang ?? 'line';
@@ -173,7 +188,11 @@ export function hangGroups(slides: WallSlide[], W: number, H: number, pw: PhotoW
  while (i < slides.length) {
   if (slides[i].text) {
    const w = unit * 1.1, h = unit * .5, cy = home ? geo.eye : (geo.top + geo.bottom) / 2;
-   if (home) {boards.push({x: x + w * .1, w: w * .8, seed: hashOf(slides[i].id), back: geo.back!, scale: H}); things.push({kind: 'vase', x: x + w * .78, y: geo.back!, s: H * .13, seed: hashOf(slides[i].id + 'v')});}
+   if (home) {
+    const seed = hashOf(slides[i].id + 'v');
+    boards.push({x: x + w * .1, w: w * .8, seed: hashOf(slides[i].id), back: geo.back!, scale: H, depth: boardDepth(H)});
+    things.push({kind: 'vase', x: x + w * .78, y: geo.back!, s: H * .13, seed, z: thingZ('vase', seed, H)});
+   }
    items.push({slide: i, text: true, x, y: cy - h / 2, w, h, frame: '', k: 1, e: 0});
    x += w + space; i++;
    continue;
@@ -190,9 +209,9 @@ export function hangGroups(slides: WallSlide[], W: number, H: number, pw: PhotoW
   const pairs = byShape(boxes.slice(0, used), ids, slides);
   // Hung prints first, leaning ones in the order given (later ones stand in front).
   for (const [b, si] of pairs.filter(([b]) => !b.stand)) {const it = printIn(b, slides[si], si, list, prev, pw, unit); items.push(it); prev = it.frame;}
-  for (const b of boxes.slice(0, used).filter(b => b.stand)) {const si = pairs.find(([bb]) => bb === b)?.[1]; if (si !== undefined) {const it = printIn(b, slides[si], si, list, prev, pw, unit); items.push(it); prev = it.frame;}}
-  if (t.board) boards.push({x: x + t.board[0] * scale, w: (t.board[1] - t.board[0]) * scale, seed: hashOf(slides[i].id + 'b'), back: geo.back!, scale: H});
-  for (const th of t.things ?? []) things.push({kind: th.kind, x: x + th.x * scale, y: geo.back!, s: th.s * scale, seed: hashOf(slides[i].id + th.kind + th.x)});
+  for (const b of boxes.slice(0, used).filter(b => b.stand)) {const si = pairs.find(([bb]) => bb === b)?.[1]; if (si !== undefined) {const it = printIn(b, slides[si], si, list, prev, pw, unit); items.push({...it, z: standZ(scale)}); prev = it.frame;}}
+  if (t.board) boards.push({x: x + t.board[0] * scale, w: (t.board[1] - t.board[0]) * scale, seed: hashOf(slides[i].id + 'b'), back: geo.back!, scale: H, depth: boardDepth(scale)});
+  for (const th of t.things ?? []) {const seed = hashOf(slides[i].id + th.kind + th.x); things.push({kind: th.kind, x: x + th.x * scale, y: geo.back!, s: th.s * scale, seed, z: thingZ(th.kind, seed, scale)});}
   x += t.w * scale + space; i += used; last = j;
  }
  return {items, boards, things, width: Math.max(0, x - space), unit};
@@ -220,8 +239,9 @@ export function slotsFor(W: number, H: number): Slot[] {
  if (r > .8) return [{cx: W * .29, cy: H * .3, bw: W * .4, bh: H * .38}, {cx: W * .71, cy: H * .3, bw: W * .4, bh: H * .38}, {cx: W * .29, cy: H * .71, bw: W * .4, bh: H * .38}, {cx: W * .71, cy: H * .71, bw: W * .4, bh: H * .38}];
  return [{cx: W * .5, cy: H * .29, bw: W * .8, bh: H * .36}, {cx: W * .5, cy: H * .71, bw: W * .8, bh: H * .36}];
 }
-/** A place for a swapped print: a box, and room for its label beside it. */
-export interface Spot { box: Box; label: boolean }
+/** A place for a swapped print: a box, room for its label beside it, and for a print leaning on
+ *  a sideboard, how far its foot stands out from the wall. */
+export interface Spot { box: Box; label: boolean; z?: number }
 /** The fade motion's places for the scene: a row at eye level (room left for labels), or one group
  *  sized to the screen, centred, with its sideboard and things. */
 export function spotsFor(W: number, H: number, pw: PhotoWall): {spots: Spot[]; boards: Board[]; things: Thing[]} {
@@ -246,9 +266,9 @@ export function spotsFor(W: number, H: number, pw: PhotoWall): {spots: Spot[]; b
  const dy = home ? H * (1 - k) : (geo.bottom - geo.top) * (1 - k) / 2;
  const shift = (b: Box): Box => ({...b, y: b.y + dy});
  return {
-  spots: boxes.map(b => ({box: shift(b), label: false})),
-  boards: t.board ? [{x: x0 + t.board[0] * scale, w: (t.board[1] - t.board[0]) * scale, seed: 7, back: HOME_BACK * scale + dy, scale}] : [],
-  things: (t.things ?? []).map((th, n) => ({kind: th.kind, x: x0 + th.x * scale, y: HOME_BACK * scale + dy, s: th.s * scale, seed: 11 + n})),
+  spots: boxes.map(b => ({box: shift(b), label: false, ...(b.stand ? {z: standZ(scale)} : {})})),
+  boards: t.board ? [{x: x0 + t.board[0] * scale, w: (t.board[1] - t.board[0]) * scale, seed: 7, back: HOME_BACK * scale + dy, scale, depth: boardDepth(scale)}] : [],
+  things: (t.things ?? []).map((th, n) => ({kind: th.kind, x: x0 + th.x * scale, y: HOME_BACK * scale + dy, s: th.s * scale, seed: 11 + n * 337, z: thingZ(th.kind, 11 + n * 337, scale)})),
  };
 }
 /** For each slot: the slide showing now, the one it replaced, and how far the swap has gone (0–1).

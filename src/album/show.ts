@@ -91,7 +91,8 @@ export function drawFrame(ctx: CanvasRenderingContext2D, W: number, H: number, s
  const n = show.slides.length;
  ctx.save();
  ctx.imageSmoothingQuality = 'high';
- if (show.style === 'wall') drawPhotoWall(ctx, W, H, show, tl, t, sources, studio, projectName);
+ // A photo wall draws what stands out from the wall a little larger, so keep it in the frame.
+ if (show.style === 'wall') {ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); drawPhotoWall(ctx, W, H, show, tl, t, sources, studio, projectName);}
  else if (!n) {ctx.fillStyle = show.bg; ctx.fillRect(0, 0, W, H); ctx.restore(); return;}
  else drawSlides(ctx, W, H, show, tl, t, sources, studio, projectName);
  ctx.globalAlpha = 1;

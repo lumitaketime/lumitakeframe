@@ -1,15 +1,20 @@
-// The room round a photo wall: painted plaster, a gallery or museum floor seen in perspective, a
-// museum's panelling below a chair rail, sideboards with things standing on them, exhibition label
-// cards, and the light: soft pools on the wall or exhibition spotlights that leave the rest of the
-// room dim. Everything is drawn; parts that do not change are made once and kept.
+// The room round a photo wall, as a camera standing back from it sees it: painted plaster, a
+// gallery or museum floor in perspective, a museum's panelling below a chair rail, sideboards with
+// their tops seen from above and things standing on them, the sides of frames standing out from
+// the wall, reflections in picture glass, exhibition label cards, and the light: soft pools on the
+// wall or exhibition spotlights that leave the rest of the room dim. The camera looks straight at
+// the wall, so the wall itself is drawn flat; what stands out from it is the wall's drawing scaled
+// about the vanishing point, and slides a little faster than the wall as the camera moves.
+// Everything is drawn; parts that do not change are made once and kept.
 import type {PhotoWall} from './model.ts';
 import {grainTexture, hashOf, luminance, plasterTile, prng, rgbOf, woodTexture} from './frames.ts';
-import type {Board, Geo, Thing} from './walllayout.ts';
+import {depthScale, type Board, type Geo, type Thing} from './walllayout.ts';
 
 type Ctx = CanvasRenderingContext2D;
 type Canvas = HTMLCanvasElement;
 const css = (c: number[], a = 1) => `rgba(${c.map(x => Math.round(Math.max(0, Math.min(255, x)))).join(',')},${a})`;
-const shade = (hex: string, k: number) => css(rgbOf(hex).map(x => k >= 1 ? x + (255 - x) * (k - 1) : x * k));
+const lit = (c: number[], k: number) => c.map(x => k >= 1 ? x + (255 - x) * (k - 1) : x * k);
+const shade = (hex: string, k: number) => css(lit(rgbOf(hex), k));
 function canvas(w: number, h: number): Canvas {
  const c = document.createElement('canvas');
  c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
@@ -28,6 +33,87 @@ class Kept {
   while (this.map.size > this.max) {const [k, old] = this.map.entries().next().value!; this.map.delete(k); old.width = old.height = 0;}
   return c;
  }
+}
+
+// The camera.
+/** Where the camera looks from: the vanishing point on the screen and its distance from the wall. */
+export interface Camera { vx: number; vy: number; dist: number }
+export const cameraOf = (W: number, geo: Geo): Camera => ({vx: W / 2, vy: geo.vp, dist: geo.dist});
+const proj = (cam: Camera, x: number, y: number, s: number): [number, number] => [cam.vx + (x - cam.vx) * s, cam.vy + (y - cam.vy) * s];
+/** Draws what stands z out from the wall: the wall's drawing, scaled about the vanishing point. */
+export function atDepth(ctx: Ctx, cam: Camera, z: number, draw: () => void) {
+ if (z <= 0) {draw(); return;}
+ const s = depthScale(cam, z);
+ ctx.save(); ctx.translate(cam.vx, cam.vy); ctx.scale(s, s); ctx.translate(-cam.vx, -cam.vy);
+ draw();
+ ctx.restore();
+}
+/** The outer sides of a frame between z0 and z1 out from the wall, where the camera sees them
+ *  past its face: the top of a frame below eye level, the underside of one above it, and the side
+ *  facing the middle of the screen. The light comes from above and a little to the left. */
+export function frameSides(ctx: Ctx, cam: Camera, x: number, y: number, w: number, h: number, z0: number, z1: number, color: string, alpha = 1) {
+ if (z1 <= z0 || alpha <= 0) return;
+ const s0 = depthScale(cam, z0), s1 = depthScale(cam, z1), X = x + w, Y = y + h;
+ const corners = (s: number) => [proj(cam, x, y, s), proj(cam, X, y, s), proj(cam, X, Y, s), proj(cam, x, Y, s)];
+ const b = corners(s0), f = corners(s1), base = rgbOf(color);
+ const face = (i: number, j: number, k: number) => {
+  ctx.beginPath(); ctx.moveTo(b[i][0], b[i][1]); ctx.lineTo(b[j][0], b[j][1]); ctx.lineTo(f[j][0], f[j][1]); ctx.lineTo(f[i][0], f[i][1]); ctx.closePath();
+  ctx.fillStyle = css(lit(base, k)); ctx.fill();
+ };
+ ctx.save(); ctx.globalAlpha = alpha;
+ if (b[0][1] > cam.vy) face(0, 1, 1.1);
+ if (b[3][1] < cam.vy) face(3, 2, .42);
+ if (b[0][0] > cam.vx) face(0, 3, .78);
+ if (b[1][0] < cam.vx) face(1, 2, .55);
+ ctx.restore();
+}
+
+// Glass and lens.
+let glare: Canvas | undefined;
+/** Reflections in picture glass of the bright room behind the camera: soft bands fixed to the
+ *  screen, so a print carries its glass through them as it passes. Made small and kept. */
+function glareLayer(W: number, H: number): Canvas {
+ const S = 4, w = Math.ceil(W / S), h = Math.ceil(H / S);
+ if (glare && glare.width === w && glare.height === h) return glare;
+ glare ??= canvas(w, h);
+ glare.width = w; glare.height = h;
+ const g = glare.getContext('2d')!, L = Math.hypot(W, H);
+ g.scale(1 / S, 1 / S);
+ const band = (cx: number, width: number, a: number) => {
+  g.save(); g.translate(cx, H / 2); g.rotate(-.45);
+  const gr = g.createLinearGradient(-width / 2, 0, width / 2, 0);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.3, `rgba(255,255,255,${a})`); gr.addColorStop(.7, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(-width / 2, -L, width, L * 2);
+  g.restore();
+ };
+ band(W * .2, W * .24, .55); band(W * .37, W * .04, .9); band(W * .8, W * .14, .4);
+ // Brighter towards the top, where the room's lights are.
+ const fall = g.createLinearGradient(0, 0, 0, H);
+ fall.addColorStop(0, 'rgba(0,0,0,0)'); fall.addColorStop(1, 'rgba(0,0,0,.5)');
+ g.globalCompositeOperation = 'destination-out'; g.fillStyle = fall; g.fillRect(0, 0, W, H);
+ return glare;
+}
+/** The room's reflection in the glass over a print: clipped to the glass, which may be drawn
+ *  standing out from the wall; base is the canvas's own transform. */
+export function glassGlare(ctx: Ctx, base: DOMMatrix, W: number, H: number, x: number, y: number, w: number, h: number, strength: number) {
+ if (strength <= 0 || w <= 0 || h <= 0) return;
+ ctx.save();
+ ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+ ctx.setTransform(base);
+ ctx.globalAlpha = strength;
+ ctx.drawImage(glareLayer(W, H), 0, 0, W, H);
+ ctx.restore();
+}
+/** What a camera adds: corners a shade darker, and a fine grain that changes from frame to frame. */
+export function lensFinish(ctx: Ctx, W: number, H: number, px: number, t: number) {
+ const v = ctx.createRadialGradient(W / 2, H * .47, Math.min(W, H) * .42, W / 2, H * .47, Math.hypot(W, H) * .6);
+ v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.2)');
+ ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+ const pat = ctx.createPattern(grainTexture(), 'repeat');
+ if (!pat) return;
+ const n = Math.floor(t * 30);
+ pat.setTransform(new DOMMatrix().translate((n * 37 % 128) / px, (n * 71 % 128) / px).scale(1 / px));
+ ctx.save(); ctx.globalAlpha = .45; ctx.fillStyle = pat; ctx.fillRect(0, 0, W, H); ctx.restore();
 }
 
 // The wall.
@@ -79,41 +165,55 @@ function panelling(ctx: Ctx, W: number, H: number, geo: Geo, color: string, offs
  ctx.fillStyle = above; ctx.fillRect(0, rail - H * .006, W, H * .006);
 }
 
-/** The floor in perspective: planks running towards the viewer from the foot of the wall, their
- *  seams meeting at eye level; the skirting board along the wall. */
+/** The floor in perspective: boards running from the foot of the wall towards the camera, their
+ *  seams meeting at the vanishing point; boards of different lengths, each a little different in
+ *  tone, with grain along them; a sheen from the room's light near the wall, and the skirting. */
 function floor(ctx: Ctx, W: number, H: number, geo: Geo, offset: number) {
- const F = geo.floor!, museum = geo.scene === 'museum';
- const wood = museum ? [74, 52, 37] : [196, 170, 134];
- const horizon = geo.eye, cx = W / 2, r = (H - horizon) / (F - horizon), p = H * (museum ? .062 : .075);
- const atBottom = (x: number) => cx + (x - cx) * r;
+ const F = geo.floor!, museum = geo.scene === 'museum', vy = geo.vp, cx = W / 2, D = geo.dist;
+ const wood = museum ? [72, 50, 36] : [192, 165, 128];
+ const r = (H - vy) / (F - vy), p = H * (museum ? .05 : .062);
+ // Depth z (pixels at the wall) to the screen: its scale, and where the floor is at that depth.
+ const sOf = (z: number) => D / (D - z), yOf = (s: number) => vy + (F - vy) * s, xAt = (x: number, s: number) => cx + (x - cx) * s;
+ const zMax = D * (1 - 1 / r), len = geo.metre * 1.4;
  ctx.fillStyle = css(wood); ctx.fillRect(0, F, W, H - F);
- const first = Math.floor((offset + cx - (cx / r) - p) / p), last = Math.ceil((offset + cx + (W - cx) / r + p) / p);
- ctx.lineWidth = Math.max(.6, H * .0012);
+ const first = Math.floor((offset + cx - cx / r - p) / p), last = Math.ceil((offset + cx + (W - cx) / r + p) / p);
+ const hair = Math.max(.6, H * .0011);
  for (let n = first; n <= last; n++) {
-  const x0 = n * p - offset, x1 = x0 + p, rnd = prng(hashOf('plank' + n));
-  const k = .9 + rnd() * .2;
-  ctx.beginPath(); ctx.moveTo(x0, F); ctx.lineTo(x1, F); ctx.lineTo(atBottom(x1), H); ctx.lineTo(atBottom(x0), H); ctx.closePath();
-  ctx.fillStyle = css(wood.map(c => c * k)); ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.moveTo(x0, F); ctx.lineTo(atBottom(x0), H); ctx.stroke();
-  // Where one board ends and the next begins.
-  for (let j = 0; j < 2; j++) {
-   const d = rnd(), y = F + (H - F) * d * d, t = (y - F) / (H - F), a = x0 + (atBottom(x0) - x0) * t, b = x1 + (atBottom(x1) - x1) * t;
-   ctx.strokeStyle = 'rgba(0,0,0,.16)'; ctx.beginPath(); ctx.moveTo(a, y); ctx.lineTo(b, y); ctx.stroke();
+  const x0 = n * p - offset, x1 = x0 + p, rnd = prng(hashOf('board' + n));
+  for (let z = -rnd() * len; z < zMax; z += len * (.6 + rnd() * .7)) {
+   const za = Math.max(0, z), zb = Math.min(zMax + 1, z + len * (.6 + rnd() * .7));
+   if (zb <= za) continue;
+   const sa = sOf(za), sb = sOf(zb), ya = yOf(sa), yb = yOf(sb), k = .86 + rnd() * .26;
+   ctx.beginPath(); ctx.moveTo(xAt(x0, sa), ya); ctx.lineTo(xAt(x1, sa), ya); ctx.lineTo(xAt(x1, sb), yb); ctx.lineTo(xAt(x0, sb), yb); ctx.closePath();
+   ctx.fillStyle = css(wood.map(c => c * k)); ctx.fill();
+   // Grain along the board.
+   ctx.lineWidth = hair;
+   for (let j = 0; j < 4; j++) {
+    const gx = x0 + p * (.1 + rnd() * .8), a = .04 + rnd() * .07;
+    ctx.strokeStyle = rnd() > .5 ? `rgba(0,0,0,${a})` : `rgba(255,240,220,${a * .7})`;
+    ctx.beginPath(); ctx.moveTo(xAt(gx, sa), ya); ctx.lineTo(xAt(gx + (rnd() - .5) * p * .2, sb), yb); ctx.stroke();
+   }
+   if (za > 0) {ctx.strokeStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.moveTo(xAt(x0, sa), ya); ctx.lineTo(xAt(x1, sa), ya); ctx.stroke();}
   }
+  ctx.strokeStyle = 'rgba(0,0,0,.26)'; ctx.lineWidth = hair;
+  ctx.beginPath(); ctx.moveTo(x0, F); ctx.lineTo(xAt(x0, r), H); ctx.stroke();
  }
  const grain = ctx.createPattern(grainTexture(), 'repeat');
  if (grain) {ctx.save(); ctx.globalAlpha = .5; ctx.fillStyle = grain; ctx.fillRect(0, F, W, H - F); ctx.restore();}
- // Light on the floor from the room, a sheen near the wall, and the shade under the skirting.
+ // The finish reflects the lit wall near the foot of the wall; the floor darkens towards the camera.
  const fall = ctx.createLinearGradient(0, F, 0, H);
- fall.addColorStop(0, museum ? 'rgba(255,240,220,.08)' : 'rgba(255,255,255,.14)'); fall.addColorStop(.35, 'rgba(0,0,0,0)'); fall.addColorStop(1, museum ? 'rgba(0,0,0,.35)' : 'rgba(0,0,0,.2)');
+ fall.addColorStop(0, museum ? 'rgba(255,236,214,.12)' : 'rgba(255,252,246,.24)'); fall.addColorStop(.3, 'rgba(255,255,255,0)'); fall.addColorStop(1, museum ? 'rgba(0,0,0,.4)' : 'rgba(0,0,0,.22)');
  ctx.fillStyle = fall; ctx.fillRect(0, F, W, H - F);
  const sk = H * (museum ? .032 : .02), skin = museum ? [40, 30, 24] : [240, 238, 232];
  const g = ctx.createLinearGradient(0, F - sk, 0, F);
- g.addColorStop(0, css(skin.map(c => Math.min(255, c * 1.08)))); g.addColorStop(.12, css(skin)); g.addColorStop(1, css(skin.map(c => c * .9)));
+ g.addColorStop(0, css(skin.map(c => Math.min(255, c * 1.1)))); g.addColorStop(.1, css(skin)); g.addColorStop(1, css(skin.map(c => c * .88)));
  ctx.fillStyle = g; ctx.fillRect(0, F - sk, W, sk);
- const ao = ctx.createLinearGradient(0, F, 0, F + H * .012);
- ao.addColorStop(0, 'rgba(0,0,0,.3)'); ao.addColorStop(1, 'rgba(0,0,0,0)');
- ctx.fillStyle = ao; ctx.fillRect(0, F, W, H * .012);
+ const onWall = ctx.createLinearGradient(0, F - sk - H * .01, 0, F - sk);
+ onWall.addColorStop(0, 'rgba(0,0,0,0)'); onWall.addColorStop(1, 'rgba(0,0,0,.1)');
+ ctx.fillStyle = onWall; ctx.fillRect(0, F - sk - H * .01, W, H * .01);
+ const ao = ctx.createLinearGradient(0, F, 0, F + H * .014);
+ ao.addColorStop(0, 'rgba(0,0,0,.34)'); ao.addColorStop(1, 'rgba(0,0,0,0)');
+ ctx.fillStyle = ao; ctx.fillRect(0, F, W, H * .014);
 }
 
 /** The room behind the prints for a scene, slid to offset. */
@@ -123,146 +223,228 @@ export function drawRoom(ctx: Ctx, W: number, H: number, geo: Geo, pw: PhotoWall
  if (geo.floor) floor(ctx, W, H, geo, offset);
 }
 
+/** A rectangle blurred by r, for soft shade: drawn with the canvas's own shadow, far off to the
+ *  side, so only the blurred shadow lands. */
+function softRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number, color: string) {
+ const m = ctx.getTransform(), far = 1e5;
+ ctx.save();
+ ctx.shadowColor = color; ctx.shadowBlur = r * Math.hypot(m.a, m.b); ctx.shadowOffsetX = far * m.a; ctx.shadowOffsetY = far * m.b;
+ ctx.fillStyle = '#000'; ctx.fillRect(x - far, y, w, h);
+ ctx.restore();
+}
+
 // Sideboards.
 const FINISH = {walnut: ['#5b3b27', 'walnut'], oak: ['#b9915f', 'oak'], white: ['#ecebe6', ''], black: ['#222224', '']} as const;
+type Finish = keyof typeof FINISH;
 const boards = new Kept(8);
-/** A sideboard against the wall, from its top down past the bottom of the screen: drawers with
- *  pulls along the top, doors below, its top seen a little from above. Drawn once and kept. */
-function boardSprite(b: Board, H: number, finish: keyof typeof FINISH, px: number): {c: Canvas; pad: number} {
- const s = b.scale, pad = s * .07, depth = s * .03, height = H - b.back + s * .02;
- const c = boards.get(`${b.w.toFixed(1)}|${b.back.toFixed(1)}|${s}|${H}|${finish}|${b.seed}|${px}`, () => {
-  const out = canvas((b.w + pad * 2) * px, (height + pad) * px), g = out.getContext('2d')!;
-  g.scale(px, px); g.translate(pad, pad);
-  const [color, grain] = FINISH[finish], lip = s * .007, x0 = s * .004, w = b.w - x0 * 2;
-  // Its soft shadow on the wall, a little to the right, away from the light.
-  g.save();
-  g.filter = `blur(${s * .012 * px}px)`; g.fillStyle = 'rgba(0,0,0,.2)';
-  g.fillRect(s * .012, -s * .004, b.w, height + pad);
-  g.restore();
-  const fill = (x: number, y: number, ww: number, hh: number, k: number, along = true) => {
-   g.fillStyle = shade(color, k); g.fillRect(x, y, ww, hh);
-   if (!grain) return;
-   const pat = g.createPattern(woodTexture(color, grain), 'repeat');
-   if (!pat) return;
-   pat.setTransform(new DOMMatrix().translate(b.seed % 512, 0).rotate(along ? 0 : 90).scale(s / 900));
-   g.save(); g.globalAlpha = .9; g.fillStyle = pat; g.fillRect(x, y, ww, hh); g.restore();
-   if (k !== 1) {g.fillStyle = k > 1 ? `rgba(255,255,255,${(k - 1) * .8})` : `rgba(0,0,0,${(1 - k) * .8})`; g.fillRect(x, y, ww, hh);}
-  };
-  // The top, seen from above, and its front edge.
-  fill(0, 0, b.w, depth, 1.12);
-  const sheen = g.createLinearGradient(0, 0, 0, depth);
-  sheen.addColorStop(0, 'rgba(0,0,0,.08)'); sheen.addColorStop(1, 'rgba(255,255,255,.1)');
-  g.fillStyle = sheen; g.fillRect(0, 0, b.w, depth);
-  fill(0, depth, b.w, lip, 1.2);
-  // The body: drawers along the top, doors below, in shadow under the top's overhang.
-  const top = depth + lip, drawer = s * .065, doors = Math.max(2, Math.min(6, Math.round(w / (s * .27))));
-  fill(x0, top, w, height - top, .94);
-  const under = g.createLinearGradient(0, top, 0, top + s * .02);
-  under.addColorStop(0, 'rgba(0,0,0,.32)'); under.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = under; g.fillRect(x0, top, w, s * .02);
-  const down = g.createLinearGradient(0, top, 0, height);
-  down.addColorStop(0, 'rgba(0,0,0,0)'); down.addColorStop(1, 'rgba(0,0,0,.28)');
-  g.fillStyle = down; g.fillRect(x0, top, w, height - top);
+function woodFill(g: Ctx, finish: Finish, k: number, scale: number, seed: number, x: number, y: number, w: number, h: number, squash = 1) {
+ const [color, grain] = FINISH[finish];
+ g.fillStyle = shade(color, 1); g.fillRect(x, y, w, h);
+ if (grain) {
+  const pat = g.createPattern(woodTexture(color, grain), 'repeat');
+  if (pat) {pat.setTransform(new DOMMatrix().translate(x - seed % 512, y).scale(scale / 900, scale / 900 * squash)); g.save(); g.globalAlpha = .9; g.fillStyle = pat; g.fillRect(x, y, w, h); g.restore();}
+ } else {
+  const pat = g.createPattern(grainTexture(), 'repeat');
+  if (pat) {g.save(); g.globalAlpha = .6; g.fillStyle = pat; g.fillRect(x, y, w, h); g.restore();}
+ }
+ if (k !== 1) {g.fillStyle = k > 1 ? `rgba(255,255,255,${Math.min(.6, (k - 1) * .8)})` : `rgba(0,0,0,${Math.min(.8, (1 - k) * .8)})`; g.fillRect(x, y, w, h);}
+}
+/** A sideboard's front, from under its top down past the bottom of the screen: a row of drawers
+ *  with pulls, doors below, in shadow under the top. Drawn once and kept. */
+function frontSprite(b: Board, H: number, finish: Finish, px: number): Canvas {
+ const s = b.scale, w = b.w, height = H - b.back;
+ return boards.get(`${w.toFixed(1)}|${b.back.toFixed(1)}|${s}|${H}|${finish}|${b.seed}|${px.toFixed(3)}`, () => {
+  const out = canvas(w * px, height * px), g = out.getContext('2d')!;
+  g.scale(px, px);
+  woodFill(g, finish, .93, s, b.seed, 0, 0, w, height);
+  const under = g.createLinearGradient(0, 0, 0, s * .03);
+  under.addColorStop(0, 'rgba(0,0,0,.42)'); under.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = under; g.fillRect(0, 0, w, s * .03);
+  const down = g.createLinearGradient(0, 0, 0, height);
+  down.addColorStop(0, 'rgba(0,0,0,0)'); down.addColorStop(1, 'rgba(0,0,0,.32)');
+  g.fillStyle = down; g.fillRect(0, 0, w, height);
+  // Gaps round drawers and doors: dark, with the lit edge of the board below.
+  const lw = Math.max(.8 / px, s * .0022);
   const seam = (ax: number, ay: number, bx: number, by: number) => {
-   g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = Math.max(.7 / px, s * .0018); g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
-   g.strokeStyle = 'rgba(255,255,255,.12)'; g.beginPath(); g.moveTo(ax + s * .002, ay + s * .002); g.lineTo(bx + s * .002, by + s * .002); g.stroke();
+   g.lineWidth = lw; g.strokeStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+   g.strokeStyle = 'rgba(255,255,255,.1)'; g.beginPath(); g.moveTo(ax + lw, ay + lw); g.lineTo(bx + lw, by + lw); g.stroke();
   };
-  const dy = top + s * .012 + drawer;
-  seam(x0 + s * .01, dy, x0 + w - s * .01, dy);
-  for (let i = 1; i < doors; i++) {const x = x0 + w * i / doors; seam(x, top + s * .012, x, height);}
-  // Pulls on the drawers: brass bars on wood, black on white, brushed steel on black.
+  const top = s * .012, drawer = s * .066, doors = Math.max(2, Math.min(6, Math.round(w / (s * .27))));
+  seam(s * .008, top + drawer, w - s * .008, top + drawer);
+  for (let i = 1; i < doors; i++) {const x = w * i / doors; seam(x, top, x, height);}
+  // Pulls: brass bars on wood, black on white, brushed steel on black; each throws a small shadow.
   const metal = finish === 'white' ? [40, 40, 42] : finish === 'black' ? [170, 172, 176] : [184, 150, 88];
   for (let i = 0; i < doors; i++) {
-   const cx = x0 + w * (i + .5) / doors, cy = top + s * .012 + drawer / 2, pw = s * .055, ph = s * .007;
+   const cx = w * (i + .5) / doors, cy = top + drawer / 2, pw = s * .06, ph = s * .0075;
    g.save();
-   g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = s * .004 * px; g.shadowOffsetY = s * .003 * px;
-   const m = g.createLinearGradient(0, cy - ph / 2, 0, cy + ph / 2);
-   m.addColorStop(0, css(metal.map(c => c * 1.3))); m.addColorStop(.5, css(metal)); m.addColorStop(1, css(metal.map(c => c * .6)));
-   g.fillStyle = m; g.fillRect(cx - pw / 2, cy - ph / 2, pw, ph);
+   g.filter = `blur(${s * .003 * px}px)`; g.fillStyle = 'rgba(0,0,0,.45)';
+   g.fillRect(cx - pw / 2 + s * .002, cy - ph / 2 + s * .004, pw, ph);
    g.restore();
+   const m = g.createLinearGradient(0, cy - ph / 2, 0, cy + ph / 2);
+   m.addColorStop(0, css(metal.map(c => Math.min(255, c * 1.45)))); m.addColorStop(.4, css(metal)); m.addColorStop(1, css(metal.map(c => c * .55)));
+   g.fillStyle = m; g.fillRect(cx - pw / 2, cy - ph / 2, pw, ph);
+   g.fillStyle = css(metal.map(c => c * .5)); g.fillRect(cx - pw / 2, cy - ph / 2, s * .0035, ph); g.fillRect(cx + pw / 2 - s * .0035, cy - ph / 2, s * .0035, ph);
   }
-  // Its ends catch less light than its front.
-  g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(x0, top, s * .004, height - top); g.fillRect(x0 + w - s * .004, top, s * .004, height - top);
   return out;
  });
- return {c, pad};
+}
+/** Sideboards against the wall, slid to offset, as the camera sees them: shade on the wall where
+ *  the top meets it and beside the sideboard, away from the light; the top seen from above; the
+ *  top's front edge; the front; and an end, where the camera sees past the front. */
+export function drawBoards(ctx: Ctx, W: number, H: number, list: Board[], pw: PhotoWall, px: number, offset: number, cam: Camera) {
+ const finish = pw.furniture ?? 'walnut', color = FINISH[finish][0], base = rgbOf(color);
+ for (const b of list) {
+  const x = b.x - offset, X = x + b.w, d = b.depth, s = b.scale, back = b.back;
+  const slab = s * .018, over = s * .008, sd = depthScale(cam, d), sb = depthScale(cam, d - over);
+  const [fx0, yf] = proj(cam, x, back, sd), [fx1] = proj(cam, X, back, sd);
+  if (Math.max(X, fx1) < -s * .1 || Math.min(x, fx0) > W + s * .1) continue;
+  // On the wall: soft shade where the top meets it, and down beside each end, more on the right,
+  // away from the light. What falls behind the sideboard is covered by it.
+  softRect(ctx, x, back - s * .004, b.w, s * .008, s * .022, 'rgba(0,0,0,.42)');
+  softRect(ctx, X - s * .004, back, s * .008, H - back + s * .1, s * .03, 'rgba(0,0,0,.38)');
+  softRect(ctx, x - s * .004, back, s * .008, H - back + s * .1, s * .03, 'rgba(0,0,0,.22)');
+  // The ends.
+  const end = (bx: number, fx: number, k: number) => {
+   ctx.save();
+   ctx.beginPath(); ctx.moveTo(bx, back); ctx.lineTo(fx, yf); ctx.lineTo(fx, H + 1); ctx.lineTo(bx, H + 1); ctx.closePath(); ctx.clip();
+   const x0 = Math.min(bx, fx), w = Math.abs(fx - bx);
+   woodFill(ctx, finish, k, s, b.seed + 3, x0, back, w, H - back);
+   // Darker towards the floor, and where the end meets the wall.
+   const down = ctx.createLinearGradient(0, back, 0, H);
+   down.addColorStop(0, 'rgba(0,0,0,0)'); down.addColorStop(1, 'rgba(0,0,0,.3)');
+   ctx.fillStyle = down; ctx.fillRect(x0, back, w, H - back);
+   const wall = ctx.createLinearGradient(bx, 0, fx, 0);
+   wall.addColorStop(0, 'rgba(0,0,0,.25)'); wall.addColorStop(.25, 'rgba(0,0,0,0)');
+   ctx.fillStyle = wall; ctx.fillRect(x0, back, w, H - back);
+   ctx.restore();
+  };
+  if (x > cam.vx) end(x, fx0, .72);
+  if (X < cam.vx) end(X, fx1, .52);
+  // The top, seen from above: shade against the wall, the lit wall reflected in its finish.
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(x, back); ctx.lineTo(X, back); ctx.lineTo(fx1, yf); ctx.lineTo(fx0, yf); ctx.closePath(); ctx.clip();
+  woodFill(ctx, finish, 1.04, s, b.seed, Math.min(x, fx0), back, Math.max(X, fx1) - Math.min(x, fx0), yf - back, (yf - back) / d);
+  const sheen = ctx.createLinearGradient(0, back, 0, yf);
+  sheen.addColorStop(0, 'rgba(0,0,0,.32)'); sheen.addColorStop(.1, 'rgba(0,0,0,.06)'); sheen.addColorStop(.3, 'rgba(255,255,255,.1)'); sheen.addColorStop(.7, 'rgba(255,255,255,.03)'); sheen.addColorStop(1, 'rgba(0,0,0,.04)');
+  ctx.fillStyle = sheen; ctx.fillRect(Math.min(x, fx0), back, Math.max(X, fx1) - Math.min(x, fx0), yf - back);
+  ctx.restore();
+  // The top's front edge, catching the light along its upper arris.
+  atDepth(ctx, cam, d, () => {
+   woodFill(ctx, finish, 1.08, s, b.seed + 7, x, back, b.w, slab);
+   ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.fillRect(x, back, b.w, Math.max(.6 / px, s * .0016));
+   ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x, back + slab - Math.max(.6 / px, s * .0014), b.w, Math.max(.6 / px, s * .0014));
+  });
+  atDepth(ctx, cam, d - over, () => ctx.drawImage(frontSprite({...b, w: b.w - over * 2}, H, finish, px * sb), x + over, back + slab, b.w - over * 2, H - back));
+ }
 }
 
 // Things on a sideboard.
 const things = new Kept(24);
-const VASE = ['#e9e5dc', '#cdbfa6', '#9aa58f', '#b77a5b', '#3c3b3a', '#d8d2c4'];
+const VASE = ['#e9e5dc', '#cdbfa6', '#9aa58f', '#b77a5b', '#3c3b3a', '#d8d2c4', '#6f7f8a'];
 const BOOK = ['#2e3e55', '#b08a3e', '#7b7f80', '#e7e0cf', '#3b4d3c', '#8a3b32', '#d9cdb4'];
+/** How flat the camera sees a level circle on the sideboard: it looks down on it a little. */
+const TILT = .2;
+/** A turned shape's outline at height v (0 at the foot, 1 at the lip), as a share of its widest. */
+const PROFILES: ((v: number) => number)[] = [
+ v => v < .78 ? .62 + .38 * Math.sin(Math.min(1, v / .72) * Math.PI * .92) * (1 - Math.max(0, v - .5) * 1.4) : .3 + (v - .78) * .5,
+ v => .78 + .12 * Math.sin(v * Math.PI) - v * .08,
+ v => v < .82 ? .7 + .3 * Math.sin(v / .82 * Math.PI) : .52 + (v - .82) * .4,
+];
 function thingSprite(t: Thing, px: number): {c: Canvas; w: number; h: number} {
  const s = t.s, w = t.kind === 'books' ? s * 2.6 : t.kind === 'bowl' ? s * 2.4 : s * .8, h = t.kind === 'bowl' ? s * .45 : t.kind === 'books' ? s * .6 : s;
  const pad = s * .4;
- const c = things.get(`${t.kind}|${s.toFixed(1)}|${t.seed}|${px}`, () => {
+ const c = things.get(`${t.kind}|${s.toFixed(1)}|${t.seed}|${px.toFixed(3)}`, () => {
   const out = canvas((w + pad * 2) * px, (h + pad * 2) * px), g = out.getContext('2d')!;
   g.scale(px, px); g.translate(pad, pad);
   const rnd = prng(t.seed || 1);
-  // Its shadow on the sideboard's top.
-  g.save(); g.fillStyle = 'rgba(0,0,0,.28)'; g.filter = `blur(${s * .03 * px}px)`;
-  g.beginPath(); g.ellipse(w / 2 + s * .03, h - s * .005, w * .5, s * .045, 0, 0, Math.PI * 2); g.fill(); g.restore();
+  // Its shadow on the sideboard's top, thrown a little to the right.
+  g.save(); g.fillStyle = 'rgba(0,0,0,.32)'; g.filter = `blur(${s * .028 * px}px)`;
+  g.beginPath(); g.ellipse(w / 2 + s * .05, h - s * .01, w * .5, w * .5 * TILT, 0, 0, Math.PI * 2); g.fill(); g.restore();
   if (t.kind === 'vase') {
-   const col = rgbOf(VASE[Math.floor(rnd() * VASE.length)]);
-   const cx = w / 2, body = s * .31, neck = s * .085, lip = s * .1;
+   const col = rgbOf(VASE[Math.floor(rnd() * VASE.length)]), prof = PROFILES[Math.floor(rnd() * PROFILES.length)], glossy = rnd() > .45;
+   const cx = w / 2, R = w * .48, foot = prof(0) * R, top = h * .03, lipR = prof(1) * R;
+   // The outline: down one side, round the foot as the camera sees it, up the other.
+   const y0 = h - foot * TILT, N = 28, at = (i: number) => {const v = i / N; return {r: prof(v) * R, y: y0 - v * (y0 - top)};};
    g.beginPath();
-   g.moveTo(cx - body * .7, h);
-   g.bezierCurveTo(cx - body * 1.18, h - s * .25, cx - body * 1.05, h - s * .55, cx - neck, h - s * .78);
-   g.lineTo(cx - neck, h - s * .95); g.lineTo(cx - lip, h - s); g.lineTo(cx + lip, h - s); g.lineTo(cx + neck, h - s * .95); g.lineTo(cx + neck, h - s * .78);
-   g.bezierCurveTo(cx + body * 1.05, h - s * .55, cx + body * 1.18, h - s * .25, cx + body * .7, h);
+   for (let i = N; i >= 0; i--) {const p = at(i); if (i === N) g.moveTo(cx + p.r, p.y); else g.lineTo(cx + p.r, p.y);}
+   g.ellipse(cx, y0, foot, foot * TILT, 0, 0, Math.PI);
+   for (let i = 0; i <= N; i++) {const p = at(i); g.lineTo(cx - p.r, p.y);}
+   g.ellipse(cx, top, lipR, lipR * TILT, 0, Math.PI, 0);
    g.closePath();
-   const gr = g.createLinearGradient(cx - body * 1.1, 0, cx + body * 1.1, 0);
-   gr.addColorStop(0, css(col.map(x => x * .88))); gr.addColorStop(.3, css(col.map(x => Math.min(255, x * 1.1)))); gr.addColorStop(.75, css(col.map(x => x * .74))); gr.addColorStop(1, css(col.map(x => x * .55)));
-   g.fillStyle = gr; g.fill();
-   const sp = g.createRadialGradient(cx - body * .45, h - s * .5, 0, cx - body * .45, h - s * .5, s * .22);
-   sp.addColorStop(0, 'rgba(255,255,255,.16)'); sp.addColorStop(1, 'rgba(255,255,255,0)');
-   g.fillStyle = sp; g.fill();
-   g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(cx, h - s, lip * .8, s * .012, 0, 0, Math.PI * 2); g.fill();
+   g.save(); g.clip();
+   // Round, lit from the upper left; a little darker near the foot.
+   const gr = g.createLinearGradient(cx - R, 0, cx + R, 0);
+   for (const [u, k] of [[0, .5], [.1, .78], [.27, 1.08], [.42, 1], [.66, .78], [.86, .58], [1, .48]] as const) gr.addColorStop(u, css(lit(col, k)));
+   g.fillStyle = gr; g.fillRect(0, 0, w, h);
+   const v = g.createLinearGradient(0, top, 0, h);
+   v.addColorStop(0, 'rgba(255,255,255,.06)'); v.addColorStop(.75, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.28)');
+   g.fillStyle = v; g.fillRect(0, 0, w, h);
+   if (glossy) {
+    const hx = cx - R * .42, sp = g.createLinearGradient(hx - R * .08, 0, hx + R * .08, 0);
+    sp.addColorStop(0, 'rgba(255,255,255,0)'); sp.addColorStop(.5, 'rgba(255,255,255,.38)'); sp.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = sp; g.fillRect(hx - R * .08, top + h * .12, R * .16, h * .62);
+   } else {
+    const pat = g.createPattern(grainTexture(), 'repeat');
+    if (pat) {pat.setTransform(new DOMMatrix().scale(1 / px)); g.globalAlpha = .9; g.fillStyle = pat; g.fillRect(0, 0, w, h); g.globalAlpha = 1;}
+   }
+   g.restore();
+   // The opening, and the lip round it.
+   g.beginPath(); g.ellipse(cx, top, lipR, lipR * TILT, 0, 0, Math.PI * 2);
+   g.fillStyle = css(lit(col, .62)); g.fill();
+   g.beginPath(); g.ellipse(cx, top + lipR * TILT * .15, lipR * .8, lipR * TILT * .75, 0, 0, Math.PI * 2);
+   const inside = g.createLinearGradient(0, top - lipR * TILT, 0, top + lipR * TILT);
+   inside.addColorStop(0, css(lit(col, .18))); inside.addColorStop(1, css(lit(col, .42)));
+   g.fillStyle = inside; g.fill();
   } else if (t.kind === 'bowl') {
-   const col = rgbOf(VASE[Math.floor(rnd() * VASE.length)]), cx = w / 2, rim = h * .28;
-   g.beginPath(); g.moveTo(cx - w * .5, rim); g.bezierCurveTo(cx - w * .46, h * .95, cx + w * .46, h * .95, cx + w * .5, rim); g.closePath();
-   const gr = g.createLinearGradient(cx - w / 2, 0, cx + w / 2, 0);
-   gr.addColorStop(0, css(col.map(x => x * .86))); gr.addColorStop(.3, css(col.map(x => Math.min(255, x * 1.08)))); gr.addColorStop(1, css(col.map(x => x * .6)));
+   const col = rgbOf(VASE[Math.floor(rnd() * VASE.length)]), cx = w / 2, R = w / 2, rim = R * TILT + h * .02;
+   g.beginPath(); g.moveTo(cx - R, rim); g.bezierCurveTo(cx - R * .96, h * .82, cx - R * .5, h, cx, h); g.bezierCurveTo(cx + R * .5, h, cx + R * .96, h * .82, cx + R, rim); g.closePath();
+   const gr = g.createLinearGradient(cx - R, 0, cx + R, 0);
+   for (const [u, k] of [[0, .55], [.15, .85], [.3, 1.06], [.55, .9], [.85, .62], [1, .5]] as const) gr.addColorStop(u, css(lit(col, k)));
    g.fillStyle = gr; g.fill();
-   g.beginPath(); g.ellipse(cx, rim, w * .5, h * .14, 0, 0, Math.PI * 2);
-   g.fillStyle = css(col.map(x => x * .7)); g.fill();
-   g.beginPath(); g.ellipse(cx, rim + h * .02, w * .46, h * .1, 0, 0, Math.PI * 2);
-   g.fillStyle = css(col.map(x => x * .52)); g.fill();
+   g.beginPath(); g.ellipse(cx, rim, R, R * TILT, 0, 0, Math.PI * 2);
+   g.fillStyle = css(lit(col, 1.1)); g.fill();
+   g.beginPath(); g.ellipse(cx, rim + R * TILT * .08, R * .93, R * TILT * .86, 0, 0, Math.PI * 2);
+   const inside = g.createLinearGradient(cx - R, 0, cx + R, 0);
+   inside.addColorStop(0, css(lit(col, .55))); inside.addColorStop(.6, css(lit(col, .8))); inside.addColorStop(1, css(lit(col, 1.02)));
+   g.fillStyle = inside; g.fill();
   } else {
-   // Two or three books lying flat, spines out.
-   const n = 2 + Math.floor(rnd() * 2);
+   // Two or three books lying flat, spines out, the top one's cover seen from above.
+   const n = 2 + Math.floor(rnd() * 2), books: {x: number; y: number; w: number; h: number; col: number[]}[] = [];
    let y = h;
    for (let i = 0; i < n; i++) {
-    const bh = h / 3.2 * (.75 + rnd() * .4), bw = w * (.78 + rnd() * .22), bx = (w - bw) / 2 + (rnd() - .5) * w * .08;
-    const col = rgbOf(BOOK[Math.floor(rnd() * BOOK.length)]);
+    const bh = h / 3.4 * (.75 + rnd() * .4), bw = w * (.74 + rnd() * .24), bx = (w - bw) / 2 + (rnd() - .5) * w * .08;
     y -= bh;
-    const gr = g.createLinearGradient(0, y, 0, y + bh);
-    gr.addColorStop(0, css(col.map(x => Math.min(255, x * 1.18)))); gr.addColorStop(.2, css(col)); gr.addColorStop(1, css(col.map(x => x * .72)));
-    g.fillStyle = gr; g.fillRect(bx, y, bw, bh);
-    g.fillStyle = css(col.map(x => Math.min(255, x * 1.35)), .55); g.fillRect(bx + bw * .12, y + bh * .38, bw * .3, bh * .24);
-    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(bx, y + bh - Math.max(.6 / px, bh * .05), bw, Math.max(.6 / px, bh * .05));
+    books.push({x: bx, y, w: bw, h: bh, col: rgbOf(BOOK[Math.floor(rnd() * BOOK.length)])});
    }
+   for (const bk of books) {
+    const gr = g.createLinearGradient(0, bk.y, 0, bk.y + bk.h);
+    gr.addColorStop(0, css(lit(bk.col, .8))); gr.addColorStop(.18, css(lit(bk.col, 1.12))); gr.addColorStop(.55, css(bk.col)); gr.addColorStop(1, css(lit(bk.col, .62)));
+    g.fillStyle = gr; g.fillRect(bk.x, bk.y, bk.w, bk.h);
+    // Bands near the ends of the spine and a title.
+    g.fillStyle = css(lit(bk.col, 1.4), .5);
+    g.fillRect(bk.x + bk.w * .06, bk.y + bk.h * .2, bk.w * .012, bk.h * .6); g.fillRect(bk.x + bk.w * .93, bk.y + bk.h * .2, bk.w * .012, bk.h * .6);
+    g.fillStyle = css(lit(bk.col, 1.5), .45); g.fillRect(bk.x + bk.w * .3, bk.y + bk.h * .4, bk.w * .28, bk.h * .2);
+   }
+   const tb = books[books.length - 1], ch = tb.h * 1.2;
+   g.beginPath(); g.moveTo(tb.x, tb.y); g.lineTo(tb.x + tb.w, tb.y); g.lineTo(tb.x + tb.w - tb.w * .02, tb.y - ch); g.lineTo(tb.x + tb.w * .02, tb.y - ch); g.closePath();
+   const cover = g.createLinearGradient(0, tb.y - ch, 0, tb.y);
+   cover.addColorStop(0, css(lit(tb.col, .9))); cover.addColorStop(1, css(lit(tb.col, 1.22)));
+   g.fillStyle = cover; g.fill();
+   const pat = g.createPattern(grainTexture(), 'repeat');
+   if (pat) {pat.setTransform(new DOMMatrix().scale(1 / px)); g.globalAlpha = .8; g.fillStyle = pat; g.fill(); g.globalAlpha = 1;}
   }
   return out;
  });
  return {c, w, h};
 }
-
-/** Sideboards and the things on them, slid to offset. */
-export function drawBoards(ctx: Ctx, H: number, list: Board[], stuff: Thing[], pw: PhotoWall, px: number, offset: number, W: number) {
- const finish = pw.furniture ?? 'walnut';
- for (const b of list) {
-  const x = b.x - offset;
-  if (x > W || x + b.w < 0) continue;
-  const {c, pad} = boardSprite(b, H, finish, px);
-  ctx.drawImage(c, x - pad, b.back - pad, c.width / px, c.height / px);
- }
- for (const t of stuff) {
-  const x = t.x - offset;
-  if (x > W + t.s * 2 || x < -t.s * 2) continue;
-  const {c, w, h} = thingSprite(t, px), pad = t.s * .4;
-  ctx.drawImage(c, x - w / 2 - pad, t.y + t.s * .004 - h - pad, c.width / px, c.height / px);
- }
+/** A thing on a sideboard, slid to offset, standing t.z out from the wall. */
+export function drawThing(ctx: Ctx, cam: Camera, t: Thing, offset: number, px: number, W: number) {
+ const x = t.x - offset, k = depthScale(cam, t.z), sx = cam.vx + (x - cam.vx) * k;
+ if (sx > W + t.s * 3 || sx < -t.s * 3) return;
+ atDepth(ctx, cam, t.z, () => {
+  const {c, w, h} = thingSprite(t, px * k), pad = t.s * .4;
+  ctx.drawImage(c, x - w / 2 - pad, t.y - h - pad + t.s * .01, w + pad * 2, h + pad * 2);
+ });
 }
 
 // Labels.

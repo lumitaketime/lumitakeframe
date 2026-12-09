@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {FRAMES, FRAME_SETS, framesOf, frameById, frameParts, lightOf, matOf, pickFrame} from '../src/album/frames.ts';
-import {HOME, HOME_BACK, SALON, fadeState, fitBox, fitSlot, geoOf, hangGroups, hangStrip, hangWall, slotsFor, spotsFor, swapAlpha, wallOffset, type Box, type Hung, type WallSlide} from '../src/album/walllayout.ts';
+import {HOME, HOME_BACK, SALON, depthScale, fadeState, fitBox, fitSlot, geoOf, hangGroups, hangStrip, hangWall, slotsFor, spotsFor, swapAlpha, wallOffset, type Box, type Hung, type WallSlide} from '../src/album/walllayout.ts';
 import {photoWall, wallLabel, type PhotoWall} from '../src/album/model.ts';
 import {makerName, shotFrom} from '../src/album/images.ts';
 import {exposureText} from '../src/album/photowall.ts';
@@ -163,6 +163,27 @@ test('staggered and home walls hang every slide once, without overlaps, within t
    for (const it of hang.items.filter(it => it.stand)) assert.ok(hang.boards.some(b => it.x >= b.x && it.x + it.w <= b.x + b.w), 'over a sideboard');
   }
   assert.ok(new Set(hang.items.filter(it => !it.text).map(it => Math.round(it.y))).size > 2, `${scene}: staggered, not one line`);
+ }
+});
+
+test('the camera stands back from the wall: what stands out from it looks larger, and things stand on the sideboard', () => {
+ const list: WallSlide[] = Array.from({length: 24}, (_, i) => ({id: `c${i}`, text: i === 9, aspect: [1.5, .667, 1][i % 3]}));
+ for (const [W, H] of [[1920, 1080], [1080, 1920]]) {
+  const pw: PhotoWall = {...photoWall(), scene: 'home'}, geo = geoOf(W, H, pw), hang = hangWall(list, W, H, pw);
+  assert.equal(depthScale(geo, 0), 1, 'the wall itself is drawn as it is');
+  assert.ok(depthScale(geo, H * .1) > depthScale(geo, H * .05) && depthScale(geo, H * .05) > 1, 'nearer is larger');
+  assert.ok(geo.vp < geo.back!, 'the camera looks down on the sideboard top');
+  for (const b of hang.boards) {
+   assert.ok(b.depth > H * .15 && b.depth < H * .35, `a sideboard about 45 cm deep (${(b.depth / H).toFixed(2)} H)`);
+   const sd = depthScale(geo, b.depth);
+   assert.ok(sd > 1.1 && sd < 1.4, 'its front slides a little faster than the wall');
+  }
+  for (const th of hang.things) {
+   const b = hang.boards.find(b => th.x >= b.x && th.x <= b.x + b.w);
+   assert.ok(b && th.z > 0 && th.z < b.depth * .75, `${th.kind} stands on the sideboard, clear of its front edge`);
+  }
+  for (const it of hang.items.filter(it => it.stand)) assert.ok(it.z! > 0 && it.z! < H * .05, 'a leaning print\'s foot is just out from the wall');
+  for (const sp of spotsFor(W, H, pw).spots) if (sp.box.stand) assert.ok(sp.z! > 0);
  }
 });
 
