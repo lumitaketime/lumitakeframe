@@ -49,6 +49,47 @@ test('a photo wall hangs the best photos in frames, with frame and wall choices'
  expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('photo wall rooms: a home with sideboards, a gallery with spotlights and labels, a museum', async ({page}) => {
+ const errors = watchErrors(page);
+ await newProject(page);
+ await importPhotos(page, 9);
+ await page.locator('.choice', {hasText: '相片牆'}).first().click();
+ await expect(page.locator('.slide-card')).not.toHaveCount(0);
+ await expect.poll(async () => (await look(page, '.show-stage canvas')).spread, {timeout: 10_000}).toBeGreaterThan(80);
+ type Stored = {photos: {shot?: {camera?: string; iso?: number}}[]; shows: {wall?: Record<string, unknown> & {label?: Record<string, boolean>}; slides: {caption?: string}[]}[]};
+ const stored = async () => (await storedProjects(page))[0] as unknown as Stored;
+ // The camera and exposure come in with the photos.
+ await expect.poll(async () => (await stored()).photos.some(p => p.shot?.camera === 'Fujifilm X-T5' && p.shot.iso === 160)).toBe(true);
+ // A home: prints over sideboards, in groups; the sideboard's finish replaces the hanging choice.
+ await page.locator('.pw-scene', {hasText: '居家畫廊'}).click();
+ await expect(page.getByRole('button', {name: '錯落成組'})).toHaveCount(0);
+ await page.getByRole('button', {name: '黑色櫃'}).click();
+ await expect(page.getByText('展覽說明牌')).toHaveCount(0);
+ await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({scene: 'home', furniture: 'black'});
+ // A gallery: white walls, spotlights and labels; the label lines can be chosen.
+ await page.locator('.pw-scene', {hasText: '美術館'}).click();
+ await expect(page.getByRole('checkbox', {name: '展覽說明牌'})).toBeChecked();
+ await page.getByRole('button', {name: '拍攝參數'}).click();
+ await expect(page.getByRole('button', {name: '拍攝參數'})).toHaveAttribute('aria-pressed', 'false');
+ await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({scene: 'gallery', hang: 'line', light: 'spot', label: {on: true, exposure: false, camera: true}});
+ // A slide's own label text.
+ await page.locator('.slide-card:has(img)').first().click();
+ await page.getByLabel('說明牌文字').fill('海邊的早晨');
+ await page.getByLabel('說明牌文字').press('Enter');
+ await expect.poll(async () => (await stored()).shows[0].slides.some(s => s.caption === '海邊的早晨')).toBe(true);
+ // A museum: a dark red wall with classic frames.
+ const gallery = await look(page, '.show-stage canvas');
+ await page.locator('.pw-scene', {hasText: '博物館'}).click();
+ await expect.poll(async () => (await look(page, '.show-stage canvas')).g).toBeLessThan(gallery.g - 40);
+ const museum = await look(page, '.show-stage canvas');
+ expect(museum.r).toBeGreaterThan(museum.g + 8);
+ // Staggered groups have no labels.
+ await page.getByRole('button', {name: '錯落成組'}).click();
+ await expect(page.getByText('展覽說明牌')).toHaveCount(0);
+ await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({scene: 'museum', hang: 'salon', color: '#5b2a2c', frames: 'classic'});
+ expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('slideshows play full screen: Tab or the button, Space pauses, arrows step, Esc leaves', async ({page}) => {
  const errors = watchErrors(page);
  await newProject(page);

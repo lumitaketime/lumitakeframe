@@ -2,7 +2,7 @@
 // thumbnail to storage, and keeps originals linked (or copied) for print export.
 // The metadata reader (exifr, with the app's HEIF fix in ../metadata.ts) loads on the first import.
 import {closeImage, decodePhoto, type PhotoImage} from '../photo.ts';
-import type {Photo, Project, Role} from './model.ts';
+import type {Photo, Project, Role, Shot} from './model.ts';
 import {uid} from './model.ts';
 import {blobKey, getBlob, putBlob} from './db.ts';
 import {desktop, diskUrl, inApp} from './desktop.ts';
@@ -31,7 +31,7 @@ export async function findOnDisk(project: Project): Promise<number> {
 /** The file's path on disk, when the Mac app knows it. */
 const pathOf = (f: File) => desktop?.pathFor(f) || undefined;
 
-export interface Meta { taken?: number; rating: number; keywords: string[]; profile?: string; label?: string }
+export interface Meta { taken?: number; rating: number; keywords: string[]; profile?: string; label?: string; shot?: Shot }
 export async function readMeta(file: Blob): Promise<Meta> {
  try {
   const {default: exifr} = await import('exifr'); await import('../metadata.ts');
@@ -47,7 +47,47 @@ export function metaFrom(raw: Record<string, unknown> | undefined): Meta {
  const rating = Math.max(0, Math.min(5, Math.round(Number(raw.Rating) || 0)));
  const desc = typeof raw.ProfileDescription === 'string' ? raw.ProfileDescription.trim() : undefined;
  return {taken: date instanceof Date && !Number.isNaN(date.getTime()) ? date.getTime() : undefined, rating, keywords,
-  profile: desc && !/^s?RGB(\s|$)|sRGB/i.test(desc) ? desc : undefined, label: typeof raw.Label === 'string' ? raw.Label : undefined};
+  profile: desc && !/^s?RGB(\s|$)|sRGB/i.test(desc) ? desc : undefined, label: typeof raw.Label === 'string' ? raw.Label : undefined, shot: shotFrom(raw)};
+}
+/** A maker's name as people write it: "NIKON CORPORATION" becomes "Nikon". */
+export function makerName(make: string): string {
+ const m = make.replace(/\b(corporation|corp\.?|co\.?,?\s*ltd\.?|ltd\.?|imaging|camera|company|inc\.?|ag|gmbh)\b/gi, '').replace(/[,.\s]+$/, '').replace(/\s+/g, ' ').trim();
+ return m.length > 3 && m === m.toUpperCase() ? m[0] + m.slice(1).toLowerCase() : m;
+}
+/** Camera, lens and exposure from a file's metadata. */
+export function shotFrom(raw: Record<string, unknown>): Shot {
+ const str = (v: unknown) => typeof v === 'string' ? v.replace(/\0/g, '').trim() : '';
+ const num = (v: unknown) => {const n = Number(Array.isArray(v) ? v[0] : v); return Number.isFinite(n) && n > 0 ? n : undefined;};
+ const make = makerName(str(raw.Make)), model = str(raw.Model);
+ let camera = model || make;
+ if (make && model) {
+  if (model.toLowerCase().startsWith(make.toLowerCase())) camera = make + model.slice(make.length);
+  else if (!model.toLowerCase().includes(make.toLowerCase().split(' ')[0])) camera = `${make} ${model}`;
+ }
+ const lens = str(raw.LensModel) || str(raw.Lens);
+ const out: Shot = {};
+ if (camera) out.camera = camera;
+ if (lens && lens !== '----') out.lens = lens;
+ const focal = num(raw.FocalLength), f = num(raw.FNumber), exposure = num(raw.ExposureTime), iso = num(raw.ISO ?? raw.ISOSpeedRatings ?? raw.PhotographicSensitivity);
+ if (focal) out.focal = focal;
+ if (f) out.f = f;
+ if (exposure) out.exposure = exposure;
+ if (iso) out.iso = iso;
+ return out;
+}
+/** Reads camera, lens and exposure for photos imported before these were kept, from their linked
+ *  originals; photos whose original is not reachable now are left for later. */
+export async function readShots(project: Project, photos: Photo[], each: (p: Photo, shot: Shot) => void) {
+ const {default: exifr} = await import('exifr');
+ for (const p of photos) {
+  if (p.shot || !hasOriginal(p)) continue;
+  try {
+   const blob = await originalBlob(project, p);
+   if (!blob) continue;
+   const raw = await exifr.parse(blob, {tiff: true, exif: true, xmp: false, iptc: false, icc: false, gps: false, interop: false, ifd1: false, mergeOutput: true}) as Record<string, unknown> | undefined;
+   each(p, raw ? shotFrom(raw) : {});
+  } catch {each(p, {});}
+ }
 }
 /** Keywords written while culling set layout roles. */
 export function roleFromKeywords(keywords: string[]): Role | undefined {
@@ -98,7 +138,7 @@ async function importOne(project: Project, file: File, previews: PreviewMaker): 
  const path = pathOf(file);
  return {id, name: file.name, ...(path ? {path} : {}), size: file.size, modified: file.lastModified, type: file.type || 'image/jpeg', width: made.width, height: made.height,
   taken: meta.taken, rating: meta.rating, favorite: false, role: roleFromKeywords(meta.keywords), tags: [], keywords: meta.keywords,
-  stored: project.storeOriginals, order: 0, ...(meta.profile ? {profile: meta.profile} : {})};
+  stored: project.storeOriginals, order: 0, ...(meta.profile ? {profile: meta.profile} : {}), shot: meta.shot ?? {}};
 }
 
 /** Links originals chosen again (after a reload or a move) by file name and size; returns new paths

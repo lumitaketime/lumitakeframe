@@ -3,8 +3,9 @@
  // with a live preview, full-screen playback and MP4 export. A show is either full-screen slides
  // or a photo wall: framed prints on a painted wall that slides past or swaps prints with a fade.
  import {onMount, untrack} from 'svelte';
- import type {PhotoWall, Show, Slide} from '../model.ts';
- import {photoWall, uid} from '../model.ts';
+ import type {PhotoWall, Show, Slide, WallLabel} from '../model.ts';
+ import {photoWall, uid, wallLabel} from '../model.ts';
+ import {readShots} from '../images.ts';
  import {store} from '../store.svelte.ts';
  import {t} from '../i18n.svelte.ts';
  import {assetUrls, images, thumbUrls} from '../cache.svelte.ts';
@@ -275,8 +276,38 @@
   if (style === 'wall' && !show.slides.length && project.photos.length) addPhotos();
  }
  function setWall(change: Partial<PhotoWall>) { store.edit(() => {show.wall = {...(show.wall ?? photoWall()), ...change};}); }
- const WALL_COLORS = [['#ece9e3', '暖白', 'Warm white'], ['#f4f3f0', '純白', 'White'], ['#dad6cf', '淺灰', 'Light grey'], ['#e3d8c7', '米色', 'Beige'],
-  ['#b9c1b0', '鼠尾草綠', 'Sage'], ['#aab6c0', '霧藍', 'Mist blue'], ['#3b3c3e', '炭灰', 'Charcoal'], ['#26303b', '深藍', 'Navy'], ['#2e3a32', '墨綠', 'Forest']] as const;
+ type SceneId = NonNullable<PhotoWall['scene']>;
+ const SCENES: [SceneId, string, string, string, string][] = [
+  ['wall', '簡潔牆面', 'Plain wall', '乾淨的牆，柔和的光', 'A clean wall in soft light'],
+  ['home', '居家畫廊', 'Home gallery', '櫃子上倚放相框，錯落掛畫', 'Frames leaning on a sideboard, hung in groups'],
+  ['gallery', '美術館', 'Gallery', '白牆木地板，聚光燈與說明牌', 'White walls, spotlights and labels'],
+  ['museum', '博物館', 'Museum', '深色牆面、護牆板與古典金框', 'Deep walls, panelling and gilt frames'],
+ ];
+ /** Picking a room also sets what suits it; each can still be changed. */
+ function setScene(scene: SceneId) {
+  const cur = show.wall ?? photoWall(), on = (l?: WallLabel) => ({...(l ?? wallLabel()), on: true});
+  const presets: Record<SceneId, Partial<PhotoWall>> = {
+   wall: {scene, hang: 'line', light: 'soft', color: '#ece9e3'},
+   home: {scene, light: 'soft', color: '#e8e3da', furniture: cur.furniture ?? 'walnut', frames: 'mixed'},
+   gallery: {scene, hang: 'line', light: 'spot', color: '#f2f1ed', frames: 'gallery', label: on(cur.label)},
+   museum: {scene, hang: 'line', light: 'spot', color: '#5b2a2c', frames: 'classic', label: on(cur.label)},
+  };
+  setWall(presets[scene]);
+ }
+ function setLabel(change: Partial<WallLabel>) { setWall({label: {...(pw?.label ?? wallLabel()), ...change}}); }
+ // Labels with camera or exposure: read them from the originals of photos imported before they were kept.
+ const shotsTried = new Set<string>();
+ $effect(() => {
+  const l = pw?.label;
+  if (!l?.on || !(l.camera || l.exposure)) return;
+  const ids = new Set(show.slides.flatMap(s => s.t === 'photo' ? [s.photo] : []));
+  const todo = project.photos.filter(p => ids.has(p.id) && !p.shot && !shotsTried.has(p.id));
+  if (!todo.length) return;
+  for (const p of todo) shotsTried.add(p.id);
+  void readShots(project, todo, (p, shot) => {store.quiet(() => {p.shot = shot;}); prepared++;});
+ });
+ const WALL_COLORS = [['#ece9e3', '暖白', 'Warm white'], ['#f2f1ed', '畫廊白', 'Gallery white'], ['#dad6cf', '淺灰', 'Light grey'], ['#e3d8c7', '米色', 'Beige'],
+  ['#b9c1b0', '鼠尾草綠', 'Sage'], ['#aab6c0', '霧藍', 'Mist blue'], ['#3b3c3e', '炭灰', 'Charcoal'], ['#26303b', '深藍', 'Navy'], ['#2e3a32', '墨綠', 'Forest'], ['#5b2a2c', '酒紅', 'Oxblood']] as const;
  const swatchMode = $derived(pw?.mat ?? 'auto'), swatchWall = $derived(pw?.color ?? '#ece9e3');
  const swatchUrls = $derived(pw ? Object.fromEntries(FRAMES.map(f => [f.id, frameSwatch(f, swatchMode, swatchWall)])) : {});
 </script>
@@ -322,6 +353,8 @@
     {#if slide.t === 'title'}
      <label class="field">{t('標題', 'Title')}<input bind:value={slide.title} onchange={() => store.commit()} placeholder={project.name}/></label>
      <label class="field">{t('副標', 'Subtitle')}<input bind:value={slide.sub} onchange={() => store.commit()}/></label>
+    {:else if slide.t === 'photo' && pw}
+     {#if pw.label?.on}<label class="field">{t('說明牌文字', 'Label text')}<input bind:value={slide.caption} onchange={() => store.commit()} placeholder={t('留空則用檔名', 'File name when empty')}/></label>{/if}
     {:else if slide.t === 'photo' && !pw}
      <div class="seg"><button class:on={slide.fit === 'contain'} onclick={() => store.edit(() => {slide.fit = 'contain';})}>{t('完整顯示', 'Fit')}</button><button class:on={slide.fit === 'cover'} onclick={() => store.edit(() => {slide.fit = 'cover';})}>{t('填滿畫面', 'Fill')}</button></div>
     {:else if slide.t === 'spread'}<p class="hint">{designName(slide.design)}</p>{/if}
@@ -378,11 +411,45 @@
    </div>
    <label class="field">{t('畫面比例', 'Aspect')}<select bind:value={show.aspect} onchange={() => store.commit()}>{#each Object.keys(ASPECTS) as a (a)}<option value={a}>{a}{a === '9:16' ? t('（手機直式）', ' (phone)') : ''}</option>{/each}</select></label>
    {#if pw}
+    <div class="field-title">{t('場景', 'Room')}</div>
+    <div class="pw-scenes" role="group" aria-label={t('場景', 'Room')}>
+     {#each SCENES as [id, zh, en, dz, de] (id)}
+      <button class="pw-scene" class:on={(pw.scene ?? 'wall') === id} onclick={() => setScene(id)}><b>{t(zh, en)}</b><small>{t(dz, de)}</small></button>
+     {/each}
+    </div>
     <div class="seg" role="group" aria-label={t('動態', 'Motion')}>
      <button class:on={pw.motion === 'slide'} onclick={() => setWall({motion: 'slide'})}>{t('牆面滑動', 'Slide along')}</button>
      <button class:on={pw.motion === 'fade'} onclick={() => setWall({motion: 'fade'})}>{t('淡入淡出', 'Fade')}</button>
     </div>
     {#if pw.motion === 'fade'}<label class="field">{t('換框速度', 'Swap length')} <span>{(show.fade * 1.6).toFixed(1)}s</span><input type="range" min=".3" max="2" step=".1" bind:value={show.fade} onchange={() => store.commit()}/></label>{/if}
+    {#if (pw.scene ?? 'wall') !== 'home'}
+     <div class="seg" role="group" aria-label={t('排列', 'Hanging')}>
+      <button class:on={(pw.hang ?? 'line') === 'line'} onclick={() => setWall({hang: 'line'})}>{t('排成一列', 'In a row')}</button>
+      <button class:on={pw.hang === 'salon'} onclick={() => setWall({hang: 'salon'})}>{t('錯落成組', 'Staggered groups')}</button>
+     </div>
+    {:else}
+     <div class="seg" role="group" aria-label={t('櫃子', 'Sideboard')}>
+      {#each [['walnut', '胡桃木櫃', 'Walnut'], ['oak', '橡木櫃', 'Oak'], ['white', '白色櫃', 'White'], ['black', '黑色櫃', 'Black']] as const as [id, zh, en] (id)}
+       <button class:on={(pw.furniture ?? 'walnut') === id} onclick={() => setWall({furniture: id})}>{t(zh, en)}</button>
+      {/each}
+     </div>
+    {/if}
+    <div class="seg" role="group" aria-label={t('燈光', 'Lighting')}>
+     <button class:on={pw.light === 'even'} onclick={() => setWall({light: 'even'})}>{t('均勻光', 'Even')}</button>
+     <button class:on={(pw.light ?? 'soft') === 'soft'} onclick={() => setWall({light: 'soft'})}>{t('柔光', 'Soft')}</button>
+     <button class:on={pw.light === 'spot'} onclick={() => setWall({light: 'spot'})}>{t('展覽聚光', 'Spotlights')}</button>
+    </div>
+    {#if (pw.scene ?? 'wall') !== 'home' && (pw.hang ?? 'line') === 'line'}
+     <label class="toggle"><input type="checkbox" checked={!!pw.label?.on} onchange={e => setLabel({on: e.currentTarget.checked})}/> {t('展覽說明牌', 'Exhibition labels')}</label>
+     {#if pw.label?.on}
+      <div class="pw-sets" role="group" aria-label={t('說明牌內容', 'Label shows')}>
+       {#each [['name', '檔名', 'File name'], ['date', '拍攝日期', 'Date'], ['camera', '相機與鏡頭', 'Camera and lens'], ['exposure', '拍攝參數', 'Exposure']] as const as [key, zh, en] (key)}
+        <button class="chip" class:on={pw.label[key]} aria-pressed={pw.label[key]} onclick={() => setLabel({[key]: !pw.label?.[key]})}>{t(zh, en)}</button>
+       {/each}
+      </div>
+      <p class="hint">{t('選一張投影片，可為它的說明牌寫上自己的文字。', 'Select a slide to write its own label text.')}</p>
+     {/if}
+    {/if}
     <div class="field-title">{t('相框', 'Frames')}</div>
     <div class="pw-sets" role="group" aria-label={t('相框組合', 'Frame sets')}>
      {#each FRAME_SETS as fs (fs.id)}<button class="chip" class:on={pw.frames === fs.id} onclick={() => setWall({frames: fs.id})}>{t(fs.zh, fs.en)}</button>{/each}

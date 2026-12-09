@@ -22,7 +22,11 @@ export interface Photo {
  order: number;
  /** Embedded colour profile name, when not plain sRGB. */
  profile?: string;
+ /** Camera, lens and exposure from the file, read at import or when a wall label first needs them;
+  *  empty when the file has none. */
+ shot?: Shot;
 }
+export interface Shot { camera?: string; lens?: string; focal?: number; f?: number; exposure?: number; iso?: number }
 
 export type Unit = 'mm' | 'cm' | 'in' | 'px';
 export interface CoverSpec { w: number; h: number; spine: number; wrap: number; template?: Id }
@@ -132,7 +136,7 @@ export interface Wall { id: Id; name: string; room: Id; wallColor: string; print
 export type BeatPattern = 'all' | 'skip4' | 'b13' | 'b24' | 'b12' | 'skip1';
 export type Slide =
  | {id: Id; t: 'title'; title: string; sub: string}
- | {id: Id; t: 'photo'; photo: Id; fit: 'contain' | 'cover'}
+ | {id: Id; t: 'photo'; photo: Id; fit: 'contain' | 'cover'; caption?: string}
  | {id: Id; t: 'spread'; design: Id; spread: Id}
  | {id: Id; t: 'wall'; wall: Id}
  | {id: Id; t: 'logo'};
@@ -148,7 +152,23 @@ export interface Show {
 }
 /** Photo wall: the wall slides past slowly, or stays still while prints are swapped with a fade.
  *  frames is a collection ('mixed', 'gallery', 'wood', 'classic') or one frame's id. */
-export interface PhotoWall { motion: 'slide' | 'fade'; frames: string; mat: 'auto' | 'on' | 'off'; color: string }
+export interface PhotoWall {
+ motion: 'slide' | 'fade'; frames: string; mat: 'auto' | 'on' | 'off'; color: string;
+ /** The room: a plain wall (the default), a home with sideboards, a gallery or a museum. */
+ scene?: 'wall' | 'home' | 'gallery' | 'museum';
+ /** A row at eye level (the default) or staggered groups; a home always hangs in groups. */
+ hang?: 'line' | 'salon';
+ /** Even light, soft pools of light (the default) or exhibition spotlights. */
+ light?: 'even' | 'soft' | 'spot';
+ /** Home: the sideboards' finish. */
+ furniture?: 'walnut' | 'oak' | 'white' | 'black';
+ /** Exhibition labels beside prints in a row. */
+ label?: WallLabel;
+}
+/** What a label shows: the slide's own caption first, then the file name, date, camera and lens,
+ *  and exposure, as chosen. */
+export interface WallLabel { on: boolean; name: boolean; date: boolean; camera: boolean; exposure: boolean }
+export const wallLabel = (): WallLabel => ({on: false, name: true, date: true, camera: true, exposure: true});
 export const photoWall = (): PhotoWall => ({motion: 'slide', frames: 'mixed', mat: 'auto', color: '#ece9e3'});
 
 export type AssetKind = 'decor' | 'background' | 'room' | 'audio' | 'font' | 'template';

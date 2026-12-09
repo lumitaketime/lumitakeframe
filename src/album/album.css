@@ -587,6 +587,12 @@ button.picker-item:hover,.picker-item.pinned>button:hover{border-color:var(--blu
 .full-btn{flex:0 0 auto}
 .seg button svg{vertical-align:-2px;margin-right:4px}
 .field-title{font-size:12px;color:var(--muted);margin:12px 0 6px}
+.pw-scenes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
+.pw-scene{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:none;text-align:left;color:var(--text)}
+.pw-scene b{font-size:13px;font-weight:600}
+.pw-scene small{font-size:11px;line-height:1.35;color:var(--muted)}
+.pw-scene.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.pw-scene:hover{background:var(--hover)}
 .pw-sets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 .pw-frames{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .pw-frame{display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:3px;border:2px solid transparent;border-radius:8px;background:none;font-size:11px;color:var(--muted)}

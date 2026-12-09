@@ -88,7 +88,9 @@ export class SlideImages implements Sources {
  private active = 0;
  private waiting: (() => void)[] = [];
  private closed = false;
- constructor(private project: () => Project | null | undefined, private opts: SlideImageOptions) {}
+ private project: () => Project | null | undefined;
+ private opts: SlideImageOptions;
+ constructor(project: () => Project | null | undefined, opts: SlideImageOptions) {this.project = project; this.opts = opts;}
 
  /** Changes the size pictures are wanted at (full screen, a resized window). */
  set edgeOf(f: (s: Slide) => number) { this.opts.edgeOf = f; }

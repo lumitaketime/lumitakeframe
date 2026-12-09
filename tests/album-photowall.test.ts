@@ -1,8 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {FRAMES, FRAME_SETS, framesOf, frameById, frameParts, lightOf, matOf, pickFrame} from '../src/album/frames.ts';
-import {fadeState, fitSlot, hangStrip, slotsFor, swapAlpha, unitOf, wallOffset, type WallSlide} from '../src/album/photowall.ts';
-import {photoWall} from '../src/album/model.ts';
+import {HOME, HOME_BACK, SALON, fadeState, fitBox, fitSlot, geoOf, hangGroups, hangStrip, hangWall, slotsFor, spotsFor, swapAlpha, wallOffset, type Box, type Hung, type WallSlide} from '../src/album/walllayout.ts';
+import {photoWall, wallLabel, type PhotoWall} from '../src/album/model.ts';
+import {makerName, shotFrom} from '../src/album/images.ts';
+import {exposureText} from '../src/album/photowall.ts';
 
 test('every frame is complete, and the collections name real frames', () => {
  const ids = new Set(FRAMES.map(f => f.id));
@@ -68,7 +70,7 @@ test('the wall hangs every slide once, left to right, without overlaps, within t
    assert.ok(!overlap, `${W}x${H}: ${a.it.slide} and ${b.it.slide} overlap`);
   }
   assert.ok(hang.width >= Math.max(...outer.map(o => o.r)) - 1e-6);
-  assert.ok(hang.unit === unitOf(W, H));
+  assert.ok(hang.unit === Math.min(H * .52, W * .55));
  }
  // Some pairs of landscape prints hang one above the other.
  const hang = hangStrip(Array.from({length: 40}, (_, i) => ({id: `l${i}`, text: false, aspect: 1.5})), 1920, 1080, photoWall());
@@ -112,4 +114,89 @@ test('in the fade motion each place on the wall swaps its print in turn', () => 
    assert.ok(s.cx - s.bw / 2 >= 0 && s.cx + s.bw / 2 <= W && s.cy - s.bh / 2 >= 0 && s.cy + s.bh / 2 <= H);
   }
  }
+});
+
+const overlaps = (a: {x: number; y: number; w: number; h: number}, b: {x: number; y: number; w: number; h: number}, m = 1e-6) => a.x < b.x + b.w - m && b.x < a.x + a.w - m && a.y < b.y + b.h - m && b.y < a.y + a.h - m;
+const outer = (it: Hung) => ({x: it.x - it.e, y: it.y - it.e, w: it.w + it.e * 2, h: it.h + it.e * 2});
+
+test('group templates keep their boxes apart, and leaning prints and things on the sideboard clear of prints above', () => {
+ for (const t of [...SALON, ...HOME]) {
+  for (let i = 0; i < t.slots.length; i++) for (let j = i + 1; j < t.slots.length; j++) {
+   const a = t.slots[i], b = t.slots[j];
+   if (a.stand && b.stand) continue; // leaning prints may stand one in front of another
+   assert.ok(!overlaps(a, b), `template ${t.w}: boxes ${i} and ${j} overlap`);
+  }
+  for (const b of t.slots) {
+   assert.ok(b.x >= -1e-9 && b.x + b.w <= t.w + 1e-9, `template ${t.w}: box inside its width`);
+   if (b.stand) {
+    assert.ok(t.board && b.x >= t.board[0] - 1e-9 && b.x + b.w <= t.board[1] + 1e-9, 'a leaning print stands on the sideboard');
+    assert.ok(Math.abs(b.y + b.h - HOME_BACK) < 1e-9);
+   } else if (t.board) assert.ok(b.y + b.h <= .7 + 1e-9, 'hung prints stay above the sideboard');
+  }
+  for (const th of t.things ?? []) {
+   assert.ok(t.board && th.x >= t.board[0] && th.x <= t.board[1], 'things stand on the sideboard');
+   const half = th.kind === 'vase' ? th.s * .4 : th.s * 1.3, box = {x: th.x - half, y: HOME_BACK - th.s, w: half * 2, h: th.s};
+   for (const b of t.slots) assert.ok(!overlaps(box, b), `template ${t.w}: a ${th.kind} at ${th.x} runs into a print`);
+  }
+ }
+});
+
+test('staggered and home walls hang every slide once, without overlaps, within the room', () => {
+ const list: WallSlide[] = Array.from({length: 31}, (_, i) => ({id: `s${i}`, text: i === 0 || i === 17, aspect: [1.5, .667, 1, 1.78, .8][i % 5]}));
+ for (const scene of ['wall', 'home', 'gallery', 'museum'] as const) for (const [W, H] of [[1920, 1080], [1080, 1080], [1080, 1920]]) {
+  const pw: PhotoWall = {...photoWall(), scene, hang: 'salon'}, geo = geoOf(W, H, pw), hang = scene === 'home' ? hangWall(list, W, H, pw) : hangGroups(list, W, H, pw);
+  assert.deepEqual(hang.items.map(it => it.slide).sort((a, b) => a - b), list.map((_, i) => i), `${scene} ${W}x${H}: every slide once`);
+  const boxes = hang.items.map(outer);
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+   if (hang.items[i].stand && hang.items[j].stand) continue;
+   assert.ok(!overlaps(boxes[i], boxes[j]), `${scene} ${W}x${H}: ${hang.items[i].slide} and ${hang.items[j].slide} overlap`);
+  }
+  for (const [n, it] of hang.items.entries()) {
+   const b = boxes[n];
+   assert.ok(b.y >= 0 && b.y + b.h <= H + 1e-6, `${scene}: inside the screen`);
+   if (geo.floor) assert.ok(b.y + b.h <= geo.floor, `${scene}: above the floor`);
+   if (it.stand) assert.ok(Math.abs(b.y + b.h - geo.back!) < 1, 'a leaning print stands on the sideboard');
+   if (!it.text) assert.ok(Math.abs(it.w / it.h - list[it.slide].aspect) < 1e-6, 'keeps the picture\'s shape');
+  }
+  if (scene === 'home') {
+   assert.ok(hang.boards.length > 0 && hang.items.some(it => it.stand), 'home walls have sideboards with prints leaning on them');
+   for (const it of hang.items.filter(it => it.stand)) assert.ok(hang.boards.some(b => it.x >= b.x && it.x + it.w <= b.x + b.w), 'over a sideboard');
+  }
+  assert.ok(new Set(hang.items.filter(it => !it.text).map(it => Math.round(it.y))).size > 2, `${scene}: staggered, not one line`);
+ }
+});
+
+test('a picture fitted in a group box is pushed towards the group', () => {
+ const b: Box = {x: 0, y: 0, w: 100, h: 50, ax: 1, ay: -1};
+ const p = fitBox(b, .5, 5);
+ assert.ok(Math.abs(p.h - 40) < 1e-9 && Math.abs(p.w - 20) < 1e-9);
+ assert.ok(Math.abs(p.x + p.w + 5 - 100) < 1e-9, 'flush right');
+ assert.ok(Math.abs(p.y - 5) < 1e-9, 'flush top');
+});
+
+test('rows leave room for labels, and the fade places fit the screen for every scene', () => {
+ const list: WallSlide[] = Array.from({length: 8}, (_, i) => ({id: `p${i}`, text: false, aspect: 1.5}));
+ const pw: PhotoWall = {...photoWall(), scene: 'gallery', label: {...wallLabel(), on: true}};
+ const hang = hangStrip(list, 1920, 1080, pw), plain = hangStrip(list, 1920, 1080, {...pw, label: undefined});
+ assert.ok(hang.items.every(it => it.label) && plain.items.every(it => !it.label));
+ assert.ok(hang.width > plain.width + 7 * 1080 * .17, 'labels widen the row');
+ for (const scene of ['wall', 'home', 'gallery', 'museum'] as const) for (const hangKind of ['line', 'salon'] as const) for (const [W, H] of [[1920, 1080], [1440, 1080], [1080, 1080], [1080, 1920]]) {
+  const set = spotsFor(W, H, {...photoWall(), scene, hang: hangKind, label: {...wallLabel(), on: true}});
+  assert.ok(set.spots.length >= 1);
+  for (const {box} of set.spots) assert.ok(box.x >= -1 && box.x + box.w <= W + 1 && box.y >= -1 && box.y + box.h <= H + 1, `${scene} ${hangKind} ${W}x${H}: inside the screen`);
+  if (scene === 'home') assert.equal(set.boards.length, 1);
+ }
+});
+
+test('camera names and exposures read as photographers write them', () => {
+ assert.equal(makerName('NIKON CORPORATION'), 'Nikon');
+ assert.equal(makerName('OLYMPUS IMAGING CORP.'), 'Olympus');
+ assert.equal(shotFrom({Make: 'NIKON CORPORATION', Model: 'NIKON Z 6_2'}).camera, 'Nikon Z 6_2');
+ assert.equal(shotFrom({Make: 'Canon', Model: 'Canon EOS R5'}).camera, 'Canon EOS R5');
+ assert.equal(shotFrom({Make: 'SONY', Model: 'ILCE-7M4'}).camera, 'Sony ILCE-7M4');
+ const s = shotFrom({Make: 'FUJIFILM', Model: 'X-T5', LensModel: 'XF33mmF1.4 R LM WR', FocalLength: 33, FNumber: 1.4, ExposureTime: 1 / 250, ISO: 160});
+ assert.deepEqual(s, {camera: 'Fujifilm X-T5', lens: 'XF33mmF1.4 R LM WR', focal: 33, f: 1.4, exposure: 1 / 250, iso: 160});
+ assert.equal(exposureText(s), '33mm  f/1.4  1/250s  ISO 160');
+ assert.equal(exposureText({exposure: 2, f: 8}), 'f/8  2s');
+ assert.deepEqual(shotFrom({}), {});
 });

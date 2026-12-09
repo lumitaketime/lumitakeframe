@@ -231,6 +231,11 @@ export function plasterTile(color: string): Canvas {
   return base.map(c => c * k) as [number, number, number];
  });
 }
+/** Wood grain running along x for furniture, from the frame mouldings' generator. */
+export const woodTexture = (color: string, grain: 'oak' | 'walnut' | 'ash' | 'washed') => woodTile({color, finish: 'wood', grain, gloss: .1});
+/** Fine speckle, white and black, for paint and paper. */
+export const grainTexture = () => grainTile();
+export {prng, rgbOf};
 function textureOf(m: Material): Canvas | undefined {
  return m.finish === 'wood' ? woodTile(m) : m.finish === 'leaf' ? leafTile(m) : m.finish === 'metal' ? metalTile(m) : m.finish === 'linen' ? linenTile(m) : undefined;
 }

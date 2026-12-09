@@ -5,27 +5,51 @@ import {expect, type Page} from '@playwright/test';
 
 export interface FakeFile { name: string; mimeType: string; buffer: Buffer }
 
-/** EXIF APP1 segment with DateTimeOriginal and, if given, an Orientation tag (6 = turn 90° clockwise). */
-function exif(date: Date, orientation?: number): Buffer {
+/** Made-up camera settings for the synthetic photos, so labels have something to show. */
+const CAMERAS = [
+ {make: 'FUJIFILM', model: 'X-T5', lens: 'XF33mmF1.4 R LM WR', focal: 33, f: [14, 10], t: [1, 250], iso: 160},
+ {make: 'SONY', model: 'ILCE-7M4', lens: 'FE 24-70mm F2.8 GM II', focal: 50, f: [40, 10], t: [1, 125], iso: 400},
+ {make: 'Canon', model: 'Canon EOS R6', lens: 'RF85mm F1.2 L USM', focal: 85, f: [18, 10], t: [1, 500], iso: 100},
+] as const;
+type Tag = [number, 'ascii', string] | [number, 'short' | 'long', number] | [number, 'rational', readonly [number, number]];
+/** EXIF APP1 segment: camera, lens and exposure, DateTimeOriginal and, if given, an Orientation
+ *  tag (6 = turn 90° clockwise). */
+export function exifSegment(date: Date, orientation?: number, camera = 0): Buffer {
  const p = (n: number) => String(n).padStart(2, '0');
- const text = `${date.getFullYear()}:${p(date.getMonth() + 1)}:${p(date.getDate())} ${p(date.getHours())}:${p(date.getMinutes())}:${p(date.getSeconds())}\0`;
- const ifd0 = orientation ? 2 : 1, exifIfd = 8 + 2 + ifd0 * 12 + 4, dateAt = exifIfd + 18;
- const tiff = Buffer.alloc(dateAt + 20);
- tiff.write('II', 0, 'latin1'); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4);
- // IFD0: Orientation (a SHORT held in the entry), then the pointer to the Exif IFD.
- tiff.writeUInt16LE(ifd0, 8);
- let at = 10;
- if (orientation) {tiff.writeUInt16LE(0x0112, at); tiff.writeUInt16LE(3, at + 2); tiff.writeUInt32LE(1, at + 4); tiff.writeUInt16LE(orientation, at + 8); at += 12;}
- tiff.writeUInt16LE(0x8769, at); tiff.writeUInt16LE(4, at + 2); tiff.writeUInt32LE(1, at + 4); tiff.writeUInt32LE(exifIfd, at + 8); tiff.writeUInt32LE(0, at + 12);
- // Exif IFD: DateTimeOriginal, 20 ASCII bytes.
- tiff.writeUInt16LE(1, exifIfd); tiff.writeUInt16LE(0x9003, exifIfd + 2); tiff.writeUInt16LE(2, exifIfd + 4); tiff.writeUInt32LE(20, exifIfd + 6); tiff.writeUInt32LE(dateAt, exifIfd + 10); tiff.writeUInt32LE(0, exifIfd + 14);
- tiff.write(text, dateAt, 'latin1');
- const body = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]);
+ const c = CAMERAS[camera % CAMERAS.length];
+ const ifd0: Tag[] = [[0x010f, 'ascii', c.make], [0x0110, 'ascii', c.model], ...(orientation ? [[0x0112, 'short', orientation] as Tag] : [])];
+ const exifTags: Tag[] = [[0x829a, 'rational', c.t], [0x829d, 'rational', c.f], [0x8827, 'short', c.iso],
+  [0x9003, 'ascii', `${date.getFullYear()}:${p(date.getMonth() + 1)}:${p(date.getDate())} ${p(date.getHours())}:${p(date.getMinutes())}:${p(date.getSeconds())}`],
+  [0x920a, 'rational', [c.focal, 1]], [0xa434, 'ascii', c.lens]];
+ const n0 = ifd0.length + 1, ifd0At = 8, exifAt = ifd0At + 2 + n0 * 12 + 4, dataAt = exifAt + 2 + exifTags.length * 12 + 4;
+ const data: Buffer[] = [];
+ let dataLen = 0;
+ const tiff = Buffer.alloc(dataAt);
+ tiff.write('II', 0, 'latin1'); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(ifd0At, 4);
+ const entry = (at: number, tag: Tag) => {
+  const id = tag[0];
+  let bytes: Buffer, code: number, count = 1;
+  if (tag[1] === 'ascii') {bytes = Buffer.from(tag[2] + '\0', 'latin1'); code = 2; count = bytes.length;}
+  else if (tag[1] === 'rational') {bytes = Buffer.alloc(8); bytes.writeUInt32LE(tag[2][0]); bytes.writeUInt32LE(tag[2][1], 4); code = 5;}
+  else if (tag[1] === 'short') {bytes = Buffer.alloc(4); bytes.writeUInt16LE(tag[2]); code = 3;}
+  else {bytes = Buffer.alloc(4); bytes.writeUInt32LE(tag[2]); code = 4;}
+  tiff.writeUInt16LE(id, at); tiff.writeUInt16LE(code, at + 2); tiff.writeUInt32LE(count, at + 4);
+  if (bytes.length <= 4) bytes.copy(tiff, at + 8);
+  else {tiff.writeUInt32LE(dataAt + dataLen, at + 8); const padded = bytes.length % 2 ? Buffer.concat([bytes, Buffer.alloc(1)]) : bytes; data.push(padded); dataLen += padded.length;}
+ };
+ tiff.writeUInt16LE(n0, ifd0At);
+ ifd0.forEach((tag, i) => entry(ifd0At + 2 + i * 12, tag));
+ entry(ifd0At + 2 + ifd0.length * 12, [0x8769, 'long', exifAt]);
+ tiff.writeUInt32LE(0, ifd0At + 2 + n0 * 12);
+ tiff.writeUInt16LE(exifTags.length, exifAt);
+ exifTags.forEach((tag, i) => entry(exifAt + 2 + i * 12, tag));
+ tiff.writeUInt32LE(0, exifAt + 2 + exifTags.length * 12);
+ const body = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff, ...data]);
  const head = Buffer.alloc(4); head.writeUInt16BE(0xffe1, 0); head.writeUInt16BE(body.length + 2, 2);
  return Buffer.concat([head, body]);
 }
 /** XMP APP1 segment with a star rating. */
-function xmp(rating: number): Buffer {
+export function xmp(rating: number): Buffer {
  const packet = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="${rating}"/></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
  const body = Buffer.concat([Buffer.from('http://ns.adobe.com/xap/1.0/\0', 'latin1'), Buffer.from(packet, 'utf8')]);
  const head = Buffer.alloc(4); head.writeUInt16BE(0xffe1, 0); head.writeUInt16BE(body.length + 2, 2);
@@ -57,7 +81,7 @@ export async function makePhotos(page: Page, n: number, rotated: number[] = [], 
   const jpeg = Buffer.from(b64, 'base64');
   // Three scenes, an hour apart; a minute or two between shots within a scene.
   const at = new Date(start.getTime() + Math.floor(i / Math.ceil(n / 3)) * 3_600_000 + i * 90_000);
-  const buffer = Buffer.concat([jpeg.subarray(0, 2), exif(at, rotated.includes(i) ? 6 : undefined), xmp([5, 3, 4, 2, 0, 4][i % 6]), jpeg.subarray(2)]);
+  const buffer = Buffer.concat([jpeg.subarray(0, 2), exifSegment(at, rotated.includes(i) ? 6 : undefined, i), xmp([5, 3, 4, 2, 0, 4][i % 6]), jpeg.subarray(2)]);
   return {name: `TEST_${String(i + 1).padStart(4, '0')}.jpg`, mimeType: 'image/jpeg', buffer};
  });
 }
