@@ -2,34 +2,29 @@
  * 介面語言：文字放在語言檔（每種語言一個檔案），程式裡用 t("鍵名") 取用，不直接寫中文。
  * 數量、大小、日期用語系格式化，不用字串拼接。預設提供繁體中文與英文；其他語言之後以語言包加入。
  */
-import zhHant from "./zh-Hant.js";
-import en from "./en.js";
+// 只下載用到的那一種語言（切換語言時才下載另一種）；main.js 等語言檔到了才開始畫畫面
+import { LOCALE_LOADERS as LOADERS, detectLocale as detect } from "./detect.js";
 
-const PACKS = { "zh-Hant": zhHant, en };
+const PACKS = {};
 export const LOCALES = [
   { id: "zh-Hant", label: "繁體中文", intl: "zh-TW" },
   { id: "en", label: "English", intl: "en-US" },
 ];
 
-function detect() {
-  try {
-    const saved = localStorage.getItem("locale");
-    if (saved && PACKS[saved]) return saved;
-  } catch {
-    /* 無法使用 localStorage 時依瀏覽器語言 */
-  }
-  const langs = typeof navigator !== "undefined" ? navigator.languages || [navigator.language] : [];
-  for (const l of langs) {
-    if (/^zh/i.test(l)) return "zh-Hant";
-    if (/^en/i.test(l)) return "en";
-  }
-  return "zh-Hant";
-}
-
 export const i18n = $state({ locale: detect() });
 
-export function setLocale(id) {
-  if (!PACKS[id]) return;
+/** 下載某種語言的文字（已經下載過就直接回傳） */
+export async function loadLocale(id) {
+  if (!PACKS[id]) PACKS[id] = (await LOADERS[id]()).default;
+  return PACKS[id];
+}
+
+/** 一開 App 要用的語言：main.js 等它下載好才開始畫畫面 */
+export const localeReady = loadLocale(i18n.locale);
+
+export async function setLocale(id) {
+  if (!LOADERS[id]) return;
+  await loadLocale(id);
   i18n.locale = id;
   try {
     localStorage.setItem("locale", id);
@@ -41,9 +36,9 @@ export function setLocale(id) {
 
 const intlTag = () => LOCALES.find((l) => l.id === i18n.locale)?.intl || "zh-TW";
 
-/** 取介面文字；找不到時退回繁體中文，再找不到就顯示鍵名（方便發現漏掉的字）。 */
+/** 取介面文字；找不到時顯示鍵名（方便發現漏掉的字；建置檢查會確認兩種語言的鍵一致）。 */
 export function t(key, params) {
-  const text = PACKS[i18n.locale]?.[key] ?? zhHant[key] ?? key;
+  const text = PACKS[i18n.locale]?.[key] ?? key;
   return params ? text.replace(/\{(\w+)\}/g, (m, k) => (k in params ? String(params[k]) : m)) : text;
 }
 
@@ -134,6 +129,6 @@ export function formatWeekday(isoDay) {
 
 /** 語言檔裡有這個鍵就用，沒有就用 fallback（例如引擎提供的模型說明） */
 export function tOr(key, fallback, params) {
-  const has = key in (PACKS[i18n.locale] || {}) || key in zhHant;
+  const has = key in (PACKS[i18n.locale] || {});
   return has ? t(key, params) : fallback;
 }

@@ -2,39 +2,19 @@
   import { onMount } from "svelte";
   import HealthBanner from "./components/HealthBanner.svelte";
   import { fade } from "svelte/transition";
-  import Viewer from "./components/Viewer.svelte";
   import SelectionBar from "./components/SelectionBar.svelte";
   import Toasts from "./components/Toasts.svelte";
   import Dialogs from "./components/Dialogs.svelte";
   import WifiShare from "./views/WifiShare.svelte";
-  import Onboarding from "./components/Onboarding.svelte";
-  import ClassifyConsent from "./components/ClassifyConsent.svelte";
   import CategoryPrompt from "./components/CategoryPrompt.svelte";
-  import CategoryReview from "./pages/CategoryReview.svelte";
-  import Insights from "./pages/Insights.svelte";
   import { catalog as catalogState, catalogTotals } from "./data/catalog.svelte.js";
   import { categoryName } from "./data/category.svelte.js";
   import SettingsSidebar from "./shell/SettingsSidebar.svelte";
   import { resolveCat } from "./lib/settings.js";
-  import Timeline from "./pages/Timeline.svelte";
-  import Find from "./pages/Find.svelte";
-  import Assistant from "./pages/Assistant.svelte";
-  import Browse from "./pages/Browse.svelte";
-  import Drives from "./pages/Drives.svelte";
-  import Retire from "./pages/Retire.svelte";
-  import Overview from "./pages/Overview.svelte";
-  import Inbox from "./pages/Inbox.svelte";
-  import Albums from "./pages/Albums.svelte";
-  import Album from "./pages/Album.svelte";
-  import People from "./pages/People.svelte";
-  import Similar from "./pages/Duplicates.svelte";
-  import Dupes from "./pages/Dupes.svelte";
-  import Pending from "./pages/Pending.svelte";
-  import Activity from "./pages/Activity.svelte";
-  import SmartAlbum from "./pages/SmartAlbum.svelte";
-  import Person from "./pages/Person.svelte";
-  import Settings from "./pages/Settings.svelte";
   import Login from "./pages/Login.svelte";
+  import Lazy from "./components/Lazy.svelte";
+  import { PAGES, PANELS } from "./lib/pages.js";
+  import { prefetch } from "./lib/lazy.svelte.js";
   import AppSidebar from "./shell/AppSidebar.svelte";
   import AppToolbar from "./shell/AppToolbar.svelte";
   import PathBar from "./shell/PathBar.svelte";
@@ -237,6 +217,14 @@
     if (to && location.pathname === "/" && !location.search && (history.state?.idx ?? 0) === 0) navigate(to, { replace: true });
   });
 
+  // App 畫好後，趁空閒把其他頁面也先下載好，之後切換不用等
+  let prefetched = false;
+  $effect(() => {
+    if (prefetched || !app.authChecked || app.needLogin) return;
+    prefetched = true;
+    prefetch([...Object.values(PAGES), PANELS.viewer]);
+  });
+
   // 換頁時清除選取與情境
   $effect(() => {
     route.path;
@@ -393,59 +381,59 @@
           {#key routeKey}
             <div class="route" class:fill={page === "folders" || page === "kind" || page === "label" || (page === "category" && seg[1]) || page === "find" || page === "assistant" || (page === "duplicates" && spaceTab === "large")}>
             {#if page === "" || page === "welcome"}
-              <Timeline />
+              <Lazy page={PAGES.timeline} />
             {:else if page === "favorites"}
-              <Timeline scope={{ fav: "1" }} memories={false} emptyTitle={t("photos.emptyFavorites")} emptyText={t("photos.emptyFavoritesHint")} />
+              <Lazy page={PAGES.timeline} scope={{ fav: "1" }} memories={false} emptyTitle={t("photos.emptyFavorites")} emptyText={t("photos.emptyFavoritesHint")} />
             {:else if page === "videos"}
-              <Timeline scope={{ type: "video" }} memories={false} emptyTitle={t("photos.emptyVideos")} />
+              <Lazy page={PAGES.timeline} scope={{ type: "video" }} memories={false} emptyTitle={t("photos.emptyVideos")} />
             {:else if page === "screenshots"}
-              <Timeline scope={{ screens: "1" }} memories={false} emptyTitle={t("photos.emptyScreens")} emptyText={t("photos.emptyScreensHint")} />
+              <Lazy page={PAGES.timeline} scope={{ screens: "1" }} memories={false} emptyTitle={t("photos.emptyScreens")} emptyText={t("photos.emptyScreensHint")} />
             {:else if page === "find"}
-              <Find />
+              <Lazy page={PAGES.find} />
             {:else if page === "assistant"}
-              <Assistant />
+              <Lazy page={PAGES.assistant} />
             {:else if page === "folders"}
-              <Browse scope={seg[1] ? { type: "folder", root: Number(seg[1]), path: route.query.path || "" } : { type: "roots" }} />
+              <Lazy page={PAGES.browse} scope={seg[1] ? { type: "folder", root: Number(seg[1]), path: route.query.path || "" } : { type: "roots" }} />
             {:else if page === "label" && seg[1]}
-              <Browse scope={{ type: "label", label: seg[1] }} />
+              <Lazy page={PAGES.browse} scope={{ type: "label", label: seg[1] }} />
             {:else if page === "category" && !seg[1]}
-              <Insights />
+              <Lazy page={PAGES.insights} />
             {:else if page === "category" && seg[1] === "review"}
-              <CategoryReview />
+              <Lazy page={PAGES.categoryReview} />
             {:else if page === "category" && seg[1]}
-              <Browse scope={{ type: "category", category: seg[1] }} />
+              <Lazy page={PAGES.browse} scope={{ type: "category", category: seg[1] }} />
             {:else if page === "overview"}
-              <Overview />
+              <Lazy page={PAGES.overview} />
             {:else if page === "inbox"}
-              <Inbox />
+              <Lazy page={PAGES.inbox} />
             {:else if page === "drives"}
-              <Drives />
+              <Lazy page={PAGES.drives} />
             {:else if page === "retire" && seg[1]}
-              <Retire rootId={Number(seg[1])} />
+              <Lazy page={PAGES.retire} rootId={Number(seg[1])} />
             {:else if page === "kind" && seg[1]}
-              <Browse scope={{ type: "kind", kind: seg[1] }} />
+              <Lazy page={PAGES.browse} scope={{ type: "kind", kind: seg[1] }} />
             {:else if page === "albums" && seg[1] === "smart" && seg[2]}
-              <SmartAlbum id={Number(seg[2])} />
+              <Lazy page={PAGES.smartAlbum} id={Number(seg[2])} />
             {:else if page === "duplicates" && spaceTab === "similar"}
-              <Similar />
+              <Lazy page={PAGES.similar} />
             {:else if page === "duplicates" && spaceTab === "large"}
-              <Browse scope={{ type: "kind", kind: "all" }} fixedSort="size" />
+              <Lazy page={PAGES.browse} scope={{ type: "kind", kind: "all" }} fixedSort="size" />
             {:else if page === "duplicates"}
-              <Dupes tab={spaceTab} />
+              <Lazy page={PAGES.dupes} tab={spaceTab} />
             {:else if page === "activity"}
-              <Activity />
+              <Lazy page={PAGES.activity} />
             {:else if page === "pending"}
-              <Pending />
+              <Lazy page={PAGES.pending} />
             {:else if page === "albums" && seg[1]}
-              <Album id={Number(seg[1])} />
+              <Lazy page={PAGES.album} id={Number(seg[1])} />
             {:else if page === "albums"}
-              <Albums />
+              <Lazy page={PAGES.albums} />
             {:else if page === "people" && seg[1]}
-              <Person id={Number(seg[1])} />
+              <Lazy page={PAGES.person} id={Number(seg[1])} />
             {:else if page === "people"}
-              <People />
+              <Lazy page={PAGES.people} />
             {:else if page === "settings"}
-              <Settings section={seg[1] || ""} />
+              <Lazy page={PAGES.settings} section={seg[1] || ""} />
             {:else}
               <div class="empty"><h2>{t("nav.notFound")}</h2><a href="/folders" use:link>{t("nav.backToFiles")}</a></div>
             {/if}
@@ -472,12 +460,12 @@
   </div>
 
   <!-- 首次使用（三個畫面）。照片 AI 的安裝與模型在「設定 → 照片 → AI 分析」 -->
-  {#if welcome}<Onboarding />{/if}
+  {#if welcome}<Lazy page={PANELS.onboarding} />{/if}
   <!-- 自動分類：第一次先問本人（目錄裡有檔案了、還沒決定過才問；不問就不自動跑） -->
-  {#if askClassify}<ClassifyConsent ondone={() => (consentDone = true)} />{/if}
+  {#if askClassify}<Lazy page={PANELS.classifyConsent} ondone={() => (consentDone = true)} />{/if}
   <CategoryPrompt />
   {#if selection.size}<SelectionBar />{/if}
-  {#if viewer.open}<Viewer />{/if}
+  {#if viewer.open}<Lazy page={PANELS.viewer} />{/if}
   <Dialogs />
   <WifiShare />
 {/if}
