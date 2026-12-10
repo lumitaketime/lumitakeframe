@@ -131,15 +131,16 @@ export function planSlide(room: WallRoom, slides: PlanSlide[], starts: number[],
  return out;
 }
 
-/** Where the camera stops: an x on the chain of placed sections (in section pixels) and when.
- *  When the screen shows most of a section, it stops at each section's middle; when it shows
- *  less (a tall video), at each column of frames in turn. */
+/** Where the camera stops: an x on the chain of placed sections (in section pixels, 0 at the
+ *  first section's start, past its margin) and when. When the screen shows most of a section, it
+ *  stops at each section's middle; when it shows less (a tall video), at each column of frames. */
 export function stopsOf(room: WallRoom, placed: Placed[], view: number): {x: number; t: number}[] {
- const W = room.width, out: {x: number; t: number}[] = [];
+ const W = room.width, M = room.margin, out: {x: number; t: number}[] = [];
  placed.forEach((p, n) => {
-  const s = room.sections[p.section], base = n * W;
+  // xs are in the section's picture pixels, which start a margin before the section.
+  const s = room.sections[p.section], base = n * W - M;
   let xs: number[];
-  if (view >= W * .8) xs = [W / 2];
+  if (view >= W * .8) xs = [M + W / 2];
   else if (s.title) xs = [s.title[0] + s.title[2] / 2];
   else {
    // Columns: windows whose middles are close together are seen at once.
@@ -177,14 +178,14 @@ export function panAt(stops: {x: number; t: number}[], t: number): number {
  *  fade to a section kept for lettering and back. */
 export interface FadeView { placed: Placed; x: number; slots: number[]; events: {slide: number; slot: number; t: number}[] }
 export function planFade(room: WallRoom, slides: PlanSlide[], starts: number[], total: number, view: number): FadeView[] {
- const out: FadeView[] = [], photos = photoSections(room), titles = titleSections(room), W = room.width;
+ const out: FadeView[] = [], photos = photoSections(room), titles = titleSections(room), W = room.width, mid = room.margin + W / 2;
  const end = (i: number) => starts[i + 1] ?? total;
  let i = 0, nTitle = 0;
  while (i < slides.length) {
   if (slides[i].text) {
    if (titles.length) {
     const s = room.sections[titles[nTitle++ % titles.length]];
-    out.push({placed: {section: titles[(nTitle - 1) % titles.length], slides: [], title: i, t0: starts[i], t1: end(i)}, x: s.title ? s.title[0] + s.title[2] / 2 : W / 2, slots: [], events: []});
+    out.push({placed: {section: titles[(nTitle - 1) % titles.length], slides: [], title: i, t0: starts[i], t1: end(i)}, x: s.title ? s.title[0] + s.title[2] / 2 : mid, slots: [], events: []});
    }
    i++; continue;
   }
@@ -195,7 +196,7 @@ export function planFade(room: WallRoom, slides: PlanSlide[], starts: number[], 
   let best: {section: number; x: number; slots: number[]; score: number} | undefined;
   for (const [order, s] of photos.entries()) {
    const prints = room.sections[s].prints;
-   const centres = view >= W * .8 ? [W / 2] : prints.map(p => centreX(p.quad));
+   const centres = view >= W * .8 ? [mid] : prints.map(p => centreX(p.quad));
    for (const x of centres) {
     const slots = prints.flatMap((p, w) => p.quad.every(([px]) => px >= x - view / 2 && px <= x + view / 2) ? [w] : []);
     if (!slots.length) continue;

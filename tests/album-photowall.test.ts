@@ -87,6 +87,14 @@ test('the camera moves steadily from section to section, or from column to colum
  const tall = stopsOf(ROOM, placed, 320);
  assert.ok(tall.length > wide.length, 'a tall screen stops at each column of frames');
  for (let k = 1; k < tall.length; k++) assert.ok(tall[k].x > tall[k - 1].x && tall[k].t > tall[k - 1].t);
+ // Chain x is 0 where the first section starts, so a stop lands on a column of frames: in the
+ // section's own picture pixels (a margin wider) it is the middle of frames there.
+ for (const st of tall) {
+  const n = placed.findIndex(p => st.t >= p.t0 && st.t <= p.t1), sec = ROOM.sections[placed[n].section];
+  const X = st.x - n * ROOM.width + M, cs = sec.prints.map(q => q.quad.reduce((a, [x]) => a + x, 0) / 4);
+  if (sec.title) assert.equal(X, sec.title[0] + sec.title[2] / 2);
+  else assert.ok(cs.some(c => Math.abs(c - X) < 1e-6) || cs.some(a => cs.some(b => Math.abs((a + b) / 2 - X) < 1e-6)), `stop at ${X} is on frames`);
+ }
 });
 
 test('in the fade motion the camera stays on a section and photos change one frame at a time', () => {
@@ -94,6 +102,7 @@ test('in the fade motion the camera stays on a section and photos change one fra
  const views = planFade(ROOM, s.slides, s.starts, s.total, 1000);
  assert.equal(views.length, 1);
  const v = views[0];
+ assert.equal(v.x, M + ROOM.width / 2, 'a wide screen stands at the middle of the section');
  assert.equal(v.events.length, s.slides.length, 'every photo fades in once');
  assert.ok(v.placed.slides.every(i => i >= 0), 'every frame shows a photo from the start');
  for (const e of v.events) assert.ok(v.slots.includes(e.slot));

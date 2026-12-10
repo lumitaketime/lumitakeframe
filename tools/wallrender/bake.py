@@ -27,7 +27,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('room'); ap.add_argument('--src', default=os.path.join(HERE, 'out'))
 ap.add_argument('--dst', default=os.path.join(HERE, '..', '..', 'public', 'walls'))
 ap.add_argument('--preview', nargs=2, metavar=('PHOTOS', 'OUT'))
-ap.add_argument('--quality', type=int, default=86)
+ap.add_argument('--quality', type=int, default=92)
 A = ap.parse_args()
 ROOM = ROOMS[A.room]
 SHOULDER = .84
