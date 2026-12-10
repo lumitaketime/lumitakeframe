@@ -134,7 +134,8 @@ function buildMenu() {
  const name = app.name;
  const template = [
   {label: name, submenu: [
-   {role: 'about', label: t(`關於 ${name}`, `About ${name}`)},
+   // The app's own About sheet, in the main window: version, contact, terms and third-party credits.
+   {label: t(`關於 ${name}`, `About ${name}`), click: () => {if (!main) return; main.show(); main.focus(); main.webContents.send('menu', 'about');}},
    {type: 'separator'},
    {role: 'services', label: t('服務', 'Services')},
    {type: 'separator'},

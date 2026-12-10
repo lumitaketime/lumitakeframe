@@ -22,6 +22,7 @@
  import {resetTours, startTour} from '../coach.svelte.ts';
  import Icon from './Icon.svelte';
  import {display} from '../presenter.svelte.ts';
+ import {aboutSheet} from '../home.svelte.ts';
  import {SOCIAL_RATIOS} from '../social.ts';
 
  let spec = $state<null | 'album' | 'card' | 'resize'>(null);
@@ -60,7 +61,7 @@
  const designing = $derived(!!design && store.view === 'designer' && !store.pool && (design.spreads.length > 0 || !!design.cover));
  const step = $derived(store.pool ? 1 : presenting ? 3 : 2);
 
- $effect(() => {store.modal = !!(spec || social || wizard || picker !== null || exporting || adding || renumbering || help || igPreview);});
+ $effect(() => {store.modal = !!(spec || social || wizard || picker !== null || exporting || adding || renumbering || help || igPreview || aboutSheet.open);});
  $effect(() => {if (focusNote) {sideTab = 'props'; sideOpen = true;}});
  onMount(() => {
   void loadProjectFonts();
@@ -237,6 +238,8 @@
        </div>
       </div>
       <p class="hint">{t('自動：排版時用深色，首頁跟隨系統。', 'Auto: dark while designing, the home screen follows the system.')}</p>
+      <hr/>
+      <button role="menuitem" onclick={() => {more = false; aboutSheet.open = true;}}><Icon name="info" size={16}/>{t('關於 Lumitake Album', 'About Lumitake Album')}</button>
      </div>
     {/if}
    </div>

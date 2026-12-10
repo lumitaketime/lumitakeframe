@@ -119,3 +119,39 @@ test('the appearance changes at once, on the whole screen and its title bar', as
  await page.reload();
  expect((await theme()).theme).toBe('light');
 });
+
+test('About shows the version, copies the contact and lists every third-party part with its license', async ({page, context}) => {
+ const errors = watchErrors(page);
+ await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+ await page.goto('./album.html');
+ await page.locator('.home-footer button').click();
+ const about = page.getByTestId('about');
+ await expect(about.getByRole('heading', {name: 'Lumitake Album'})).toBeVisible();
+ await expect(about).toContainText('© 2026 Lumi taketime');
+ await about.getByRole('button', {name: '拷貝'}).click();
+ await expect(about.getByRole('button', {name: '已拷貝'})).toBeVisible();
+ expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('lumitaketime@gmail.com');
+ // The terms, then the full license inside the sheet, and back.
+ await about.getByRole('button', {name: '閱讀完整授權條款'}).click();
+ await expect(about.locator('pre')).toContainText(/\S{20}/);
+ await expect(about.locator('pre')).not.toContainText('找不到');
+ await about.getByRole('button', {name: '關於'}).click();
+ // Third-party parts: collapsed to one line, then the whole list and the notices.
+ await expect(about.getByTestId('about-credits')).toHaveCount(0);
+ await about.getByRole('button', {name: /顯示全部 12 項/}).click();
+ const items = about.getByTestId('about-credits').locator('li');
+ await expect(items).toHaveCount(12);
+ await expect(items.filter({hasText: 'Mediabunny'})).toContainText('MPL-2.0');
+ await about.getByRole('button', {name: '閱讀完整第三方聲明'}).click();
+ await expect(about.locator('pre')).toContainText('Mediabunny');
+ await page.keyboard.press('Escape');
+ await expect(about.locator('pre')).toHaveCount(0);
+ await page.keyboard.press('Escape');
+ await expect(about).toHaveCount(0);
+ // Also from Settings.
+ await page.getByRole('button', {name: '設定'}).click();
+ await page.getByRole('button', {name: /關於 Lumitake Album/}).click();
+ await expect(page.getByRole('dialog', {name: '設定'})).toHaveCount(0);
+ await expect(about).toBeVisible();
+ expect(errors).toEqual([]);
+});

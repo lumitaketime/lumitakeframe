@@ -5,7 +5,7 @@ see licenses/application.txt. Original editorial text and visual design:
 CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/).
 Third-party libraries remain under their respective licenses.
 
-Svelte — MIT
+Svelte 5.60.2 — MIT
 https://github.com/sveltejs/svelte
 License: licenses/svelte.txt
 
@@ -15,24 +15,27 @@ License: licenses/exifr.txt
 Our application changes HEIF format detection through exifr's parser registry;
 the installed exifr package is not modified.
 
-heic-to 1.5.2 — MIT (JavaScript wrapper)
+heic-to 1.6.7 — LGPL-3.0
 https://github.com/hoppergee/heic-to
 License: licenses/heic-to.txt
 The decoder is loaded only when native HEIC decoding fails.
 The bundled HEIF codec contains separately licensed components, including:
-libheif 1.22.2 — LGPL-3.0
-https://github.com/strukturag/libheif/tree/v1.22.2
-libde265 1.0.16 — LGPL-3.0
-https://github.com/strukturag/libde265/tree/v1.0.16
+libheif 1.23.7 — LGPL-3.0
+https://github.com/strukturag/libheif/tree/v1.23.7
+License: licenses/libheif.txt
+libde265 — LGPL-3.0
+https://github.com/strukturag/libde265
+License: licenses/libde265.txt
 The heic-to source, build instructions, and upstream codec source are available
 at the links above. No codec source changes are made by this application.
 The decoder remains a separate JavaScript chunk; replace the heic-to dependency
 and rebuild the application to use a modified compatible decoder.
 
-mp4-muxer 5.2.2 — MIT
-https://github.com/Vanilagy/mp4-muxer/tree/v5.2.2
-License: licenses/mp4-muxer.txt
-Used by the Lumitake Album slideshow to write MP4 files in the browser.
+Mediabunny 1.66.5 — MPL-2.0
+https://github.com/Vanilagy/mediabunny/tree/v1.66.5
+License: licenses/mediabunny.txt
+Writes the MP4 videos of slideshows and photo walls in the browser. Not modified;
+its source is available at the link above.
 
 Anthropic TypeScript SDK (@anthropic-ai/sdk) 1.17.0 — Apache-2.0
 https://github.com/anthropics/anthropic-sdk-typescript
@@ -62,7 +65,8 @@ No upstream exif.photos application source, images, or repository history is
 included in this independent repository. This is not an official successor.
 
 Photo wall rooms (walls/) — rendered for this application with Blender
-(https://www.blender.org); the render scripts are in tools/wallrender.
+(https://www.blender.org, GPL-2.0-or-later; used as a tool, not shipped); the
+render scripts are in tools/wallrender.
 Their wood, wall, concrete and floor textures are scans from Poly Haven
 (https://polyhaven.com), released under CC0 1.0 (public domain):
 black_walnut_veneer_01, oak_veneer_01, white_oak_veneer, black_oak_veneer,

@@ -7,7 +7,7 @@
  import {drag} from './drag.svelte.ts';
  import {tagKey} from './tags.ts';
  import {initPresenter} from './presenter.svelte.ts';
- import {homeRequest} from './home.svelte.ts';
+ import {aboutSheet, homeRequest} from './home.svelte.ts';
  import Home from './components/Home.svelte';
  import Icon from './components/Icon.svelte';
 
@@ -16,6 +16,8 @@
  // opening a project rarely waits.
  let workspace: Promise<typeof import('./components/Workspace.svelte')> | undefined;
  const loadWorkspace = () => workspace ??= import('./components/Workspace.svelte');
+ // About loads only when it is opened.
+ const loadAbout = () => import('./components/About.svelte');
  onMount(() => {
   loadPrefs();
   void store.loadUser().finally(() => ready = true);
@@ -65,6 +67,7 @@
    if (cmd === 'flush') {void store.flush().finally(() => d.flushed()); return;}
    if (cmd === 'save') {void store.flush(); return;}
    if (cmd === 'newProject') {homeRequest.action = 'new'; if (store.project) void store.close(); return;}
+   if (cmd === 'about') {aboutSheet.open = true; return;}
    if (performance.now() - handled < 400) return;
    const el = document.activeElement as HTMLElement | null;
    const typing = !!el?.closest?.('input, textarea, [contenteditable="true"]');
@@ -83,6 +86,10 @@
  {#await loadWorkspace()}<div class="boot"><span class="spinner"></span></div>{:then {default: Workspace}}{#key store.project.id}<Workspace/>{/key}{/await}
 {:else}
  <Home/>
+{/if}
+
+{#if aboutSheet.open}
+ {#await loadAbout() then {default: About}}<About onclose={() => aboutSheet.open = false}/>{/await}
 {/if}
 
 {#if store.message}

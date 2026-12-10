@@ -11,10 +11,11 @@
  import {readPackage, writePackage} from '../package.ts';
  import {download} from '../export/files.ts';
  import {buildLabel} from '../diagnostics.ts';
+ import {AUTHOR, YEAR} from '../about.ts';
  import {pickFiles} from '../assets.ts';
  import {inApp} from '../desktop.ts';
  import {draggingFiles, folderOf, isPhotoFile, readDrop} from '../dropped.ts';
- import {homeRequest} from '../home.svelte.ts';
+ import {aboutSheet, homeRequest} from '../home.svelte.ts';
  import Icon from './Icon.svelte';
 
  const PHOTOS = 'image/*,.heic,.heif';
@@ -393,7 +394,7 @@
    </section>
   {/if}
  </main>
- <footer class="home-footer">Lumitake Album · <span data-testid="build">{buildLabel()}</span></footer>
+ <footer class="home-footer"><button class="home-about" onclick={() => aboutSheet.open = true} title={t('關於、授權與第三方元件', 'About, license and third-party parts')}>Lumitake Album · <span data-testid="build">{buildLabel()}</span> · © {YEAR} {AUTHOR}</button></footer>
 </div>
 
 {#if dragging && !dropOn}
@@ -476,6 +477,8 @@
    {/if}
    <h3>{t('其他工具', 'Other tools')}</h3>
    <a class="chip" href="./">{t('相框工具：照片加上拍攝資訊邊框', 'Frame tool: add a camera-info border to photos')}</a>
+   <h3>{t('關於', 'About')}</h3>
+   <button class="chip" onclick={() => {settings = false; aboutSheet.open = true;}}><Icon name="info" size={15}/>{t('關於 Lumitake Album、授權與第三方元件', 'About Lumitake Album, license and third-party parts')}</button>
    <p class="hint">Lumitake Album {buildLabel()}</p>
   </div>
  </div>
