@@ -7,6 +7,9 @@ export interface DesktopBridge {
  onMenu(fn: (cmd: string) => void): () => void;
  flushed(): void;
  setLang(lang: string): void;
+ /** The appearance chosen in the app ('auto', 'light' or 'dark'), for the window's own parts:
+  *  title bar, scroll bars, menus. Missing in Mac apps older than 1.7. */
+ setTheme?(theme: string): void;
 }
 
 export const desktop: DesktopBridge | undefined = typeof window === 'undefined' ? undefined : (window as unknown as {lumitakeDesktop?: DesktopBridge}).lumitakeDesktop;

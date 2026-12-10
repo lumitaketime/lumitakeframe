@@ -96,3 +96,26 @@ test('projects are found, renamed, duplicated and deleted from the home screen',
  expect((await storedProjects(page)).map(p => p.name).sort()).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo 2026', 'Foxtrot']);
  expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('the appearance changes at once, on the whole screen and its title bar', async ({page}) => {
+ await page.goto('./album.html');
+ await page.getByRole('button', {name: '設定'}).first().click();
+ const theme = () => page.evaluate(() => ({
+  theme: document.documentElement.dataset.theme,
+  bar: document.querySelector('meta[name="theme-color"]')?.getAttribute('content'),
+  // What the screen shows in the very frame after the click, before any fade could run.
+  bg: getComputedStyle(document.documentElement).backgroundColor,
+ }));
+ await page.locator('.home-settings .seg button', {hasText: '深色'}).click();
+ const dark = await theme();
+ expect(dark.theme).toBe('dark');
+ expect(dark.bar).toBe('#121316');
+ await page.locator('.home-settings .seg button', {hasText: '淺色'}).click();
+ const light = await theme();
+ expect(light.theme).toBe('light');
+ expect(light.bar).toBe('#f6f5f2');
+ expect(light.bg).not.toBe(dark.bg);
+ // Kept for the next visit.
+ await page.reload();
+ expect((await theme()).theme).toBe('light');
+});

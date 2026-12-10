@@ -16,4 +16,6 @@ contextBridge.exposeInMainWorld('lumitakeDesktop', {
  },
  flushed: () => ipcRenderer.send('flushed'),
  setLang: lang => ipcRenderer.send('lang', lang),
+ /** The appearance chosen in the app, so the title bar, scroll bars and menus match it. */
+ setTheme: theme => ipcRenderer.send('theme', theme),
 });

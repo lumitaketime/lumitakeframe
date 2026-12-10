@@ -20,8 +20,16 @@ export function applyPrefs() {
  let system = false;
  try {system = matchMedia('(prefers-color-scheme: dark)').matches;} catch {/* no media queries */}
  ui.dark = ui.theme === 'dark' || (ui.theme === 'auto' && (ui.workspace || system));
- document.documentElement.lang = ui.lang === 'zh' ? 'zh-Hant' : 'en';
- document.documentElement.dataset.theme = ui.dark ? 'dark' : 'light';
+ const root = document.documentElement, next = ui.dark ? 'dark' : 'light';
+ root.lang = ui.lang === 'zh' ? 'zh-Hant' : 'en';
+ if (root.dataset.theme !== next) {
+  // The whole screen changes in one frame: no control fades between the two themes on its own.
+  root.dataset.themeSwitch = '';
+  root.dataset.theme = next;
+  requestAnimationFrame(() => requestAnimationFrame(() => {delete root.dataset.themeSwitch;}));
+ }
+ // The title bar of the installed web app follows, too.
+ document.querySelector('meta[name="theme-color"]')?.setAttribute('content', ui.dark ? '#121316' : '#f6f5f2');
 }
 /** The workspace opened or closed: in "auto" the theme follows. */
 export function setWorkspace(on: boolean) { if (ui.workspace !== on) {ui.workspace = on; applyPrefs();} }

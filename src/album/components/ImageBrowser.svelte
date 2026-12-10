@@ -2,7 +2,7 @@
  import {onMount} from 'svelte';
  import {store} from '../store.svelte.ts';
  import {t} from '../i18n.svelte.ts';
- import {thumbUrls, image, images} from '../cache.svelte.ts';
+ import {cached, thumbUrls, image, images} from '../cache.svelte.ts';
  import {sortPhotos} from '../autodesign.ts';
  import {addTag, deleteTag, group, renameTag, setRating, tagKey, toggleFavorite, toggleRole, toggleTag, ungroup} from '../tags.ts';
  import {hasOriginal} from '../images.ts';
@@ -51,9 +51,9 @@
  // Loupe uses the screen proxy; redraw when it arrives.
  let loupe: HTMLCanvasElement | undefined = $state();
  $effect(() => {
-  void images.tick;
   if (!loupe || !photo || mode !== 'loupe') return;
   const img = image('proxy', photo.id);
+  if (!cached('proxy', photo.id)) void images.tick;
   const box = loupe.parentElement!.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
   const s = Math.min(box.width / photo.width, box.height / photo.height);
   loupe.style.width = `${photo.width * s}px`; loupe.style.height = `${photo.height * s}px`;

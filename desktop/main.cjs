@@ -185,6 +185,10 @@ ipcMain.handle('stat', async (_e, paths) => {
   ? fs.promises.stat(p).then(s => s.isFile() ? {size: s.size, modified: s.mtimeMs} : null, () => null)
   : null));
 });
+// "Auto" leaves the window to the system, so the page can still tell what the system wants.
+ipcMain.on('theme', (_e, value) => {
+ nativeTheme.themeSource = value === 'dark' || value === 'light' ? value : 'system';
+});
 ipcMain.on('lang', (_e, value) => {
  const next = value === 'en' ? 'en' : 'zh';
  if (next !== lang) {lang = next; buildMenu();}

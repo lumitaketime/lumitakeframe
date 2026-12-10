@@ -87,6 +87,9 @@ export function image(kind: 'thumb' | 'proxy' | 'asset', id: string): ImageBitma
  if (kind === 'proxy') return image('thumb', id);
  return undefined;
 }
+/** Whether a decoded image is in the cache now, so a view can tell a finished drawing from one
+ *  that still waits for pictures (a proxy standing in with its thumbnail counts as waiting). */
+export function cached(kind: 'thumb' | 'proxy' | 'asset', id: string): boolean { return bitmaps.has(kind + ':' + id); }
 /** Waits until the listed images are decoded (used before exports and video frames). */
 export async function ready(kind: 'thumb' | 'proxy' | 'asset', ids: string[]) {
  for (const id of ids) {

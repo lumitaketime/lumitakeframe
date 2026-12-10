@@ -53,6 +53,7 @@
  $effect(() => {setWorkspace(!!store.project);});
  // The Mac app's menu follows the app's language.
  $effect(() => {desktop?.setLang(ui.lang);});
+ $effect(() => {desktop?.setTheme?.(ui.theme);});
 
  /** Commands from the Mac app's menu. A shortcut the page already handled never reaches the menu,
   *  but a recent one is ignored in case it does. */

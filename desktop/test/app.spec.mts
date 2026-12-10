@@ -39,6 +39,13 @@ test('the desktop app opens, imports photos in its workers and keeps them after 
   await expect(page.getByText(/^v\d+\.\d+\.\d+/).first()).toBeVisible();
   // CI checks that the installer recorded the version and commit it built ("v1.2.0 · 1a2b3c4").
   if (process.env.LUMITAKE_EXPECT_BUILD) await expect(page.getByText(process.env.LUMITAKE_EXPECT_BUILD).first()).toBeVisible();
+  // The appearance chosen in the app reaches the window's own title bar and menus; "auto" hands them back to the system.
+  await page.getByRole('button', {name: '設定'}).first().click();
+  await page.locator('.home-settings .seg button', {hasText: '深色'}).click();
+  await expect.poll(() => app.evaluate(({nativeTheme}) => nativeTheme.themeSource)).toBe('dark');
+  await page.locator('.home-settings .seg button', {hasText: '自動'}).click();
+  await expect.poll(() => app.evaluate(({nativeTheme}) => nativeTheme.themeSource)).toBe('system');
+  await page.keyboard.press('Escape');
 
   await page.getByRole('button', {name: '＋ 新增專案'}).first().click();
   await page.locator('.new-project input').first().fill('Desktop test');
