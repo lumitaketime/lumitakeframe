@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-import urllib.request
 from collections import OrderedDict
 from pathlib import Path
 from typing import Callable
@@ -288,7 +287,6 @@ class EmbeddingGemma2Model:
         self.text = ort.InferenceSession(str(directory / "onnx" / "model_quantized.onnx"), opts, providers=["CPUExecutionProvider"])
         self.tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
         config = _read_json(directory / "config.json")
-        self.image_token = int(config.get("image_token_id", 258880))
         self.hidden = int((config.get("text_config") or {}).get("hidden_size", 512))
         self._text_cache: OrderedDict[str, np.ndarray] = OrderedDict()
         self.lock = threading.Lock()
@@ -546,13 +544,6 @@ def is_multilingual(name: str, cfg: Config | None = None) -> bool:
         repo = cfg.clip_custom_repo.lower()
         return any(k in repo for k in ("xlm", "multilingual", "siglip2", "nllb"))
     return bool(CLIP_MODELS.get(name, {}).get("multilingual"))
-
-
-def remove_index(conn: sqlite3.Connection) -> None:
-    conn.execute("UPDATE images SET clip = NULL, clip_model = NULL")
-    conn.execute("DELETE FROM image_vectors WHERE kind = 'clip'")
-    conn.commit()
-    invalidate()
 
 
 

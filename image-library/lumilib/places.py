@@ -27,19 +27,8 @@ COUNTRY_ZH = {
     "GU": "關島", "PW": "帛琉", "FJ": "斐濟", "MP": "北馬里亞納群島",
 }
 
-# 常見簡體字：挑名字時優先選不含這些字的（偏向繁體）
-_SIMPLIFIED = set("区县门东广汉湾台岛乡镇丰兰龙凤岭阳仑义兴宁贵辽苏闽赣鲁鄂湘粤琼渝陕园恒长马里乐泽桥")
-
 _data: dict | None = None
 _lock = threading.Lock()
-
-
-def _zh_name(alternates: list[str]) -> str | None:
-    cjk = [a for a in alternates if a and all("㐀" <= ch <= "鿿" or ch in "・" for ch in a)]
-    if not cjk:
-        return None
-    cjk.sort(key=lambda a: (sum(ch in _SIMPLIFIED for ch in a), len(a)))
-    return cjk[0]
 
 
 DATA_DIR = Path(__file__).parent / "data"

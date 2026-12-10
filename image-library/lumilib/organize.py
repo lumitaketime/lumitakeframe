@@ -12,7 +12,7 @@ from PIL import Image
 
 from . import db
 from .config import Config
-from .media import RAW_EXTENSIONS, thumb_path
+from .media import thumb_path
 
 # ---- 疊放 ---------------------------------------------------------------------
 # stack_id：NULL＝未疊放、>0＝自動疊放、0＝使用者解除（不再自動）、<0＝手動疊放（-封面 id）

@@ -12,7 +12,6 @@ import io
 import shutil
 import sqlite3
 import threading
-import urllib.request
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path

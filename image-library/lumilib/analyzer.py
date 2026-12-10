@@ -12,6 +12,7 @@ import threading
 import urllib.error
 import urllib.request
 from array import array
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Callable, Protocol
 
@@ -579,16 +580,11 @@ def salvage_rewrite(content: str) -> dict | None:
         return None
     return {"groups": groups, "english": english.group(1) if english else ""}
 
-_rewrite_cache: "OrderedDict[tuple, dict]" = None  # type: ignore[assignment]
+_rewrite_cache: OrderedDict[tuple, dict] = OrderedDict()
 
 
 def rewrite_query(client, model: str, terms: list[str], timeout: int = 12) -> dict:
     """回傳 {"groups": [[原詞, 同義詞...], ...], "english": "..."}，與 terms 一一對應。"""
-    from collections import OrderedDict
-
-    global _rewrite_cache
-    if _rewrite_cache is None:
-        _rewrite_cache = OrderedDict()
     key = (model, tuple(terms))
     if key in _rewrite_cache:
         _rewrite_cache.move_to_end(key)

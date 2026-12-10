@@ -30,13 +30,12 @@
   }
 </script>
 
-<div class="treemap" bind:clientWidth={w} bind:clientHeight={h} role="list" aria-label="資料夾大小">
+<div class="treemap" bind:clientWidth={w} bind:clientHeight={h} role="group" aria-label="資料夾大小">
   {#each shown as it, i (it.path + it.name)}
     {@const r = rects[i]}
     {#if r}
       {@const big = r.w > 96 && r.h > 44}
       <button
-        role="listitem"
         class="cell m3-state"
         class:files={!it.folder}
         style:left="{r.x + GAP / 2}px" style:top="{r.y + GAP / 2}px"

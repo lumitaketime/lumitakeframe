@@ -81,6 +81,4 @@
 {/if}
 
 <style>
-  .page-head a.icon-btn { color: var(--on-surface); }
-  .sub { margin: -8px 0 16px 52px; }
 </style>

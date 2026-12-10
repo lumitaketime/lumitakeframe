@@ -42,7 +42,6 @@ VIDEO_EXTENSIONS = {
     ".mp4", ".m4v", ".mov", ".avi", ".mkv", ".mts", ".m2ts", ".3gp", ".webm",
     ".wmv", ".mpg", ".mpeg", ".insv", ".lrv",
 }
-MEDIA_EXTENSIONS = PHOTO_EXTENSIONS | RAW_EXTENSIONS | VIDEO_EXTENSIONS
 SIDECAR_EXTENSIONS = (".xmp", ".XMP", ".aae", ".AAE")
 
 # 瀏覽器可以直接播放的影片（Safari 也支援 HEVC）

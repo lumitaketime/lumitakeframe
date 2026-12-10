@@ -158,8 +158,3 @@ def analysis_allowed(cfg: Config, now: datetime | None = None) -> tuple[bool, st
             return False, f"有人正在使用電腦，閒置 {s['idle']} 分鐘後會自動繼續"
     return True, ""
 
-
-# 舊名稱相容
-def in_night(cfg: Config, now: datetime | None = None) -> bool:
-    return _in_window({"start": f"{cfg.night_start % 24:02d}:00", "end": f"{cfg.night_end % 24:02d}:00", "days": "1234567"},
-                      now or datetime.now())

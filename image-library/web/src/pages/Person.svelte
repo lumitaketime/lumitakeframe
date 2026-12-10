@@ -174,7 +174,6 @@
 
 <style>
   .name-row { display: flex; align-items: center; gap: 10px; margin: 8px 0 10px; flex-wrap: wrap; }
-  .back { color: var(--on-surface); }
   .avatar-btn { border: 0; padding: 0; background: none; border-radius: 50%; cursor: pointer; flex-shrink: 0; display: flex;
     transition: transform var(--spring-expressive-fast-spatial-duration) var(--spring-expressive-fast-spatial); }
   .avatar-btn:hover { transform: scale(1.08); }

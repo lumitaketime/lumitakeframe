@@ -487,7 +487,7 @@ def suggest(conn: sqlite3.Connection, q: str, limit: int = 6) -> dict:
             GROUP BY place {order.replace('lower(name)', 'lower(place)')}""", (like, prefix, limit)
     ).fetchall()
     folders = conn.execute(
-        f"""SELECT i.root_id, i.folder AS path, COUNT(*) AS n FROM images i
+        """SELECT i.root_id, i.folder AS path, COUNT(*) AS n FROM images i
             WHERE i.status = 'ok' AND i.folder != '' AND lower(i.folder) LIKE ? ESCAPE '\\'
             GROUP BY i.root_id, i.folder ORDER BY (lower(i.folder) LIKE ? ESCAPE '\\') DESC, n DESC LIMIT ?""",
         (like, prefix, 4),

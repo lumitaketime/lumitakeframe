@@ -396,7 +396,6 @@
     background: var(--secondary-container); color: var(--on-secondary-container); margin-bottom: 6px;
   }
   .tool .count { margin-top: auto; font-size: 14px; font-weight: 500; color: var(--primary); }
-  .back { color: var(--on-surface); }
   .intro { margin: -4px 0 12px; max-width: 72ch; }
   .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; }
   .spacer { flex: 1; }
@@ -432,6 +431,4 @@
   @media (max-width: 600px) { .date { display: none; } }
   .meter { display: block; height: 6px; border-radius: 3px; background: var(--surface-container-highest); overflow: hidden; margin: 4px 0; max-width: 420px; }
   .meter span { display: block; height: 100%; background: var(--primary); border-radius: 3px; }
-  .skeleton { height: 220px; border-radius: var(--corner-large); background: var(--surface-container-low); animation: pulse 1.2s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .5; } }
 </style>

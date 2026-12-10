@@ -9,18 +9,6 @@
 @import "./m3-tokens.css";
 
 :root {
-  /* 舊名稱 → M3 色彩角色 */
-  --bg: var(--surface);
-  --bg-2: var(--surface-container);
-  --bg-3: var(--surface-container-highest);
-  --panel: var(--surface-container-low);
-  --text: var(--on-surface);
-  --muted: var(--on-surface-variant);
-  --line: var(--outline-variant);
-  --primary-soft: var(--secondary-container);
-  --on-primary-soft: var(--on-secondary-container);
-  --danger: var(--error);
-  --fav: #e53950;
   --overlay: rgb(0 0 0 / 0.32);
   /* 不用陰影：層次靠 M3 的色調（surface-container 各階）與細邊框表現 */
   --shadow: none;

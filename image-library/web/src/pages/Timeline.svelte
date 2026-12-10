@@ -243,7 +243,6 @@
   .tl-head.titled { min-height: 64px; margin: 0; }
   .tl-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
   .tl-title h1 { font-size: 28px; line-height: 36px; font-weight: 400; margin: 0; }
-  .spacer { flex: 1; }
   .timeline { display: flex; min-height: 100%; }
   .content { flex: 1; min-width: 0; padding: 0 12px 100px 24px; }
   .month-title { font-size: 22px; font-weight: 500; margin: 22px 0 4px; }
