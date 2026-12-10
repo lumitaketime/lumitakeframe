@@ -11,7 +11,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 14  # v14：相簿、資料夾的收藏與自訂順序
+SCHEMA_VERSION = 15  # v15：向量表依種類／模型的索引（圖像搜尋不必為了檢查有沒有變動而讀完所有向量）
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS roots (
@@ -302,6 +302,7 @@ CREATE INDEX IF NOT EXISTS idx_images_root_status_sort ON images(root_id, status
 CREATE INDEX IF NOT EXISTS idx_images_status_top_sort ON images(status, stack_top, sort_at);
 CREATE INDEX IF NOT EXISTS idx_images_status_media ON images(status, media_type);
 CREATE INDEX IF NOT EXISTS idx_images_status_size ON images(status, size);
+CREATE INDEX IF NOT EXISTS idx_vectors_kind_model ON image_vectors(kind, model);
 """
 
 # 由掃描時的中繼資料寫入的欄位

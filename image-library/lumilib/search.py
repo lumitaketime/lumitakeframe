@@ -324,6 +324,9 @@ def search(
     """
     query = parse_query(q)
     base = "SELECT i.*, r.name AS root_name FROM images i JOIN roots r ON r.id = i.root_id"
+    # 排序只需要這幾欄：先用輕的欄位評分、排序，最後只替這一頁抓完整資料（四萬筆結果時快好幾倍）
+    light = ("SELECT i.id, i.sort_at" + (", i.rel_path, i.tags, i.user_tags, i.keywords, i.description, i.scene, "
+             "i.objects, i.note, i.ocr_text" if query.terms else "") + " FROM images i JOIN roots r ON r.id = i.root_id")
     if groups is not None and len(groups) != len(query.terms):
         groups = None
     use_semantic = bool(semantic and embedder and embed_model and query.terms)
@@ -336,8 +339,8 @@ def search(
         return f"({w}) AND ({scope_sql})", p + list(scope_params)
 
     where, params = scoped(True, groups)
-    rows = conn.execute(f"{base} WHERE {where}", params).fetchall()
-    scored = {r["id"]: [keyword_score(r, query.terms, groups), r, "keyword"] for r in rows}
+    rows = conn.execute(f"{light} WHERE {where}", params).fetchall()
+    scored = {r["id"]: [keyword_score(r, query.terms, groups) if query.terms else 0.0, r, "keyword"] for r in rows}
     modes = ["keyword"]
 
     # 人名、寵物名直接從人物與寵物資料比對（不依賴搜尋索引），並排在前面
@@ -350,7 +353,7 @@ def search(
             f_where, f_params = scoped(False)
             ids = list(missing)[:5000]
             for r in conn.execute(
-                f"{base} WHERE {f_where} AND i.id IN ({','.join('?' * len(ids))})", f_params + ids
+                f"{light} WHERE {f_where} AND i.id IN ({','.join('?' * len(ids))})", f_params + ids
             ):
                 scored[r["id"]] = [8 + 0.5 * len(query.terms), r, "keyword"]
 
@@ -372,7 +375,7 @@ def search(
                 elif sim >= cutoff and len(extra) < 500:
                     extra[image_id] = sim
             if extra:
-                for r in conn.execute(f"{base} WHERE i.id IN ({','.join('?' * len(extra))})", list(extra)):
+                for r in conn.execute(f"{light} WHERE i.id IN ({','.join('?' * len(extra))})", list(extra)):
                     scored[r["id"]] = [extra[r["id"]] * 10, r, "image"]
 
     if use_semantic:
@@ -390,16 +393,23 @@ def search(
             extra = [i for i, sim in hits.items() if i not in scored]
             for start in range(0, len(extra), 900):
                 chunk = extra[start:start + 900]
-                for cand in conn.execute(f"{base} WHERE i.id IN ({','.join('?' * len(chunk))})", chunk):
+                for cand in conn.execute(f"{light} WHERE i.id IN ({','.join('?' * len(chunk))})", chunk):
                     scored[cand["id"]] = [hits[cand["id"]], cand, "semantic"]
 
     items = list(scored.values())
-    if query.terms:
-        items.sort(key=lambda x: (-x[0], -(_ts(x[1]["sort_at"])), x[1]["id"]))
+    if query.terms:  # 分數高的在前；同分時新的在前；再依 id
+        items.sort(key=lambda x: (x[0], _ts_key(x[1]["sort_at"]), -x[1]["id"]), reverse=True)
     else:
-        items.sort(key=lambda x: (-(_ts(x[1]["sort_at"])), -x[1]["id"]))
+        items.sort(key=lambda x: (_ts_key(x[1]["sort_at"]), x[1]["id"]), reverse=True)
 
     page = items[offset:offset + limit]
+    # 只替這一頁抓完整資料
+    full: dict[int, sqlite3.Row] = {}
+    page_ids = [r["id"] for _, r, _ in page]
+    for start in range(0, len(page_ids), 900):
+        chunk = page_ids[start:start + 900]
+        full.update((r["id"], r) for r in conn.execute(f"{base} WHERE i.id IN ({','.join('?' * len(chunk))})", chunk))
+    page = [(sc, full[r["id"]], m) for sc, r, m in page if r["id"] in full]
     expanded = sorted({t for g in groups for t in g[1:]}) if groups else []
     return {
         "total": len(items),
@@ -508,11 +518,17 @@ def _tag_index(conn: sqlite3.Connection) -> list[tuple[str, int]]:
     return _TAG_CACHE["items"]
 
 
-def _ts(value: str | None) -> float:
+_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _ts_key(value: str | None) -> str:
+    """排序用的時間鍵：一般是 ISO 格式（2024-06-25T12:00:00），直接比字串；其他格式退回只取數字。"""
     if not value:
-        return 0.0
+        return ""
+    if _ISO.match(value):
+        return value[:19]
     digits = re.sub(r"\D", "", value)[:14]
-    return float(digits or 0)
+    return f"{digits[:4]}-{digits[4:6]}-{digits[6:8]}T{digits[8:10]}:{digits[10:12]}:{digits[12:14]}" if digits else ""
 
 
 def top_tags(conn: sqlite3.Connection, limit: int = 60) -> list[tuple[str, int]]:

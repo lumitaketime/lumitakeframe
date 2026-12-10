@@ -482,28 +482,38 @@ def invalidate() -> None:
         _index.clear()
 
 
+RELOAD_EVERY = 20.0  # 索引一直在變（正在建立）時，最多每 20 秒重新載入一次
+
+
 def matrix(conn: sqlite3.Connection, model_name: str) -> tuple[np.ndarray, np.ndarray]:
-    """回傳 (ids, 向量矩陣)。圖庫有變動時自動重新載入。"""
+    """回傳 (ids, 向量矩陣)。圖庫有變動時重新載入；正在建立索引時不必每搜一次就重載（最多慢 20 秒看到新照片）。"""
+    import time
+
     sig = conn.execute(
-        "SELECT COUNT(*), COALESCE(MAX(i.id), 0) FROM image_vectors v JOIN images i ON i.id = v.image_id "
-        "WHERE v.kind = 'clip' AND i.status = 'ok' AND v.model = ?",
+        # 只看索引（不讀向量本身）：四萬張時從 0.33 秒降到幾毫秒
+        "SELECT COUNT(*), COALESCE(MAX(image_id), 0) FROM image_vectors WHERE kind = 'clip' AND model = ?",
         (model_name,),
     ).fetchone()
     key = (model_name, sig[0], sig[1])
+    now = time.monotonic()
     with _index_lock:
         if _index.get("key") == key:
             return _index["ids"], _index["mat"]
-    ids, vecs = [], []
-    for row in conn.execute(
-        "SELECT v.image_id AS id, v.vec AS clip FROM image_vectors v JOIN images i ON i.id = v.image_id "
+        same_model = _index.get("key", (None,))[0] == model_name
+        if same_model and sig[0] and now - _index.get("at", 0) < RELOAD_EVERY:
+            return _index["ids"], _index["mat"]
+    rows = conn.execute(
+        "SELECT v.image_id, v.vec FROM image_vectors v JOIN images i ON i.id = v.image_id "
         "WHERE v.kind = 'clip' AND i.status = 'ok' AND v.model = ?", (model_name,)
-    ):
-        ids.append(row["id"])
-        vecs.append(np.frombuffer(row["clip"], dtype=np.float32))
-    ids_a = np.array(ids, dtype=np.int64)
-    mat = np.vstack(vecs) if vecs else np.zeros((0, 1), dtype=np.float32)
+    ).fetchall()
+    ids_a = np.fromiter((r[0] for r in rows), dtype=np.int64, count=len(rows))
+    if rows:
+        # 一次把所有向量接起來再轉成矩陣，比一筆一筆轉快
+        mat = np.frombuffer(b"".join(r[1] for r in rows), dtype=np.float32).reshape(len(rows), -1)
+    else:
+        mat = np.zeros((0, 1), dtype=np.float32)
     with _index_lock:
-        _index.update(key=key, ids=ids_a, mat=mat)
+        _index.update(key=key, ids=ids_a, mat=mat, at=now)
     return ids_a, mat
 
 
@@ -517,16 +527,18 @@ def rank(conn: sqlite3.Connection, cfg: Config, texts: list[str], allowed: set[i
     q = np.mean([model.encode_text(t) for t in texts if t.strip()], axis=0)
     q /= np.linalg.norm(q) or 1.0
     sims = mat @ q
-    order = np.argsort(-sims)
-    out = []
-    for i in order:
-        image_id = int(ids[i])
-        if allowed is not None and image_id not in allowed:
-            continue
-        out.append((image_id, float(sims[i])))
-        if len(out) >= limit:
-            break
-    return out
+    # 只在允許的照片裡挑最像的 limit 張（向量化，不用一張一張在 Python 裡比）
+    if allowed is not None:
+        cand = np.flatnonzero(np.isin(ids, np.fromiter(allowed, dtype=np.int64, count=len(allowed))))
+    else:
+        cand = np.arange(len(ids))
+    if not len(cand):
+        return []
+    s = sims[cand]
+    k = min(limit, len(cand))
+    top = np.argpartition(-s, k - 1)[:k]
+    top = top[np.argsort(-s[top], kind="stable")]
+    return [(int(ids[cand[i]]), float(s[i])) for i in top]
 
 
 def is_multilingual(name: str, cfg: Config | None = None) -> bool:
