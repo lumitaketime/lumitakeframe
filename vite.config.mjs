@@ -10,7 +10,8 @@ function files(dir){return readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.is
 export default defineConfig({plugins:[svelte(),{name:'offline-shell',closeBundle(){
  const paths=files('dist').filter(p=>!p.endsWith('/sw.js'));
  const version=createHash('sha256');for(const p of paths)version.update(readFileSync(p));
- const urls=paths.map(p=>'./'+p.slice(5));
+ // The photo wall's rooms (walls/) are large and only some shows use them: cached when first used.
+ const urls=paths.map(p=>'./'+p.slice(5)).filter(u=>!u.startsWith('./walls/'));
  writeFileSync('dist/sw.js',`const CACHE='lumitakeframe-${version.digest('hex').slice(0,12)}';
 const URLS=${JSON.stringify(urls)};
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(URLS))));
@@ -22,7 +23,10 @@ self.addEventListener('fetch',event=>{
   event.respondWith(fetch(event.request).catch(()=>caches.open(CACHE).then(async cache=>(await cache.match(event.request,{ignoreSearch:true}))||cache.match('./index.html'))));return;
  }
  // Assets are hashed and never change, so a server's Vary header (Origin, say) must not stop a match offline.
- event.respondWith(caches.open(CACHE).then(async cache=>(await cache.match(event.request,{ignoreVary:true}))||fetch(event.request)));
+ event.respondWith(caches.open(CACHE).then(async cache=>(await cache.match(event.request,{ignoreVary:true}))||fetch(event.request).then(res=>{
+  if(res.ok&&url.pathname.includes('/walls/'))cache.put(event.request,res.clone());
+  return res;
+ })));
 });`);
 }}],define:{__APP_VERSION__:JSON.stringify(pkg.version),__APP_COMMIT__:JSON.stringify(commit),__APP_DATE__:JSON.stringify(new Date().toISOString().slice(0,10))},base:'./',build:{
  // heic-to (HEIC decoding) and the Anthropic SDK are big but load only when used; scripts/check-budget.mjs

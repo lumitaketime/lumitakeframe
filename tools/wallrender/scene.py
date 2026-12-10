@@ -263,8 +263,8 @@ def frame(kind, cx, cz, ww, wh, mat_m, prof, extra, base_z=None):
     PRINTS.append(dict(window=win, size=(ww, wh), kind=kind))
     LIGHT_TARGETS.append((cx, root.location.z, ow, oh))
     if extra.get('label'):
-        lw, lh = .11, .14
-        lx, lz = cx + ow / 2 + .1, min(1.32, cz - oh / 2 + lh / 2 + .02) if kind == 'hang' else cz
+        lw, lh = .2, .135
+        lx, lz = cx + ow / 2 + .07, min(1.32, cz - oh / 2 + lh / 2 + .02) if kind == 'hang' else cz
         c = box('card', (lx, -.004, lz - lh / 2), (lx + lw, 0, lz + lh / 2), card_m, .0006)
         c.hide_render = True
         CARDS.append(dict(obj=c, quad=[Vector((lx, -.004, lz + lh / 2)), Vector((lx + lw, -.004, lz + lh / 2)),

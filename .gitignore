@@ -10,3 +10,4 @@ playwright-report/
 !e2e/fixtures/synthetic-*.heic
 tools/wallrender/.cache/
 tools/wallrender/out/
+tools/wallrender/__pycache__/

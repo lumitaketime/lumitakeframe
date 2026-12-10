@@ -15,41 +15,39 @@ const look = (page: Page, sel: string) => page.locator(sel).evaluate((c: HTMLCan
 });
 const seconds = (s: string) => {const [m, sec] = s.split('/')[0].trim().split(':').map(Number); return m * 60 + sec;};
 
-test('a photo wall hangs the best photos in frames, with frame and wall choices', async ({page}) => {
+test('a photo wall puts the best photos into the frames of a rendered room', async ({page}) => {
  const errors = watchErrors(page);
+ const rooms = page.waitForResponse(r => r.url().endsWith('/walls/rooms.json'));
  await newProject(page);
  await importPhotos(page, 9);
  await page.locator('.choice', {hasText: '相片牆'}).first().click();
  await expect(page.locator('.show-editor')).toBeVisible();
- // It opens with the top-rated photos already hung.
+ // It opens with the top-rated photos already hung, on the plain wall in daylight.
  await expect(page.locator('.slide-card')).not.toHaveCount(0);
- const swatches = page.locator('.pw-frame img');
- await expect(swatches).toHaveCount(15);
- expect(await swatches.evaluateAll((imgs: HTMLImageElement[]) => imgs.every(i => i.complete && i.naturalWidth > 0))).toBe(true);
- // A light wall with framed prints on it.
+ expect((await rooms).ok()).toBe(true);
+ await expect(page.locator('.pw-scene.on')).toContainText('簡潔牆面');
  await expect.poll(async () => (await look(page, '.show-stage canvas')).spread, {timeout: 10_000}).toBeGreaterThan(80);
  const light = await look(page, '.show-stage canvas');
  expect(light.r).toBeGreaterThan(150);
- // One frame for every print, then a dark wall, then the fade motion.
- await page.locator('.pw-frame', {hasText: '古典金框'}).click();
- await expect(page.locator('.pw-frame.on')).toHaveText('古典金框');
- await page.getByRole('button', {name: '炭灰'}).click();
- await expect.poll(async () => (await look(page, '.show-stage canvas')).r).toBeLessThan(light.r - 40);
+ // Frames, mats, light and wall colour belong to the room now: only the room, motion and labels are chosen.
+ await expect(page.getByRole('button', {name: '錯落成組'})).toHaveCount(0);
+ await expect(page.getByRole('button', {name: '展覽聚光'})).toHaveCount(0);
  await page.getByRole('button', {name: '淡入淡出'}).click();
  await expect(page.getByText('換框速度')).toBeVisible();
  await expect.poll(async () => {
-  const p = (await storedProjects(page))[0] as unknown as {shows: {style?: string; wall?: {motion: string; frames: string; color: string}}[]};
+  const p = (await storedProjects(page))[0] as unknown as {shows: {style?: string; wall?: {motion: string}}[]};
   return p.shows[0];
- }).toMatchObject({style: 'wall', wall: {motion: 'fade', frames: 'gold-classic', color: '#3b3c3e'}});
+ }).toMatchObject({style: 'wall', wall: {motion: 'fade'}});
+ await expect.poll(async () => (await look(page, '.show-stage canvas')).spread).toBeGreaterThan(80);
  // Back to plain slides keeps the slides.
  const count = await page.locator('.slide-card').count();
  await page.getByRole('button', {name: '幻燈片', exact: true}).click();
- await expect(page.locator('.pw-frames')).toHaveCount(0);
+ await expect(page.locator('.pw-scenes')).toHaveCount(0);
  await expect(page.locator('.slide-card')).toHaveCount(count);
  expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('photo wall rooms: a home with sideboards, a gallery with spotlights and labels, a museum', async ({page}) => {
+test('photo wall rooms: a home with sideboards, a gallery with labels, a museum', async ({page}) => {
  const errors = watchErrors(page);
  await newProject(page);
  await importPhotos(page, 9);
@@ -60,33 +58,28 @@ test('photo wall rooms: a home with sideboards, a gallery with spotlights and la
  const stored = async () => (await storedProjects(page))[0] as unknown as Stored;
  // The camera and exposure come in with the photos.
  await expect.poll(async () => (await stored()).photos.some(p => p.shot?.camera === 'Fujifilm X-T5' && p.shot.iso === 160)).toBe(true);
- // A home: prints over sideboards, in groups; the sideboard's finish replaces the hanging choice.
+ // A home: no labels there.
  await page.locator('.pw-scene', {hasText: '居家畫廊'}).click();
- await expect(page.getByRole('button', {name: '錯落成組'})).toHaveCount(0);
- await page.getByRole('button', {name: '黑色櫃'}).click();
  await expect(page.getByText('展覽說明牌')).toHaveCount(0);
- await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({scene: 'home', furniture: 'black'});
- // A gallery: white walls, spotlights and labels; the label lines can be chosen.
+ await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({scene: 'home'});
+ // A gallery: labels on, and their lines can be chosen.
  await page.locator('.pw-scene', {hasText: '美術館'}).click();
  await expect(page.getByRole('checkbox', {name: '展覽說明牌'})).toBeChecked();
  await page.getByRole('button', {name: '拍攝參數'}).click();
  await expect(page.getByRole('button', {name: '拍攝參數'})).toHaveAttribute('aria-pressed', 'false');
- await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({scene: 'gallery', hang: 'line', light: 'spot', label: {on: true, exposure: false, camera: true}});
+ await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({scene: 'gallery', label: {on: true, exposure: false, camera: true}});
  // A slide's own label text.
  await page.locator('.slide-card:has(img)').first().click();
  await page.getByLabel('說明牌文字').fill('海邊的早晨');
  await page.getByLabel('說明牌文字').press('Enter');
  await expect.poll(async () => (await stored()).shows[0].slides.some(s => s.caption === '海邊的早晨')).toBe(true);
- // A museum: a dark red wall with classic frames.
+ // A museum: a dark red wall.
  const gallery = await look(page, '.show-stage canvas');
  await page.locator('.pw-scene', {hasText: '博物館'}).click();
  await expect.poll(async () => (await look(page, '.show-stage canvas')).g).toBeLessThan(gallery.g - 40);
  const museum = await look(page, '.show-stage canvas');
  expect(museum.r).toBeGreaterThan(museum.g + 8);
- // Staggered groups have no labels.
- await page.getByRole('button', {name: '錯落成組'}).click();
- await expect(page.getByText('展覽說明牌')).toHaveCount(0);
- await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({scene: 'museum', hang: 'salon', color: '#5b2a2c', frames: 'classic'});
+ await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({scene: 'museum'});
  expect(errors, errors.join('\n')).toEqual([]);
 });
 

@@ -1,7 +1,8 @@
 <script lang="ts">
  // Slideshow editor: slides from photos, album spreads and wall art, timed to music beats,
  // with a live preview, full-screen playback and MP4 export. A show is either full-screen slides
- // or a photo wall: framed prints on a painted wall that slides past or swaps prints with a fade.
+ // or a photo wall: the photos framed in a rendered room that the camera slides along, or that
+// stays still while photos change in their frames with a fade.
  import {onMount, untrack} from 'svelte';
  import type {PhotoWall, Show, Slide, WallLabel} from '../model.ts';
  import {photoWall, uid, wallLabel} from '../model.ts';
@@ -15,7 +16,6 @@
  import {download} from '../export/exporter.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
  import {live} from '../presenter.svelte.ts';
- import {FRAMES, FRAME_SETS, frameSwatch} from '../frames.ts';
  import Icon from './Icon.svelte';
 
  const show = $derived(store.show!);
@@ -278,22 +278,18 @@
  function setWall(change: Partial<PhotoWall>) { store.edit(() => {show.wall = {...(show.wall ?? photoWall()), ...change};}); }
  type SceneId = NonNullable<PhotoWall['scene']>;
  const SCENES: [SceneId, string, string, string, string][] = [
-  ['wall', '簡潔牆面', 'Plain wall', '乾淨的牆，柔和的光', 'A clean wall in soft light'],
-  ['home', '居家畫廊', 'Home gallery', '櫃子上倚放相框，錯落掛畫', 'Frames leaning on a sideboard, hung in groups'],
-  ['gallery', '美術館', 'Gallery', '白牆木地板，聚光燈與說明牌', 'White walls, spotlights and labels'],
-  ['museum', '博物館', 'Museum', '深色牆面、護牆板與古典金框', 'Deep walls, panelling and gilt frames'],
+  ['wall', '簡潔牆面', 'Plain wall', '白牆，窗邊的自然光', 'A white wall in daylight'],
+  ['home', '居家畫廊', 'Home gallery', '木櫃上倚放相框，錯落掛畫', 'Frames leaning on sideboards, hung in groups'],
+  ['gallery', '美術館', 'Gallery', '白牆水泥地，聚光燈與說明牌', 'White walls, spotlights and labels'],
+  ['museum', '博物館', 'Museum', '深紅牆面、護牆板與古典金框', 'Deep red walls, panelling and gilt frames'],
  ];
- /** Picking a room also sets what suits it; each can still be changed. */
+ /** Picking a room: galleries and museums show their labels. */
  function setScene(scene: SceneId) {
-  const cur = show.wall ?? photoWall(), on = (l?: WallLabel) => ({...(l ?? wallLabel()), on: true});
-  const presets: Record<SceneId, Partial<PhotoWall>> = {
-   wall: {scene, hang: 'line', light: 'soft', color: '#ece9e3'},
-   home: {scene, light: 'soft', color: '#e8e3da', furniture: cur.furniture ?? 'walnut', frames: 'mixed'},
-   gallery: {scene, hang: 'line', light: 'spot', color: '#f2f1ed', frames: 'gallery', label: on(cur.label)},
-   museum: {scene, hang: 'line', light: 'spot', color: '#5b2a2c', frames: 'classic', label: on(cur.label)},
-  };
-  setWall(presets[scene]);
+  const cur = show.wall ?? photoWall();
+  setWall({scene, ...(scene === 'gallery' || scene === 'museum' ? {label: {...(cur.label ?? wallLabel()), on: true}} : {})});
  }
+ /** Only galleries and museums have label cards by their frames. */
+ const hasLabels = (w: PhotoWall) => w.scene === 'gallery' || w.scene === 'museum';
  function setLabel(change: Partial<WallLabel>) { setWall({label: {...(pw?.label ?? wallLabel()), ...change}}); }
  // Labels with camera or exposure: read them from the originals of photos imported before they were kept.
  const shotsTried = new Set<string>();
@@ -306,10 +302,6 @@
   for (const p of todo) shotsTried.add(p.id);
   void readShots(project, todo, (p, shot) => {store.quiet(() => {p.shot = shot;}); prepared++;});
  });
- const WALL_COLORS = [['#ece9e3', '暖白', 'Warm white'], ['#f2f1ed', '畫廊白', 'Gallery white'], ['#dad6cf', '淺灰', 'Light grey'], ['#e3d8c7', '米色', 'Beige'],
-  ['#b9c1b0', '鼠尾草綠', 'Sage'], ['#aab6c0', '霧藍', 'Mist blue'], ['#3b3c3e', '炭灰', 'Charcoal'], ['#26303b', '深藍', 'Navy'], ['#2e3a32', '墨綠', 'Forest'], ['#5b2a2c', '酒紅', 'Oxblood']] as const;
- const swatchMode = $derived(pw?.mat ?? 'auto'), swatchWall = $derived(pw?.color ?? '#ece9e3');
- const swatchUrls = $derived(pw ? Object.fromEntries(FRAMES.map(f => [f.id, frameSwatch(f, swatchMode, swatchWall)])) : {});
 </script>
 
 <svelte:window bind:innerWidth={winW} bind:innerHeight={winH}/>
@@ -422,24 +414,7 @@
      <button class:on={pw.motion === 'fade'} onclick={() => setWall({motion: 'fade'})}>{t('淡入淡出', 'Fade')}</button>
     </div>
     {#if pw.motion === 'fade'}<label class="field">{t('換框速度', 'Swap length')} <span>{(show.fade * 1.6).toFixed(1)}s</span><input type="range" min=".3" max="2" step=".1" bind:value={show.fade} onchange={() => store.commit()}/></label>{/if}
-    {#if (pw.scene ?? 'wall') !== 'home'}
-     <div class="seg" role="group" aria-label={t('排列', 'Hanging')}>
-      <button class:on={(pw.hang ?? 'line') === 'line'} onclick={() => setWall({hang: 'line'})}>{t('排成一列', 'In a row')}</button>
-      <button class:on={pw.hang === 'salon'} onclick={() => setWall({hang: 'salon'})}>{t('錯落成組', 'Staggered groups')}</button>
-     </div>
-    {:else}
-     <div class="seg" role="group" aria-label={t('櫃子', 'Sideboard')}>
-      {#each [['walnut', '胡桃木櫃', 'Walnut'], ['oak', '橡木櫃', 'Oak'], ['white', '白色櫃', 'White'], ['black', '黑色櫃', 'Black']] as const as [id, zh, en] (id)}
-       <button class:on={(pw.furniture ?? 'walnut') === id} onclick={() => setWall({furniture: id})}>{t(zh, en)}</button>
-      {/each}
-     </div>
-    {/if}
-    <div class="seg" role="group" aria-label={t('燈光', 'Lighting')}>
-     <button class:on={pw.light === 'even'} onclick={() => setWall({light: 'even'})}>{t('均勻光', 'Even')}</button>
-     <button class:on={(pw.light ?? 'soft') === 'soft'} onclick={() => setWall({light: 'soft'})}>{t('柔光', 'Soft')}</button>
-     <button class:on={pw.light === 'spot'} onclick={() => setWall({light: 'spot'})}>{t('展覽聚光', 'Spotlights')}</button>
-    </div>
-    {#if (pw.scene ?? 'wall') !== 'home' && (pw.hang ?? 'line') === 'line'}
+    {#if hasLabels(pw)}
      <label class="toggle"><input type="checkbox" checked={!!pw.label?.on} onchange={e => setLabel({on: e.currentTarget.checked})}/> {t('展覽說明牌', 'Exhibition labels')}</label>
      {#if pw.label?.on}
       <div class="pw-sets" role="group" aria-label={t('說明牌內容', 'Label shows')}>
@@ -450,27 +425,7 @@
       <p class="hint">{t('選一張投影片，可為它的說明牌寫上自己的文字。', 'Select a slide to write its own label text.')}</p>
      {/if}
     {/if}
-    <div class="field-title">{t('相框', 'Frames')}</div>
-    <div class="pw-sets" role="group" aria-label={t('相框組合', 'Frame sets')}>
-     {#each FRAME_SETS as fs (fs.id)}<button class="chip" class:on={pw.frames === fs.id} onclick={() => setWall({frames: fs.id})}>{t(fs.zh, fs.en)}</button>{/each}
-    </div>
-    <div class="pw-frames" data-testid="pw-frames">
-     {#each FRAMES as f (f.id)}
-      <button class="pw-frame" class:on={pw.frames === f.id} class:in-set={FRAME_SETS.find(s => s.id === pw.frames)?.frames.includes(f.id)} onclick={() => setWall({frames: f.id})} title={t(f.zh, f.en)}>
-       <img src={swatchUrls[f.id]} alt=""/><span>{t(f.zh, f.en)}</span>
-      </button>
-     {/each}
-    </div>
-    <div class="seg small" role="group" aria-label={t('卡紙', 'Mat')}>
-     <button class:on={pw.mat === 'auto'} onclick={() => setWall({mat: 'auto'})}>{t('卡紙：依相框', 'Mat: per frame')}</button>
-     <button class:on={pw.mat === 'on'} onclick={() => setWall({mat: 'on'})}>{t('都加', 'All')}</button>
-     <button class:on={pw.mat === 'off'} onclick={() => setWall({mat: 'off'})}>{t('不加', 'None')}</button>
-    </div>
-    <div class="field-title">{t('牆面', 'Wall')}</div>
-    <div class="wall-colors">
-     {#each WALL_COLORS as [c, zh, en] (c)}<button class="wall-color" class:on={pw.color === c} style:background={c} onclick={() => setWall({color: c})} title={t(zh, en)} aria-label={t(zh, en)}></button>{/each}
-     <input type="color" value={pw.color} onchange={e => setWall({color: e.currentTarget.value})} aria-label={t('自訂牆面顏色', 'Custom wall colour')}/>
-    </div>
+    <p class="hint">{t('每個場景都是實景算圖的房間，相框、燈光與玻璃反光都是真的；相片會依形狀放進最合適的相框。', 'Each room is a rendered photograph with real frames, light and glass; photos go into the frames that best fit their shape.')}</p>
    {:else}
    <label class="field">{t('轉場', 'Transition')}<select bind:value={show.transition} onchange={() => store.commit()}><option value="fade">{t('交叉淡化', 'Crossfade')}</option><option value="black">{t('淡入黑場', 'Dip to black')}</option><option value="cut">{t('直接切換', 'Cut')}</option></select></label>
    {#if show.transition !== 'cut'}<label class="field">{t('轉場長度', 'Transition length')} <span>{show.fade.toFixed(1)}s</span><input type="range" min=".2" max="2" step=".1" bind:value={show.fade} onchange={() => store.commit()}/></label>{/if}

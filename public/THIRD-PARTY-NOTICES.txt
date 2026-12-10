@@ -60,3 +60,10 @@ Inspiration acknowledgement:
 ssssota/exif.photos inspired the idea of a community photo-frame tool.
 No upstream exif.photos application source, images, or repository history is
 included in this independent repository. This is not an official successor.
+
+Photo wall rooms (walls/) — rendered for this application with Blender
+(https://www.blender.org); the render scripts are in tools/wallrender.
+Their wood, wall, concrete and floor textures are scans from Poly Haven
+(https://polyhaven.com), released under CC0 1.0 (public domain):
+black_walnut_veneer_01, oak_veneer_01, white_oak_veneer, black_oak_veneer,
+beige_wall_001, smooth_concrete_floor, plank_flooring_02.

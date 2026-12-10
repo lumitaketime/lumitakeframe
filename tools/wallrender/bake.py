@@ -117,6 +117,11 @@ def bake():
         entry = dict(id=sec['id'], plate=f'{A.room}/' + webp(plate, os.path.join(out, sec['id'] + '.webp')),
                      prints=[dict(quad=[[round(x, 2), round(y, 2)] for x, y in p['quad']], size=p['size'], kind=p['kind'])
                              for p in meta['prints']])
+        # each label card belongs to the next print that has one
+        cardq = iter(meta['cards'])
+        for p, f in zip(entry['prints'], sec['frames']):
+            if f[7].get('label'):
+                p['card'] = [[round(x, 2), round(y, 2)] for x, y in next(cardq)['quad']]
         if quads:
             light = np.maximum(w * gain - k, 0) / .8
             e = shoulder(light)
@@ -135,13 +140,13 @@ def bake():
             fx = np.clip(np.minimum(np.arange(ww), ww - 1 - np.arange(ww)) / 24, 0, 1)
             fy = np.clip(np.minimum(np.arange(hh), hh - 1 - np.arange(hh)) / 24, 0, 1)
             entry['cards'] = dict(file=f'{A.room}/' + webp(patch, os.path.join(out, sec['id'] + '-cards.webp'), np.outer(fy, fx)),
-                                  x=x0, y=y0, quads=[[[round(x, 2), round(y, 2)] for x, y in q] for q in cq])
+                                  x=x0, y=y0)
         if meta.get('title'):
             entry['title'] = [round(v, 1) for v in meta['title']]
         room['sections'].append(entry)
         print('baked', A.room, sec['id'])
     room.update(width=W - 2 * meta['margin'], height=H, margin=meta['margin'], metre=round(meta['metre'], 3),
-                ink=ROOM.get('ink', '#2a2826'))
+                ink=ROOM.get('ink', '#2a2826'), lettering=ROOM.get('lettering', 'serif'))
     path = os.path.join(A.dst, 'rooms.json')
     rooms = json.load(open(path)) if os.path.exists(path) else dict(version=1, rooms={})
     rooms['rooms'][A.room] = room

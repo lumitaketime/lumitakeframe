@@ -1,211 +1,145 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {FRAMES, FRAME_SETS, framesOf, frameById, frameParts, lightOf, matOf, pickFrame} from '../src/album/frames.ts';
-import {HOME, HOME_BACK, SALON, depthScale, fadeState, fitBox, fitSlot, geoOf, hangGroups, hangStrip, hangWall, slotsFor, spotsFor, swapAlpha, wallOffset, type Box, type Hung, type WallSlide} from '../src/album/walllayout.ts';
-import {photoWall, wallLabel, type PhotoWall} from '../src/album/model.ts';
+import {existsSync, readFileSync} from 'node:fs';
+import {fadeFrames, matchFrames, panAt, planFade, planSlide, shapeCost, stopsOf, viewAt, type PlanSlide, type WallPrint, type WallRoom, type WallRooms} from '../src/album/wallplan.ts';
 import {makerName, shotFrom} from '../src/album/images.ts';
 import {exposureText} from '../src/album/photowall.ts';
 
-test('every frame is complete, and the collections name real frames', () => {
- const ids = new Set(FRAMES.map(f => f.id));
- assert.equal(ids.size, FRAMES.length);
- assert.ok(FRAMES.length >= 12);
- for (const f of FRAMES) {
-  if (f.kind === 'clip') {assert.equal(f.profile.length, 0); continue;}
-  const sum = f.profile.reduce((s, b) => s + b.w, 0);
-  assert.ok(Math.abs(sum - 1) < 1e-9, `${f.id} profile adds up to ${sum}`);
-  for (const b of f.profile) assert.ok(f.materials[b.m], `${f.id} material ${b.m}`);
-  assert.ok(f.width > 0 && f.depth > 0);
+// A small room like the rendered ones: 1000 x 560 sections with 40 pixels of margin each side.
+const M = 40;
+const win = (cx: number, cy: number, w: number, h: number, card = false): WallPrint => ({
+ quad: [[cx - w / 2, cy - h / 2], [cx + w / 2, cy - h / 2], [cx + w / 2, cy + h / 2], [cx - w / 2, cy + h / 2]],
+ size: [w / 400, h / 400], kind: 'hang', ...(card ? {card: [[cx + w / 2 + 20, cy], [cx + w / 2 + 70, cy], [cx + w / 2 + 70, cy + 30], [cx + w / 2 + 20, cy + 30]]} : {}),
+});
+const ROOM: WallRoom = {
+ width: 1000, height: 560, margin: M, metre: 400, ink: '#333', lettering: 'serif',
+ sections: [
+  {id: 'three', plate: 'a.webp', light: {file: 'a-l.webp', x: 100, y: 100}, prints: [win(M + 200, 280, 180, 120), win(M + 500, 280, 120, 180), win(M + 800, 280, 180, 120)]},
+  {id: 'one', plate: 'b.webp', light: {file: 'b-l.webp', x: 100, y: 100}, prints: [win(M + 500, 280, 300, 200, true)]},
+  {id: 'title', plate: 'c.webp', prints: [], title: [M + 300, 200, 400, 160]},
+  {id: 'pair', plate: 'd.webp', light: {file: 'd-l.webp', x: 100, y: 100}, prints: [win(M + 330, 280, 140, 200), win(M + 670, 280, 140, 200)]},
+ ],
+};
+const L = 1.5, P = 2 / 3;
+const show = (aspects: (number | 't')[]): {slides: PlanSlide[]; starts: number[]; total: number} =>
+ ({slides: aspects.map(a => a === 't' ? {text: true, aspect: 1} : {text: false, aspect: a}), starts: aspects.map((_, i) => i * 3), total: aspects.length * 3});
+
+test('a photo goes into the frame its shape fits, and ties keep the show in order left to right', () => {
+ assert.ok(shapeCost(1.5, 1.5) === 0 && shapeCost(1.5, 2 / 3) > shapeCost(1.5, 1.2));
+ const m = matchFrames([P, L, L], [L, P, L], [100, 200, 300]);
+ assert.deepEqual(m.frames, [1, 0, 2]);
+ assert.equal(m.cost, 0);
+ // Two photos, three frames: the two that fit, in order.
+ assert.deepEqual(matchFrames([L, L], [L, P, L], [100, 200, 300]).frames, [0, 2]);
+ // More than can be tried every way still puts each photo in its own frame.
+ const many = matchFrames(Array(8).fill(L), Array(8).fill(L), [...Array(8).keys()]);
+ assert.equal(new Set(many.frames).size, 8);
+});
+
+test('sliding along the wall, every slide is placed, each section fits its photos, and titles get lettering', () => {
+ const s = show(['t', L, P, L, P, P, L, L, L, 't', L, P]);
+ const placed = planSlide(ROOM, s.slides, s.starts, s.total);
+ const seen = new Set(placed.flatMap(p => [...p.slides, ...(p.title !== undefined ? [p.title] : [])]));
+ for (let i = 0; i < s.slides.length; i++) assert.ok(seen.has(i), `slide ${i} is on the wall`);
+ for (const p of placed) {
+  const sec = ROOM.sections[p.section];
+  if (p.title !== undefined) {assert.ok(sec.title); assert.ok(s.slides[p.title].text); continue;}
+  assert.equal(p.slides.length, sec.prints.length);
+  assert.ok(p.slides.every(i => i >= 0 && !s.slides[i].text), 'every frame has a photo');
+  assert.equal(new Set(p.slides).size, p.slides.length, 'no photo twice in one section');
  }
- for (const set of FRAME_SETS) for (const id of set.frames) assert.ok(ids.has(id), `${set.id}: ${id}`);
- assert.deepEqual(framesOf('oak'), ['oak']);
- assert.deepEqual(framesOf('wood'), FRAME_SETS.find(s => s.id === 'wood')!.frames);
- assert.equal(framesOf('no such frame').length, FRAMES.length);
-});
-
-test('light from above brightens the top of a rounded moulding and darkens the bottom', () => {
- const flat = lightOf(0, -1, 0);
- assert.ok(Math.abs(flat.shade - 1) < 1e-9);
- const top = lightOf(0, -1, 40), bottom = lightOf(0, 1, 40), left = lightOf(-1, 0, 40), right = lightOf(1, 0, 40);
- assert.ok(top.shade > 1 && bottom.shade < 1, `top ${top.shade}, bottom ${bottom.shade}`);
- assert.ok(left.shade > right.shade);
- // A mat bevel faces the picture: the top one turns away from the light, the bottom one towards it.
- assert.ok(lightOf(0, -1, -45).shade < lightOf(0, 1, -45).shade);
- assert.ok(top.spec > bottom.spec);
-});
-
-test('frames are picked the same way every time, and neighbours differ', () => {
- const list = framesOf('mixed');
- assert.equal(pickFrame(list, 'photo-a'), pickFrame(list, 'photo-a'));
- let prev = '';
- for (let i = 0; i < 50; i++) {const f = pickFrame(list, `p${i}`, prev); assert.notEqual(f, prev); prev = f;}
- assert.equal(pickFrame(['oak'], 'x', 'oak'), 'oak');
-});
-
-test('mats follow the setting, except where the frame needs its own', () => {
- assert.ok(matOf(frameById('gallery-black'), 'auto'));
- assert.equal(matOf(frameById('gallery-black'), 'off'), undefined);
- assert.equal(matOf(frameById('white'), 'auto'), undefined);
- assert.ok(matOf(frameById('white'), 'on'));
- for (const id of ['float', 'box', 'clip']) assert.ok(matOf(frameById(id), 'off'), id);
- const def = frameById('box'), parts = frameParts(def, matOf(def, 'auto'), 500, 1);
- assert.ok(parts.dw > 0 && Math.abs(parts.e - (parts.fw + parts.mw + parts.dw)) < 1e-9);
-});
-
-const slides = (n: number): WallSlide[] => Array.from({length: n}, (_, i) => ({id: `s${i}`, text: i === 0, aspect: i % 3 === 2 ? 2 / 3 : 1.5}));
-
-test('the wall hangs every slide once, left to right, without overlaps, within the screen', () => {
- for (const [W, H] of [[1920, 1080], [1440, 1080], [1080, 1080], [1080, 1920]]) {
-  const list = slides(30), hang = hangStrip(list, W, H, photoWall());
-  assert.deepEqual(hang.items.map(it => it.slide).sort((a, b) => a - b), list.map((_, i) => i));
-  assert.ok(hang.items[0].text);
-  const outer = hang.items.map(it => ({l: it.x - it.e, r: it.x + it.w + it.e, t: it.y - it.e, b: it.y + it.h + it.e, it}));
-  for (const o of outer) {
-   assert.ok(o.t >= 0 && o.b <= H, `${W}x${H}: print ${o.it.slide} from ${o.t} to ${o.b}`);
-   if (!o.it.text) assert.ok(Math.abs(o.it.w / o.it.h - list[o.it.slide].aspect) < 1e-6, 'keeps the picture\'s shape');
-  }
-  for (let i = 0; i < outer.length; i++) for (let j = i + 1; j < outer.length; j++) {
-   const a = outer[i], b = outer[j];
-   const overlap = a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
-   assert.ok(!overlap, `${W}x${H}: ${a.it.slide} and ${b.it.slide} overlap`);
-  }
-  assert.ok(hang.width >= Math.max(...outer.map(o => o.r)) - 1e-6);
-  assert.ok(hang.unit === Math.min(H * .52, W * .55));
+ // L P L fills the section of three exactly, in order.
+ assert.equal(placed[1].section, 0);
+ assert.deepEqual(placed[1].slides, [1, 2, 3]);
+ // In the order of the show, back to back, and never the same section twice running.
+ for (let k = 1; k < placed.length; k++) {
+  assert.ok(placed[k].t0 >= placed[k - 1].t1 - 1e-9);
+  assert.notEqual(placed[k].section, placed[k - 1].section);
  }
- // Some pairs of landscape prints hang one above the other.
- const hang = hangStrip(Array.from({length: 40}, (_, i) => ({id: `l${i}`, text: false, aspect: 1.5})), 1920, 1080, photoWall());
- const columns = new Set(hang.items.map(it => Math.round(it.x + it.w / 2)));
- assert.ok(columns.size < hang.items.length, 'some prints share a column');
+ assert.equal(placed[0].t0, 0);
+ assert.equal(placed.at(-1)!.t1, s.total);
 });
 
-test('the wall slides at an even pace from before the first print to after the last', () => {
- const W = 1920, width = 9000, total = 60;
- assert.equal(wallOffset(width, W, 0, total), -W * .3);
- assert.equal(wallOffset(width, W, total, total), width - W * .7);
- let prev = -Infinity;
- for (let t = 0; t <= total; t += 1.5) {const x = wallOffset(width, W, t, total); assert.ok(x > prev); prev = x;}
- const a = wallOffset(width, W, 10, total) - wallOffset(width, W, 5, total), b = wallOffset(width, W, 50, total) - wallOffset(width, W, 45, total);
- assert.ok(Math.abs(a - b) < 1e-6);
- // A short show still moves.
- assert.ok(wallOffset(500, W, total, total) > wallOffset(500, W, 0, total));
+test('a section with frames to spare takes photos from earlier in the show for them', () => {
+ const room: WallRoom = {...ROOM, sections: [ROOM.sections[0]]};
+ const s = show([L, P, L, L]);
+ const placed = planSlide(room, s.slides, s.starts, s.total);
+ assert.equal(placed.length, 2);
+ assert.ok(placed[1].slides.includes(3));
+ assert.ok(placed[1].slides.every(i => i >= 0));
 });
 
-test('in the fade motion each place on the wall swaps its print in turn', () => {
- const starts = [0, 4, 8, 12, 16, 20, 24];
- const at0 = fadeState(7, 3, starts, 0, 1);
- assert.deepEqual(at0.map(s => s.cur), [0, -1, -1]);
- const at13 = fadeState(7, 3, starts, 12.5, 1);
- assert.deepEqual(at13.map(s => s.cur), [3, 1, 2]);
- assert.equal(at13[0].prev, 0);
- assert.equal(at13[0].a, .5);
- assert.equal(at13[1].prev, -1);
- const end = fadeState(7, 3, starts, 30, 1);
- assert.deepEqual(end.map(s => s.cur), [6, 4, 5]);
- assert.deepEqual(swapAlpha(0), {old: 1, new: 0});
- assert.deepEqual(swapAlpha(1), {old: 0, new: 1});
- const mid = swapAlpha(.5);
- assert.ok(mid.old < .3 && mid.new < .3, 'a moment of bare wall between prints');
- for (const [W, H, n] of [[1920, 1080, 3], [1440, 1080, 3], [1080, 1080, 4], [1080, 1920, 2]] as const) {
-  const slots = slotsFor(W, H);
-  assert.equal(slots.length, n);
-  for (const s of slots) for (const aspect of [1.5, .667, 1, 3]) {
-   const e = 40, {w, h} = fitSlot(s, aspect, e);
-   assert.ok(w + e * 2 <= s.bw + 1e-6 && h + e * 2 <= s.bh + 1e-6);
-   assert.ok(s.cx - s.bw / 2 >= 0 && s.cx + s.bw / 2 <= W && s.cy - s.bh / 2 >= 0 && s.cy + s.bh / 2 <= H);
-  }
+test('the camera moves steadily from section to section, or from column to column on a tall screen', () => {
+ const s = show([L, P, L, L, L, P, P, L, P, L]);
+ const placed = planSlide(ROOM, s.slides, s.starts, s.total);
+ const wide = stopsOf(ROOM, placed, 1000);
+ assert.equal(wide.length, placed.length);
+ wide.forEach((st, k) => assert.equal(st.x, k * ROOM.width + ROOM.width / 2));
+ let last = -Infinity;
+ for (let t = 0; t <= s.total; t += .05) {
+  const x = panAt(wide, t);
+  assert.ok(x >= last - 1e-9, 'never back');
+  assert.ok(Math.abs(x - last) < 60 || last === -Infinity, 'no jump');
+  last = x;
  }
+ assert.equal(panAt(wide, 0), wide[0].x);
+ assert.equal(panAt(wide, s.total), wide.at(-1)!.x);
+ const tall = stopsOf(ROOM, placed, 320);
+ assert.ok(tall.length > wide.length, 'a tall screen stops at each column of frames');
+ for (let k = 1; k < tall.length; k++) assert.ok(tall[k].x > tall[k - 1].x && tall[k].t > tall[k - 1].t);
 });
 
-const overlaps = (a: {x: number; y: number; w: number; h: number}, b: {x: number; y: number; w: number; h: number}, m = 1e-6) => a.x < b.x + b.w - m && b.x < a.x + a.w - m && a.y < b.y + b.h - m && b.y < a.y + a.h - m;
-const outer = (it: Hung) => ({x: it.x - it.e, y: it.y - it.e, w: it.w + it.e * 2, h: it.h + it.e * 2});
+test('in the fade motion the camera stays on a section and photos change one frame at a time', () => {
+ const s = show([L, P, L, L, P, L, L]);
+ const views = planFade(ROOM, s.slides, s.starts, s.total, 1000);
+ assert.equal(views.length, 1);
+ const v = views[0];
+ assert.equal(v.events.length, s.slides.length, 'every photo fades in once');
+ assert.ok(v.placed.slides.every(i => i >= 0), 'every frame shows a photo from the start');
+ for (const e of v.events) assert.ok(v.slots.includes(e.slot));
+ // A portrait photo goes into the portrait frame when there is one.
+ const sec = ROOM.sections[v.placed.section];
+ for (const e of v.events) if (s.slides[e.slide].aspect < 1 && sec.prints.some(p => p.size[0] < p.size[1])) assert.ok(sec.prints[e.slot].size[0] < sec.prints[e.slot].size[1]);
+ // Mid-change, a frame shows both photos; after it, only the new one.
+ const e = v.events[3], mid = fadeFrames(v, e.t + .4, .8)[e.slot], after = fadeFrames(v, e.t + 1, .8)[e.slot];
+ assert.equal(mid.cur, e.slide); assert.ok(mid.prev >= 0 && mid.a > 0 && mid.a < 1);
+ assert.deepEqual(after, {cur: e.slide, prev: -1, a: 1});
+ // The first photo is there as soon as the view is.
+ assert.equal(fadeFrames(v, 0, .8)[v.events[0].slot].cur, v.events[0].slide);
+});
 
-test('group templates keep their boxes apart, and leaning prints and things on the sideboard clear of prints above', () => {
- for (const t of [...SALON, ...HOME]) {
-  for (let i = 0; i < t.slots.length; i++) for (let j = i + 1; j < t.slots.length; j++) {
-   const a = t.slots[i], b = t.slots[j];
-   if (a.stand && b.stand) continue; // leaning prints may stand one in front of another
-   assert.ok(!overlaps(a, b), `template ${t.w}: boxes ${i} and ${j} overlap`);
-  }
-  for (const b of t.slots) {
-   assert.ok(b.x >= -1e-9 && b.x + b.w <= t.w + 1e-9, `template ${t.w}: box inside its width`);
-   if (b.stand) {
-    assert.ok(t.board && b.x >= t.board[0] - 1e-9 && b.x + b.w <= t.board[1] + 1e-9, 'a leaning print stands on the sideboard');
-    assert.ok(Math.abs(b.y + b.h - HOME_BACK) < 1e-9);
-   } else if (t.board) assert.ok(b.y + b.h <= .7 + 1e-9, 'hung prints stay above the sideboard');
-  }
-  for (const th of t.things ?? []) {
-   assert.ok(t.board && th.x >= t.board[0] && th.x <= t.board[1], 'things stand on the sideboard');
-   const half = th.kind === 'vase' ? th.s * .4 : th.s * 1.3, box = {x: th.x - half, y: HOME_BACK - th.s, w: half * 2, h: th.s};
-   for (const b of t.slots) assert.ok(!overlaps(box, b), `template ${t.w}: a ${th.kind} at ${th.x} runs into a print`);
-  }
+test('the fade motion fades to lettering for a title and back, and keeps a tall screen on frames it can show', () => {
+ const s = show([L, L, P, 't', P, L]);
+ const views = planFade(ROOM, s.slides, s.starts, s.total, 1000);
+ assert.equal(views.length, 3);
+ assert.equal(views[1].placed.title, 3);
+ assert.deepEqual(viewAt(views, 1, .8), {cur: 0, prev: -1, a: 1});
+ const at = viewAt(views, 9.4, .8);
+ assert.equal(at.cur, 1); assert.equal(at.prev, 0); assert.ok(at.a > 0 && at.a < 1);
+ const tall = planFade(ROOM, s.slides, s.starts, s.total, 320);
+ for (const v of tall) {
+  const sec = ROOM.sections[v.placed.section];
+  for (const w of v.slots) assert.ok(sec.prints[w].quad.every(([x]) => Math.abs(x - v.x) <= 160));
  }
 });
 
-test('staggered and home walls hang every slide once, without overlaps, within the room', () => {
- const list: WallSlide[] = Array.from({length: 31}, (_, i) => ({id: `s${i}`, text: i === 0 || i === 17, aspect: [1.5, .667, 1, 1.78, .8][i % 5]}));
- for (const scene of ['wall', 'home', 'gallery', 'museum'] as const) for (const [W, H] of [[1920, 1080], [1080, 1080], [1080, 1920]]) {
-  const pw: PhotoWall = {...photoWall(), scene, hang: 'salon'}, geo = geoOf(W, H, pw), hang = scene === 'home' ? hangWall(list, W, H, pw) : hangGroups(list, W, H, pw);
-  assert.deepEqual(hang.items.map(it => it.slide).sort((a, b) => a - b), list.map((_, i) => i), `${scene} ${W}x${H}: every slide once`);
-  const boxes = hang.items.map(outer);
-  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-   if (hang.items[i].stand && hang.items[j].stand) continue;
-   assert.ok(!overlaps(boxes[i], boxes[j]), `${scene} ${W}x${H}: ${hang.items[i].slide} and ${hang.items[j].slide} overlap`);
+test('the rendered rooms are complete and every section can join any other', () => {
+ const path = new URL('../public/walls/rooms.json', import.meta.url);
+ if (!existsSync(path)) return;
+ const rooms = JSON.parse(readFileSync(path, 'utf8')) as WallRooms;
+ for (const name of ['wall', 'home', 'gallery', 'museum']) {
+  const room = rooms.rooms[name];
+  assert.ok(room, name);
+  assert.ok(room.sections.some(s => s.prints.length) && room.sections.some(s => s.title), `${name} has framed and title sections`);
+  for (const s of room.sections) {
+   for (const f of [s.plate, s.light?.file, s.cards?.file]) if (f) assert.ok(existsSync(new URL(`../public/walls/${f}`, import.meta.url)), f);
+   for (const p of s.prints) {
+    assert.ok(p.size[0] > 0 && p.size[1] > 0);
+    if (s.light) for (const [x, y] of p.quad) assert.ok(x >= s.light.x && y >= s.light.y, `${name}/${s.id}: print inside its light`);
+    // Where sections fade into each other there is only plain wall.
+    for (const [x] of [...p.quad, ...(p.card ?? [])]) assert.ok(x > room.margin * 2 && x < room.width, `${name}/${s.id}: clear of the joins`);
+   }
   }
-  for (const [n, it] of hang.items.entries()) {
-   const b = boxes[n];
-   assert.ok(b.y >= 0 && b.y + b.h <= H + 1e-6, `${scene}: inside the screen`);
-   if (geo.floor) assert.ok(b.y + b.h <= geo.floor, `${scene}: above the floor`);
-   if (it.stand) assert.ok(Math.abs(b.y + b.h - geo.back!) < 1, 'a leaning print stands on the sideboard');
-   if (!it.text) assert.ok(Math.abs(it.w / it.h - list[it.slide].aspect) < 1e-6, 'keeps the picture\'s shape');
-  }
-  if (scene === 'home') {
-   assert.ok(hang.boards.length > 0 && hang.items.some(it => it.stand), 'home walls have sideboards with prints leaning on them');
-   for (const it of hang.items.filter(it => it.stand)) assert.ok(hang.boards.some(b => it.x >= b.x && it.x + it.w <= b.x + b.w), 'over a sideboard');
-  }
-  assert.ok(new Set(hang.items.filter(it => !it.text).map(it => Math.round(it.y))).size > 2, `${scene}: staggered, not one line`);
- }
-});
-
-test('the camera stands back from the wall: what stands out from it looks larger, and things stand on the sideboard', () => {
- const list: WallSlide[] = Array.from({length: 24}, (_, i) => ({id: `c${i}`, text: i === 9, aspect: [1.5, .667, 1][i % 3]}));
- for (const [W, H] of [[1920, 1080], [1080, 1920]]) {
-  const pw: PhotoWall = {...photoWall(), scene: 'home'}, geo = geoOf(W, H, pw), hang = hangWall(list, W, H, pw);
-  assert.equal(depthScale(geo, 0), 1, 'the wall itself is drawn as it is');
-  assert.ok(depthScale(geo, H * .1) > depthScale(geo, H * .05) && depthScale(geo, H * .05) > 1, 'nearer is larger');
-  assert.ok(geo.vp < geo.back!, 'the camera looks down on the sideboard top');
-  for (const b of hang.boards) {
-   assert.ok(b.depth > H * .15 && b.depth < H * .35, `a sideboard about 45 cm deep (${(b.depth / H).toFixed(2)} H)`);
-   const sd = depthScale(geo, b.depth);
-   assert.ok(sd > 1.1 && sd < 1.4, 'its front slides a little faster than the wall');
-  }
-  for (const th of hang.things) {
-   const b = hang.boards.find(b => th.x >= b.x && th.x <= b.x + b.w);
-   assert.ok(b && th.z > 0 && th.z < b.depth * .75, `${th.kind} stands on the sideboard, clear of its front edge`);
-  }
-  for (const it of hang.items.filter(it => it.stand)) assert.ok(it.z! > 0 && it.z! < H * .05, 'a leaning print\'s foot is just out from the wall');
-  for (const sp of spotsFor(W, H, pw).spots) if (sp.box.stand) assert.ok(sp.z! > 0);
- }
-});
-
-test('a picture fitted in a group box is pushed towards the group', () => {
- const b: Box = {x: 0, y: 0, w: 100, h: 50, ax: 1, ay: -1};
- const p = fitBox(b, .5, 5);
- assert.ok(Math.abs(p.h - 40) < 1e-9 && Math.abs(p.w - 20) < 1e-9);
- assert.ok(Math.abs(p.x + p.w + 5 - 100) < 1e-9, 'flush right');
- assert.ok(Math.abs(p.y - 5) < 1e-9, 'flush top');
-});
-
-test('rows leave room for labels, and the fade places fit the screen for every scene', () => {
- const list: WallSlide[] = Array.from({length: 8}, (_, i) => ({id: `p${i}`, text: false, aspect: 1.5}));
- const pw: PhotoWall = {...photoWall(), scene: 'gallery', label: {...wallLabel(), on: true}};
- const hang = hangStrip(list, 1920, 1080, pw), plain = hangStrip(list, 1920, 1080, {...pw, label: undefined});
- assert.ok(hang.items.every(it => it.label) && plain.items.every(it => !it.label));
- assert.ok(hang.width > plain.width + 7 * 1080 * .17, 'labels widen the row');
- for (const scene of ['wall', 'home', 'gallery', 'museum'] as const) for (const hangKind of ['line', 'salon'] as const) for (const [W, H] of [[1920, 1080], [1440, 1080], [1080, 1080], [1080, 1920]]) {
-  const set = spotsFor(W, H, {...photoWall(), scene, hang: hangKind, label: {...wallLabel(), on: true}});
-  assert.ok(set.spots.length >= 1);
-  for (const {box} of set.spots) assert.ok(box.x >= -1 && box.x + box.w <= W + 1 && box.y >= -1 && box.y + box.h <= H + 1, `${scene} ${hangKind} ${W}x${H}: inside the screen`);
-  if (scene === 'home') assert.equal(set.boards.length, 1);
  }
 });
 

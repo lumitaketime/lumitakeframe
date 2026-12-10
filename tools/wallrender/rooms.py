@@ -12,7 +12,7 @@ A frame: (kind, cx, cz, window w, window h, mat margin, moulding, extra)
 
 HOME = dict(
     camera=dict(width=3.4, dist=6.2, z=1.36, shift=0.0),
-    wall=(.80, .795, .775), light='window', floor='none',
+    wall=(.80, .795, .775), light='window', floor='none', ink='#34302b', lettering='serif',
     sections=[
         dict(id='h1', furniture=[('sideboard', -1.25, 1.25, .78, 'walnut', 4)], frames=[
             ('hang', -.18, 1.38, .62, .413, .10, .024, dict(finish='black')),
@@ -52,7 +52,7 @@ HOME = dict(
 
 PLAIN = dict(
     camera=dict(width=3.6, dist=6.4, z=1.5, shift=0.0),
-    wall=(.81, .805, .79), light='window', floor='none',
+    wall=(.81, .805, .79), light='window', floor='none', ink='#34302b', lettering='serif',
     sections=[
         dict(id='w1', frames=[
             ('hang', -1.15, 1.5, .48, .32, .08, .022, dict(finish='black')),
@@ -85,7 +85,7 @@ PLAIN = dict(
 
 GALLERY = dict(
     camera=dict(width=4.6, dist=6.8, z=1.45, shift=-.085),
-    wall=(.84, .835, .82), light='track', floor='concrete', spot=(1, .9, .78), ambient=1.0,
+    wall=(.84, .835, .82), light='track', floor='concrete', spot=(1, .9, .78), ambient=1.0, ink='#2b2a28', lettering='caps',
     sections=[
         dict(id='g1', frames=[
             ('hang', -1.05, 1.5, .72, .48, .12, .03, dict(finish='white', label=True)),
@@ -110,7 +110,7 @@ GALLERY = dict(
 
 MUSEUM = dict(
     camera=dict(width=4.6, dist=6.8, z=1.5, shift=-.075),
-    wall=(.21, .06, .05), light='track', floor='planks', spot=(1, .82, .62), ambient=.45, dado=True,
+    wall=(.21, .06, .05), light='track', floor='planks', spot=(1, .82, .62), ambient=.45, dado=True, ink='#d8c08a', lettering='serif',
     sections=[
         dict(id='m1', frames=[
             ('hang', -1.05, 1.62, .60, .40, .10, .075, dict(finish='gilt', label=True)),

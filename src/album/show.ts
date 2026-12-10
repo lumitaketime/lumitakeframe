@@ -3,7 +3,7 @@
 import type {Asset, Project, Show, Slide} from './model.ts';
 import {slideAt, timeline, type Timeline} from './beats.ts';
 import {blobKey, getBlob} from './db.ts';
-import {drawPhotoWall, wallSlidesAt} from './photowall.ts';
+import {drawPhotoWall, wallPrepare, wallSlidesAt} from './photowall.ts';
 import {SlideImages, type Sources} from './slideimages.ts';
 import type {Source} from './render.ts';
 
@@ -25,9 +25,10 @@ export {slideAt, timeline, type Timeline} from './beats.ts';
 export {SlideImages, type Sources} from './slideimages.ts';
 
 /** The long edge, in video pixels, a slide's picture is drawn at: full-screen slides fill the frame
- *  (a cropped photo more); photo-wall prints are at most about half of it. */
+ *  (a cropped photo more); a photo wall's largest frame is under half the frame's height, and a
+ *  photo cropped to fit it needs a little more. */
 export function edgeFor(show: Show, s: Slide, sources: Sources, W: number, H: number): number {
- if (show.style === 'wall') return Math.max(W, H) * .56;
+ if (show.style === 'wall') return H * .62;
  if (s.t === 'photo' && s.fit === 'cover') {
   const a = sources.aspect(s), sc = Math.max(W / a, H);
   return Math.max(W, H, sc * Math.max(a, 1)) * (show.kenburns ? 1.07 : 1);
@@ -45,6 +46,15 @@ export function slidesAt(show: Show, tl: Timeline, t: number, sources: Sources):
 /** Loads the pictures drawn at time t and the next few seconds', and lets go of the rest;
  *  resolves when the ones for time t are ready. */
 export function holdAround(images: SlideImages, show: Show, tl: Timeline, t: number): Promise<void> {
+ if (show.style === 'wall') {
+  // Which photos are on the wall depends on the room, so load its plan and pictures first.
+  const {w, h} = ASPECTS[show.aspect];
+  return wallPrepare(show, w, h, tl, [t, Math.min(tl.total, t + 2.5), Math.min(tl.total, t + 5)], images)
+   .then(fresh => {if (fresh) images.refresh(); return hold(images, show, tl, t);});
+ }
+ return hold(images, show, tl, t);
+}
+function hold(images: SlideImages, show: Show, tl: Timeline, t: number): Promise<void> {
  const pick = (ix: number[]) => ix.map(i => show.slides[i]).filter((s): s is Slide => !!s);
  const now = pick(slidesAt(show, tl, t, images));
  const soon = pick([...slidesAt(show, tl, Math.min(tl.total, t + 2.5), images), ...slidesAt(show, tl, Math.min(tl.total, t + 5), images)]);

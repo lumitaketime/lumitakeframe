@@ -131,6 +131,8 @@ export class SlideImages implements Sources {
  want(slides: Slide[]): Promise<void> {
   return Promise.all(slides.map(s => this.load(s))).then(() => undefined);
  }
+ /** Something else the frames draw with has loaded (a photo wall's room): redraw as for a picture. */
+ refresh() { if (!this.closed) this.opts.onLoad?.(); }
  /** Lets go of every held picture but these slides'. */
  keep(slides: Slide[]) {
   const ids = new Set(slides.map(s => s.id));

@@ -17,8 +17,19 @@ vm.runInNewContext(sw,context);
 let pending;listeners.install({waitUntil:p=>pending=p});await pending;
 assert.ok(precached.includes('./index.html'));assert.ok(precached.includes('./album.html'));assert.ok(precached.some(p=>p.includes('jpeg.worker')));assert.ok(precached.some(p=>p.includes('preview.worker')));assert.ok(precached.some(p=>p.includes('heic-to')));
 for(const url of precached)assert.ok(existsSync('dist/'+url.slice(2)),url);
+// The photo wall's rooms are cached when first used, not at install.
+assert.ok(existsSync('dist/walls/rooms.json'));
+assert.ok(!precached.some(u=>u.startsWith('./walls/')));
 listeners.activate({waitUntil:p=>pending=p});await pending;assert.deepEqual(deleted,['lumitakeframe-old']);
 networkFails=true;listeners.fetch({request:{method:'GET',url:'https://example.com/lumitakeframe/',mode:'navigate'},respondWith:p=>pending=p});assert.equal(await pending,cached);
 listeners.fetch({request:{method:'GET',url:'https://example.com/lumitakeframe/album.html',mode:'navigate'},respondWith:p=>pending=p});assert.equal(await pending,cachedAlbum);
+{
+ const puts=[],roomsUrl='https://example.com/lumitakeframe/walls/rooms.json',open=context.caches.open,get=context.fetch;
+ context.caches.open=async()=>({match:async()=>undefined,put:async req=>{puts.push(req.url);}});
+ context.fetch=async()=>({ok:true,clone(){return this;}});
+ listeners.fetch({request:{method:'GET',url:roomsUrl,mode:'cors'},respondWith:p=>pending=p});
+ assert.ok((await pending).ok);assert.deepEqual(puts,[roomsUrl]);
+ context.caches.open=open;context.fetch=get;
+}
 let intercepted=false;listeners.fetch({request:{method:'GET',url:'https://example.com/another-app/',mode:'navigate'},respondWith:()=>intercepted=true});assert.equal(intercepted,false);
-console.log('PWA manifests, precache files, offline fallback for both pages and cache isolation passed.');
+console.log('PWA manifests, precache files, offline fallback for both pages, rooms cached on first use and cache isolation passed.');

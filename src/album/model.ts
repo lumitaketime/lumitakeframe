@@ -150,19 +150,18 @@ export interface Show {
  /** Video size: 1080p (the default) or 4K. */
  res?: '1080' | '4k';
 }
-/** Photo wall: the wall slides past slowly, or stays still while prints are swapped with a fade.
- *  frames is a collection ('mixed', 'gallery', 'wood', 'classic') or one frame's id. */
+/** Photo wall: the photos framed in a rendered room (public/walls); the camera slides along the
+ *  wall, or stays still while photos change in their frames with a fade. Frames, mats, light and
+ *  wall colour belong to each room: frames, mat, color, hang, light and furniture are kept from
+ *  projects made before 1.7 but no longer used. */
 export interface PhotoWall {
  motion: 'slide' | 'fade'; frames: string; mat: 'auto' | 'on' | 'off'; color: string;
  /** The room: a plain wall (the default), a home with sideboards, a gallery or a museum. */
  scene?: 'wall' | 'home' | 'gallery' | 'museum';
- /** A row at eye level (the default) or staggered groups; a home always hangs in groups. */
  hang?: 'line' | 'salon';
- /** Even light, soft pools of light (the default) or exhibition spotlights. */
  light?: 'even' | 'soft' | 'spot';
- /** Home: the sideboards' finish. */
  furniture?: 'walnut' | 'oak' | 'white' | 'black';
- /** Exhibition labels beside prints in a row. */
+ /** Exhibition labels by the frames, in a gallery or a museum. */
  label?: WallLabel;
 }
 /** What a label shows: the slide's own caption first, then the file name, date, camera and lens,
