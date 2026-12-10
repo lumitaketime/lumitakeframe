@@ -5,9 +5,10 @@
  * - 選了好幾個就一起看（在快速查看裡左右鍵切換）
  * - 本人點進快速查看視窗時，App 外殼把方向鍵交回這一頁
  * - 瀏覽器裡、硬碟沒接上時回傳 false，由頁面改用 App 裡的預覽（看得到目錄裡的縮圖與資訊）
- * - 記下最近幾次「按下到出現」花多久（設定 → 關於），方便實測
+ * - 檔案已經不在原處（被搬走、刪掉）時，App 外殼回報 missing，這裡用一般人看得懂的話說明
  */
-import { app, isMacApp } from "./state.svelte.js";
+import { app, isMacApp, toast } from "./state.svelte.js";
+import { t } from "../i18n/index.svelte.js";
 
 export const ql = $state({ open: false });
 let lastSent = "";
@@ -17,9 +18,10 @@ const editable = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELE
 if (typeof window !== "undefined") {
   window.addEventListener("rememor-quicklook", (e) => {
     const key = { up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight" }[e.detail];
-    if (e.detail === "closed") {
+    if (e.detail === "closed" || e.detail === "missing") {
       ql.open = false;
       lastSent = "";
+      if (e.detail === "missing") toast(t("ql.missing"), "error");
     } else if (key) document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   });
   // Esc：先關快速查看（不要同時清掉選取）

@@ -2295,4 +2295,5 @@ export default {
   "mf.failed.feed": "沒連上 GitHub 上的推薦清單",
   "mf.failed.ollama": "沒連上 Ollama 網站",
   "mf.failedHint": "。可能是這台電腦現在沒有網路，或網路擋住了這個網站；原本的清單照常可用，之後會自動再試。",
+  "ql.missing": "找不到這個檔案，可能已經被搬走或刪除。重新掃描這顆硬碟後，目錄就會更新。",
 };

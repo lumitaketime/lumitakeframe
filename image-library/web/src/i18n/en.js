@@ -2295,4 +2295,5 @@ export default {
   "mf.failed.feed": "Couldn’t reach the recommended list on GitHub",
   "mf.failed.ollama": "Couldn’t reach the Ollama website",
   "mf.failedHint": ". This Mac may be offline, or the network may be blocking the site. The current list still works, and Re'memor will try again later.",
+  "ql.missing": "Can’t find this file — it may have been moved or deleted. Scan this drive again to update the catalog.",
 };
