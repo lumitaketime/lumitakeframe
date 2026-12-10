@@ -136,10 +136,19 @@ def bake():
             cq = [c['quad'] for c in meta['cards']]
             x0, y0, x1, y1 = crop_box(cq, 36, W, H)
             patch = enc(shoulder(cards[y0:y1, x0:x1] * gain))
-            hh, ww = y1 - y0, x1 - x0
-            fx = np.clip(np.minimum(np.arange(ww), ww - 1 - np.arange(ww)) / 24, 0, 1)
-            fy = np.clip(np.minimum(np.arange(hh), hh - 1 - np.arange(hh)) / 24, 0, 1)
-            entry['cards'] = dict(file=f'{A.room}/' + webp(patch, os.path.join(out, sec['id'] + '-cards.webp'), np.outer(fy, fx)),
+            # each card fades out on its own, so the picture never covers what lies between them,
+            # and never a print (the cards pass has the prints black)
+            alpha = np.zeros((y1 - y0, x1 - x0), np.float32)
+            for q in cq:
+                a0, b0, a1, b1 = crop_box([q], 36, W, H)
+                hh, ww = b1 - b0, a1 - a0
+                fx = np.clip(np.minimum(np.arange(ww), ww - 1 - np.arange(ww)) / 24, 0, 1)
+                fy = np.clip(np.minimum(np.arange(hh), hh - 1 - np.arange(hh)) / 24, 0, 1)
+                r = alpha[b0 - y0:b1 - y0, a0 - x0:a1 - x0]
+                np.maximum(r, np.outer(fy, fx), out=r)
+            if quads:
+                alpha *= 1 - coverage([[(x - x0, y - y0) for x, y in q] for q in quads], y1 - y0, x1 - x0)
+            entry['cards'] = dict(file=f'{A.room}/' + webp(patch, os.path.join(out, sec['id'] + '-cards.webp'), alpha),
                                   x=x0, y=y0)
         if meta.get('title'):
             entry['title'] = [round(v, 1) for v in meta['title']]
