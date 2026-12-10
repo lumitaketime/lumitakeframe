@@ -25,6 +25,7 @@ LABELS = {
     "faces": "人臉辨識", "cluster": "人物分群", "face_model": "下載人臉模型",
     "pets": "寵物辨識", "pet_cluster": "寵物分群", "pet_model": "下載寵物辨識模型",
     "clip": "建立圖像搜尋索引", "clip_model": "下載圖像搜尋模型", "clip_trial": "試建圖像搜尋索引（比較用）",
+    "clip_next": "更換圖像搜尋模型（背景建立索引）",
     "dups": "尋找重複與相似照片", "stacks": "重新計算疊放",
     "quality": "品質檢查（模糊、曝光）", "export": "匯出照片",
     "exif": "修改照片資訊", "exif_undo": "復原照片資訊",
@@ -280,6 +281,7 @@ class JobRunner:
                     self.submit("pets")
             if st["images"] > st["clip_done"] and self._clip_ready("auto"):
                 self.submit("clip")
+            self.continue_clip_upgrade()
             conn = db.connect(self.cfg.db_path)
             try:
                 need_quality = conn.execute(
@@ -338,6 +340,18 @@ class JobRunner:
         if kind == "pets":
             return True
         return bool(self.cfg.pet_enabled) and model_installed(self.cfg, self.cfg.pet_model)
+
+    def continue_clip_upgrade(self) -> None:
+        """正在背景換圖像搜尋模型時：模型還沒下載就先下載，下載好就接著分段建立索引。"""
+        from .clip import model_installed
+
+        target = self.cfg.clip_upgrade
+        if not target or target == self.cfg.clip_model or not self.cfg.clip_enabled:
+            return
+        if not model_installed(self.cfg, target):
+            self.submit("clip_model", model=target)
+        else:
+            self.submit("clip_next")
 
     def _clip_ready(self, kind: str) -> bool:
         from .clip import model_installed
@@ -407,6 +421,20 @@ class JobRunner:
                 n = index_images(conn, self.cfg, stop=stop,
                                  progress=lambda i, t, m: upd(done=i, total=t, message=f"圖像索引 {i}/{t}　{m}"))
                 parts.append(f"圖像搜尋索引 {n} 張")
+            if kind == "clip_next" and not stop.is_set():
+                from .clip import model_installed as clip_installed
+                from .clip import upgrade_step
+
+                target = self.cfg.clip_upgrade
+                if target and target != self.cfg.clip_model and clip_installed(self.cfg, target):
+                    res = upgrade_step(conn, self.cfg, stop=stop,
+                                       progress=lambda i, t, m: upd(done=i, total=t, message=f"新的圖像索引 {i}/{t}（完成前搜尋照常）"))
+                    if res.get("adopted"):
+                        parts.append(f"已換成新的圖像搜尋模型（{res.get('kept', 0)} 張）")
+                        self.submit("clip")  # 影片等其他項目用新模型補建
+                    elif not stop.is_set():
+                        parts.append(f"新的圖像索引 {res.get('count', 0)} 張，還有 {res.get('remaining', 0)} 張")
+                        self.submit("clip_next")  # 下一段（排在其他工作後面）
             if kind == "clip_trial":
                 from .clip import trial_index
 
@@ -422,6 +450,8 @@ class JobRunner:
                 download_clip(self.cfg, name, lambda st, d, t: upd(
                     message=f"{st}：{_fmt_bytes(d)} / {_fmt_bytes(t)}" if t else st, done=d, total=t), stop)
                 parts.append(f"圖像搜尋模型 {name} 下載完成")
+                if name == self.cfg.clip_upgrade and not stop.is_set():
+                    self.submit("clip_next")
             if kind == "index" and not stop.is_set() and not opts.get("skip_ai"):
                 self.submit("analyze")  # AI 分析在自己的通道執行，不擋住掃描與人臉
                 parts.append("已排入 AI 分析")

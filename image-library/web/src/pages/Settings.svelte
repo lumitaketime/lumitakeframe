@@ -308,6 +308,20 @@
   }
 
   // ---- 工作 ----
+  // 背景換圖像搜尋模型的進度
+  let upgradeInfo = $state(null);
+  $effect(() => {
+    app.refreshKey;
+    if (settings?.clip_upgrade) api("/api/clip/trial").then((t) => (upgradeInfo = t)).catch(() => {});
+  });
+  async function cancelUpgrade() {
+    settings = await api("/api/settings", { body: { clip_upgrade: "" } });
+    const running = (app.server?.jobs?.active || []).find((j) => j.kind === "clip_next");
+    if (running) await api("/api/jobs/stop", { body: { id: running.id } });
+    toast("已取消，繼續使用原本的圖像搜尋模型（已建好的部分保留，之後可以在「比較」裡改用）");
+    refresh();
+  }
+
   async function job(kind, extra = {}) {
     try {
       await api("/api/jobs", { body: { kind, ...extra } });
@@ -898,8 +912,16 @@
         </label>
         <p class="muted small">輸入「貓」也會找 cat、kitten、貓咪；輸入 beach 也會找海邊、沙灘。使用目前的視覺模型（{settings.vision_model}），每個新查詢約 1–3 秒，重複查詢會立即回應。</p>
 
-        <h3>圖像搜尋（多語言 CLIP）</h3>
-        <p class="muted small">直接用文字比對畫面內容，不需要等 AI 描述跑完；建立索引很快（十萬張約半小時）。</p>
+        <h3>圖像搜尋</h3>
+        <p class="muted small">直接用文字比對畫面內容，不需要等 AI 描述跑完；新照片在背景自動建立索引。</p>
+        {#if settings.clip_upgrade && settings.clip_upgrade !== settings.clip_model}
+          <div class="upgrade" role="status">
+            <b>正在背景換成 EmbeddingGemma 2</b>
+            <span class="small">{upgradeInfo ? `已完成 ${count(upgradeInfo.count)} / ${count(upgradeInfo.photos)} 張。` : ""}完成前搜尋照常使用原本的模型，完成後自動切換。</span>
+            <JobList kinds={["clip_next"]} compact />
+            <button class="btn text small" onclick={cancelUpgrade}>取消，繼續用原本的模型</button>
+          </div>
+        {/if}
         <label class="toggle">
           <input type="checkbox" checked={!!settings.clip_enabled}
             onchange={async (e) => {
@@ -1335,4 +1357,7 @@
     .stats { grid-template-columns: repeat(3, 1fr); }
     .row:not(.wrap) { flex-wrap: wrap; }
   }
+  .upgrade { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding: 12px 16px; margin: 8px 0 12px;
+    border-radius: var(--corner-large); background: var(--secondary-container); color: var(--on-secondary-container); }
+  .upgrade b { font-weight: 500; }
 </style>

@@ -219,6 +219,7 @@ class ClipTests(Base):
         from lumilib import clip
 
         self.clip = clip
+        self.cfg.clip_model = "xlm-roberta-base-vit-b32"  # 這組測試用 Immich 格式的假 CLIP 模型
         Image.new("RGB", (300, 200), (230, 20, 20)).save(self.photos / "IMG_0001.jpg")  # 沒有任何文字資訊
         Image.new("RGB", (300, 200), (20, 30, 240)).save(self.photos / "IMG_0002.jpg")
         Image.new("RGB", (300, 200), (220, 30, 30)).save(self.photos / "IMG_0003.jpg")

@@ -328,6 +328,7 @@ class ClipTrialTests(unittest.TestCase):
         cfg = load_config(tmp / "home")
         conn = db.connect(cfg.db_path)
         root = db.add_root(conn, tmp / "p")["id"]
+        cfg.clip_model = "xlm-roberta-base-vit-b32"  # 目前在用舊模型，試用 EmbeddingGemma 2
         colors = {"red.jpg": (220, 20, 20), "green.jpg": (20, 200, 30), "blue.jpg": (20, 30, 220)}
         ids = {}
         for name, rgb in colors.items():
@@ -419,3 +420,80 @@ class EmbeddingGemma2RealTests(unittest.TestCase):
             self.assertAlmostEqual(got, want, delta=0.02)
         zh = [float(m.encode_text(q) @ img) for q in ("在沙發上睡覺的貓", "海裡游泳的海龜")]
         self.assertGreater(zh[0], zh[1] + 0.1)
+
+
+class ClipUpgradeTests(unittest.TestCase):
+    """一次性升級成 EmbeddingGemma 2：沒有舊索引直接換；有舊索引在背景分段建好再換，之前搜尋照常用舊的。"""
+
+    def setUp(self):
+        from PIL import Image as PILImage
+
+        from lumilib.config import load_config
+        from lumilib.media import thumb_path
+
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "p").mkdir()
+        self.cfg = load_config(tmp / "home")
+        self.conn = db.connect(self.cfg.db_path)
+        root = db.add_root(self.conn, tmp / "p")["id"]
+        for i, rgb in enumerate([(220, 20, 20), (20, 200, 30), (20, 30, 220)]):
+            image_id = _add(self.conn, root, f"{i}.jpg", str(i))
+            fp = self.conn.execute("SELECT fingerprint FROM images WHERE id = ?", (image_id,)).fetchone()[0]
+            p = thumb_path(self.cfg.thumbs_dir, fp)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            PILImage.new("RGB", (64, 48), rgb).save(p, "WEBP" if p.suffix == ".webp" else "JPEG")
+            self.conn.execute("UPDATE images SET thumb_ok = 1, media_type = 'photo' WHERE id = ?", (image_id,))
+        self.conn.commit()
+
+    def tearDown(self):
+        self.conn.close()
+
+    def fake(self):
+        class Fake:
+            def encode_image(self, img):
+                v = np.asarray(img.convert("RGB"), dtype=np.float32).mean(axis=(0, 1))
+                return (v / np.linalg.norm(v)).astype(np.float32)
+        return Fake()
+
+    def test_direct_when_no_old_index(self):
+        from lumilib import clip
+
+        self.assertEqual(clip.plan_upgrade(self.conn, self.cfg), "direct")
+        self.assertEqual((self.cfg.clip_model, self.cfg.clip_upgrade), ("embeddinggemma-2", ""))
+        self.assertIsNone(clip.plan_upgrade(self.conn, self.cfg))  # 只做一次
+
+    def test_background_switch_keeps_old_index_until_done(self):
+        from unittest import mock
+
+        from lumilib import clip
+
+        old = "xlm-roberta-base-vit-b32"
+        vec = np.ones(3, dtype=np.float32).tobytes()
+        for (image_id,) in self.conn.execute("SELECT id FROM images").fetchall():
+            self.conn.execute("INSERT INTO image_vectors VALUES (?, 'clip', ?, ?)", (image_id, old, vec))
+            self.conn.execute("UPDATE images SET clip_model = ? WHERE id = ?", (old, image_id))
+        self.conn.commit()
+        self.assertEqual(clip.plan_upgrade(self.conn, self.cfg), "background")
+        self.assertEqual((self.cfg.clip_model, self.cfg.clip_upgrade), (old, "embeddinggemma-2"))
+        models = {"embeddinggemma-2": self.fake(), old: self.fake()}
+        with mock.patch.object(clip, "get_model", lambda c, name=None: models[name or c.clip_model]), \
+             mock.patch.object(clip, "model_installed", lambda c, name: True), \
+             mock.patch.object(clip, "UPGRADE_CHUNK", 2):
+            first = clip.upgrade_step(self.conn, self.cfg)
+            self.assertEqual((first["adopted"], first["remaining"]), (False, 1))
+            # 還沒換好：正式索引仍是舊模型的
+            self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM image_vectors WHERE kind = 'clip' AND model = ?", (old,)).fetchone()[0], 3)
+            self.assertEqual(self.cfg.clip_model, old)
+            second = clip.upgrade_step(self.conn, self.cfg)
+            self.assertTrue(second["adopted"])
+        self.assertEqual((self.cfg.clip_model, self.cfg.clip_upgrade), ("embeddinggemma-2", ""))
+        rows = self.conn.execute("SELECT kind, model, COUNT(*) FROM image_vectors GROUP BY kind, model").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [("clip", "embeddinggemma-2", 3)])
+
+    def test_custom_model_is_left_alone(self):
+        from lumilib import clip
+
+        self.conn.execute("INSERT INTO image_vectors VALUES (1, 'clip', 'custom', ?)", (np.ones(3, dtype=np.float32).tobytes(),))
+        self.conn.commit()
+        self.assertIsNone(clip.plan_upgrade(self.conn, self.cfg))
+        self.assertEqual((self.cfg.clip_model, self.cfg.clip_upgrade), ("custom", ""))

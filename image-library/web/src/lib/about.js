@@ -32,5 +32,6 @@ export const THIRD_PARTY = [
   ["InsightFace 人臉模型", "僅限非商業研究用途"],
   ["YOLOX 寵物偵測模型", "Apache-2.0"],
   ["DINOv2 寵物特徵模型", "Apache-2.0"],
-  ["CLIP 圖像搜尋模型（多語言）", "MIT 等，依所選模型"],
+  ["EmbeddingGemma 2 圖像搜尋模型（Google）", "Apache-2.0"],
+  ["CLIP 圖像搜尋模型（多語言，可選用）", "MIT 等，依所選模型"],
 ];

@@ -86,7 +86,11 @@ DEFAULTS = {
     "query_rewrite": 1,
     # 多語言 CLIP 圖像搜尋（文字直接比對畫面）
     "clip_enabled": 0,
-    "clip_model": "xlm-roberta-base-vit-b32",
+    "clip_model": "embeddinggemma-2",
+    # 背景更換圖像搜尋模型的目標（空字串＝沒有在換）；換好之前搜尋照常用 clip_model
+    "clip_upgrade": "",
+    # 已經做過「換成 EmbeddingGemma 2」的一次性升級
+    "clip_migrated": 0,
     # 自訂 CLIP：Hugging Face 上 Immich 格式（visual/、textual/ ONNX）的儲存庫，例如 immich-app/ViT-B-16-SigLIP2__webli
     "clip_custom_repo": "",
     # 自訂人臉模型：InsightFace 格式的 zip 網址與其中的偵測／特徵檔名
@@ -153,6 +157,8 @@ class Config:
     query_rewrite: int = DEFAULTS["query_rewrite"]
     clip_enabled: int = DEFAULTS["clip_enabled"]
     clip_model: str = DEFAULTS["clip_model"]
+    clip_upgrade: str = DEFAULTS["clip_upgrade"]
+    clip_migrated: int = DEFAULTS["clip_migrated"]
     clip_custom_repo: str = DEFAULTS["clip_custom_repo"]
     face_custom_url: str = DEFAULTS["face_custom_url"]
     face_custom_det: str = DEFAULTS["face_custom_det"]

@@ -41,7 +41,7 @@ SETTING_KEYS = {
     "face_enabled", "face_model", "face_similarity", "face_min_faces",
     "pet_enabled", "pet_model", "pet_similarity", "pet_min_photos", "query_rewrite", "clip_enabled", "clip_model",
     "keep_awake", "xmp_sync", "xmp_embed", "stack_enabled", "burst_seconds",
-    "auto_analyze", "dup_threshold", "screen_png_rule", "large_files_limit", "album_sort", "folder_sort", "blur_threshold", "under_luma", "over_percent", "analysis_detail", "analyze_schedule", "night_start", "night_end", "schedule_days", "schedule_start", "schedule_end", "schedule_ac", "schedule_idle", "schedule_battery", "viewer_rating_bar", "nav_hidden", "pinned_tools", "grid_style", "onboarded",
+    "auto_analyze", "clip_upgrade", "dup_threshold", "screen_png_rule", "large_files_limit", "album_sort", "folder_sort", "blur_threshold", "under_luma", "over_percent", "analysis_detail", "analyze_schedule", "night_start", "night_end", "schedule_days", "schedule_start", "schedule_end", "schedule_ac", "schedule_idle", "schedule_battery", "viewer_rating_bar", "nav_hidden", "pinned_tools", "grid_style", "onboarded",
     "text_model", "analysis_prompt", "clip_custom_repo", "face_custom_url", "face_custom_det", "face_custom_rec",
 }
 MAX_IDS = 5000
@@ -100,11 +100,16 @@ def create_app(cfg: Config, bound_host: str = "127.0.0.1", client_factory=None, 
         from .analyzer import reset_server_errors
 
         reset_server_errors(conn)  # 修正後重新開啟，之前因模型設定失敗的照片會重新分析
+        from .clip import plan_upgrade
+
+        plan_upgrade(conn, cfg)  # 一次性：圖像搜尋換成 EmbeddingGemma 2（有舊索引就在背景換）
         conn.close()
         state["jobs"] = JobRunner(cfg, client_factory)
         state["jobs"].on_finish.append(lambda _job: app.state.clear_memo())
         if start_jobs_on_boot and cfg.scan_on_start and has_roots:
             state["jobs"].submit("scan")
+        if start_jobs_on_boot:
+            state["jobs"].continue_clip_upgrade()
         app.state.schedule_warm(4.0)  # 開機後在背景先把探索、整理工具等統計算好
         yield
         app.state.stop_warm()

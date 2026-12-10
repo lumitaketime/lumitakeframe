@@ -30,9 +30,9 @@ HF = "https://huggingface.co"
 CLIP_MODELS = {
     "xlm-roberta-base-vit-b32": {
         "repo": "immich-app/XLM-Roberta-Base-ViT-B-32__laion5b_s13b_b90k",
-        "label": "XLM-RoBERTa Base ViT-B/32（多語言，推薦）",
+        "label": "XLM-RoBERTa Base ViT-B/32（多語言，最快）",
         "multilingual": True,
-        "note": "支援中文、英文等多國語言直接搜尋畫面內容，速度快。",
+        "note": "支援中文、英文等多國語言直接搜尋畫面內容；建立索引最快，但對中文描述的理解較弱。",
     },
     "xlm-roberta-large-vit-b16plus": {
         "repo": "immich-app/XLM-Roberta-Large-Vit-B-16Plus",
@@ -48,11 +48,11 @@ CLIP_MODELS = {
     },
     "embeddinggemma-2": {
         "repo": "onnx-community/embeddinggemma-2-ONNX",
-        "label": "EmbeddingGemma 2（Google，多語言，試用）",
+        "label": "EmbeddingGemma 2（Google，多語言，推薦）",
         "multilingual": True,
         "format": "eg2",
         "size_mb": 540,
-        "note": "2026 年的新模型，比較懂中文描述；建立索引比較慢（每張約 0.3–1 秒），建議先用下方的「比較」試試。",
+        "note": "2026 年的新模型，比較懂中文描述；建立索引比 CLIP 慢（每張約 0.3–0.6 秒，在背景進行）。",
     },
 }
 
@@ -240,6 +240,9 @@ class ClipModel:
             out = self.visual.run(None, {self.visual_input: self.preprocess(img)})[0]
         return self._norm(out[0])
 
+    def encode_images(self, imgs: list[Image.Image]) -> list[np.ndarray]:
+        return [self.encode_image(im) for im in imgs]
+
     def encode_text(self, text: str) -> np.ndarray:
         key = text.strip()
         if key in self._text_cache:
@@ -319,25 +322,55 @@ class EmbeddingGemma2Model:
             })[0]
         return self._norm(out[0])
 
-    def encode_image(self, img: Image.Image) -> np.ndarray:
+    def _patches(self, img: Image.Image) -> tuple[np.ndarray, np.ndarray]:
+        """縮放後切成 16×16 小塊（寬高都是 48 的倍數）；回傳 (小塊像素, 小塊位置 [欄, 列])。"""
         img = img.convert("RGB")
-        ps, max_patches = self.PATCH, self.BUDGET * self.POOL ** 2
-        th, tw = self._size(img.height, img.width, max_patches)
+        ps = self.PATCH
+        th, tw = self._size(img.height, img.width, self.BUDGET * self.POOL ** 2)
         if (th, tw) != (img.height, img.width):
             img = img.resize((tw, th), Image.Resampling.BICUBIC)
         a = np.asarray(img, dtype=np.float32) / 255.0
         ph, pw = th // ps, tw // ps
         n = ph * pw
-        pixels = np.zeros((max_patches, ps * ps * 3), dtype=np.float32)
-        pixels[:n] = a.reshape(ph, ps, pw, ps, 3).transpose(0, 2, 1, 3, 4).reshape(n, ps * ps * 3)
-        pos = np.full((max_patches, 2), -1, dtype=np.int64)
+        patches = a.reshape(ph, ps, pw, ps, 3).transpose(0, 2, 1, 3, 4).reshape(n, ps * ps * 3)
         rows, cols = np.divmod(np.arange(n), pw)
-        pos[:n, 0], pos[:n, 1] = cols, rows
+        return patches, np.stack([cols, rows], axis=1).astype(np.int64)
+
+    def encode_images(self, imgs: list[Image.Image]) -> list[np.ndarray]:
+        """一次處理多張（建立索引時每批 8 張，比一張一張快約三成）。
+        每張只補到這一批最多的小塊數（不補到上限 630；結果完全一樣，視覺編碼器快約一成半）。"""
+        if not imgs:
+            return []
+        prepared = [self._patches(im) for im in imgs]
+        longest = max(p.shape[0] for p, _ in prepared)
+        dim = prepared[0][0].shape[1]
+        pixels = np.zeros((len(imgs), longest, dim), dtype=np.float32)
+        pos = np.full((len(imgs), longest, 2), -1, dtype=np.int64)
+        for i, (p, q) in enumerate(prepared):
+            pixels[i, : len(p)] = p
+            pos[i, : len(q)] = q
         with self.lock:
-            feats = self.vision.run(["image_features"], {"pixel_values": pixels[None], "pixel_position_ids": pos[None]})[0]
-        tokens = feats.shape[0]
-        ids = self.tokenizer.encode("<|image>" + "<|image|>" * tokens + "<image|>").ids
-        return self._encode(ids, feats.astype(np.float32))
+            feats = self.vision.run(["image_features"], {"pixel_values": pixels, "pixel_position_ids": pos})[0]
+        counts = [len(p) // self.POOL ** 2 for p, _ in prepared]
+        if sum(counts) != feats.shape[0]:
+            raise ValueError("影像 token 數量和預期不同")
+        seqs = [self.tokenizer.encode("<|image>" + "<|image|>" * n + "<image|>").ids for n in counts]
+        width = max(len(x) for x in seqs)
+        ids = np.zeros((len(seqs), width), dtype=np.int64)
+        mask = np.zeros_like(ids)
+        for i, x in enumerate(seqs):
+            ids[i, : len(x)] = x
+            mask[i, : len(x)] = 1
+        empty = np.zeros((0, self.hidden), dtype=np.float32)
+        with self.lock:
+            out = self.text.run(["sentence_embedding"], {
+                "input_ids": ids, "attention_mask": mask, "image_features": feats.astype(np.float32),
+                "video_features": empty, "audio_features": empty,
+            })[0]
+        return [self._norm(v) for v in out]
+
+    def encode_image(self, img: Image.Image) -> np.ndarray:
+        return self.encode_images([img])[0]
 
     def encode_text(self, text: str) -> np.ndarray:
         key = text.strip()
@@ -378,30 +411,64 @@ def index_images(conn: sqlite3.Connection, cfg: Config, model: ClipModel | None 
         (cfg.clip_model,),
     ).fetchall()
     done = 0
-    for n, row in enumerate(rows, 1):
-        if stop is not None and stop.is_set():
-            break
-        path = thumb_path(cfg.thumbs_dir, row["fingerprint"])
-        if not path.exists():
-            continue
-        try:
-            with Image.open(path) as img:
-                vec = model.encode_image(img)
-        except (OSError, ValueError) as exc:
-            if progress:
-                progress(n, len(rows), f"略過 {row['rel_path']}：{exc}")
-            continue
-        conn.execute("INSERT OR REPLACE INTO image_vectors (image_id, kind, model, vec) VALUES (?, 'clip', ?, ?)",
-                     (row["id"], cfg.clip_model, vec.astype(np.float32).tobytes()))
-        conn.execute("UPDATE images SET clip_model = ? WHERE id = ?", (cfg.clip_model, row["id"]))
-        done += 1
-        if n % 100 == 0:
-            conn.commit()
-            if progress:
-                progress(n, len(rows), row["rel_path"])
+    for batch, n in _batches(cfg, rows, stop):
+        vecs = _encode_batch(cfg, model, batch, progress, n, len(rows))
+        for row, vec in vecs:
+            conn.execute("INSERT OR REPLACE INTO image_vectors (image_id, kind, model, vec) VALUES (?, 'clip', ?, ?)",
+                         (row["id"], cfg.clip_model, vec.astype(np.float32).tobytes()))
+            conn.execute("UPDATE images SET clip_model = ? WHERE id = ?", (cfg.clip_model, row["id"]))
+            done += 1
+        conn.commit()
+        if progress and batch:
+            progress(n, len(rows), batch[-1]["rel_path"])
     conn.commit()
     invalidate()
     return done
+
+
+BATCH = 8
+
+
+def _batches(cfg: Config, rows: list, stop: threading.Event | None):
+    """把要處理的照片切成一批一批（只放縮圖存在的），回傳 (這一批, 處理到第幾張)。"""
+    batch: list = []
+    n = 0
+    for n, row in enumerate(rows, 1):
+        if stop is not None and stop.is_set():
+            break
+        if thumb_path(cfg.thumbs_dir, row["fingerprint"]).exists():
+            batch.append(row)
+        if len(batch) >= BATCH:
+            yield batch, n
+            batch = []
+    if batch and not (stop is not None and stop.is_set()):
+        yield batch, n
+
+
+def _encode_batch(cfg: Config, model, batch: list, progress, n: int, total: int) -> list[tuple]:
+    """一批一起算；有壞掉的縮圖就退回一張一張算，跳過讀不了的那張。"""
+    imgs, ok = [], []
+    for row in batch:
+        try:
+            with Image.open(thumb_path(cfg.thumbs_dir, row["fingerprint"])) as im:
+                imgs.append(im.convert("RGB"))
+            ok.append(row)
+        except (OSError, ValueError) as exc:
+            if progress:
+                progress(n, total, f"略過 {row['rel_path']}：{exc}")
+    try:
+        if hasattr(model, "encode_images"):
+            return list(zip(ok, model.encode_images(imgs)))
+        return [(row, model.encode_image(im)) for row, im in zip(ok, imgs)]
+    except (OSError, ValueError):
+        out = []
+        for row, im in zip(ok, imgs):
+            try:
+                out.append((row, model.encode_image(im)))
+            except (OSError, ValueError) as exc:
+                if progress:
+                    progress(n, total, f"略過 {row['rel_path']}：{exc}")
+        return out
 
 
 # ---- 搜尋用的記憶體索引 -----------------------------------------------------------------
@@ -511,38 +578,34 @@ def _time_model(model, paths: list[Path]) -> float | None:
     return (time.perf_counter() - t) * 1000 / (len(imgs) - 1)
 
 
-def trial_index(conn: sqlite3.Connection, cfg: Config, name: str, count: int = 1000,
+def trial_index(conn: sqlite3.Connection, cfg: Config, name: str, count: int | None = 1000,
                 progress: Callable[[int, int, str], None] | None = None,
-                stop: threading.Event | None = None) -> dict:
-    """用候選模型替最近的 count 張照片建立試用索引，並量兩個模型每張要多久。"""
+                stop: threading.Event | None = None, max_new: int | None = None) -> dict:
+    """用候選模型替最近的 count 張照片（None＝全部）建立試用索引，並量兩個模型每張要多久。
+    max_new：這一次最多新算幾張（背景換模型時分段做，讓掃描、AI 分析可以插隊）。回傳的 remaining 是還沒算的張數。"""
     import time
 
     model = get_model(cfg, name)
-    rows = conn.execute(
-        "SELECT id, fingerprint, rel_path FROM images WHERE status = 'ok' AND thumb_ok = 1 AND media_type = 'photo' "
-        "ORDER BY sort_at DESC LIMIT ?", (int(count),)).fetchall()
+    sql = ("SELECT id, fingerprint, rel_path FROM images WHERE status = 'ok' AND thumb_ok = 1 AND media_type = 'photo' "
+           "ORDER BY sort_at DESC")
+    rows = conn.execute(sql + (" LIMIT ?" if count else ""), (int(count),) if count else ()).fetchall()
     have = {r[0] for r in conn.execute("SELECT image_id FROM image_vectors WHERE kind = ? AND model = ?", (TRIAL_KIND, name))}
     todo = [r for r in rows if r["id"] not in have]
-    done, spent, timed = len(rows) - len(todo), 0.0, 0
-    for n, row in enumerate(todo, 1):
-        if stop is not None and stop.is_set():
-            break
-        path = thumb_path(cfg.thumbs_dir, row["fingerprint"])
-        try:
-            with Image.open(path) as img:
-                t = time.perf_counter()
-                vec = model.encode_image(img)
-                spent += time.perf_counter() - t
-                timed += 1
-        except (OSError, ValueError):
-            continue
-        conn.execute("INSERT OR REPLACE INTO image_vectors (image_id, kind, model, vec) VALUES (?, ?, ?, ?)",
-                     (row["id"], TRIAL_KIND, name, vec.astype(np.float32).tobytes()))
-        done += 1
-        if n % 20 == 0:
-            conn.commit()
-        if progress:
-            progress(done, len(rows), row["rel_path"])
+    if max_new is not None:
+        todo = todo[:max_new]
+    done, spent, timed = len(rows) - len([r for r in rows if r["id"] not in have]), 0.0, 0
+    for batch, _n in _batches(cfg, todo, stop):
+        t = time.perf_counter()
+        vecs = _encode_batch(cfg, model, batch, None, 0, 0)
+        spent += time.perf_counter() - t
+        timed += len(vecs)
+        for row, vec in vecs:
+            conn.execute("INSERT OR REPLACE INTO image_vectors (image_id, kind, model, vec) VALUES (?, ?, ?, ?)",
+                         (row["id"], TRIAL_KIND, name, vec.astype(np.float32).tobytes()))
+            done += 1
+        conn.commit()
+        if progress and batch:
+            progress(done, len(rows), batch[-1]["rel_path"])
     conn.commit()
     info = trial_info(cfg) if trial_info(cfg).get("candidate") == name else {}
     if timed:
@@ -554,7 +617,7 @@ def trial_index(conn: sqlite3.Connection, cfg: Config, name: str, count: int = 1
         ms = _time_model(get_model(cfg, current), sample)
         if ms:
             info["current_ms"] = round(ms, 1)
-    info.update(candidate=name, current=current, count=done)
+    info.update(candidate=name, current=current, count=done, remaining=max(0, len(rows) - done))
     _trial_file(cfg).parent.mkdir(parents=True, exist_ok=True)
     _trial_file(cfg).write_text(json.dumps(info, ensure_ascii=False))
     return info
@@ -618,3 +681,42 @@ def clear_trial(conn: sqlite3.Connection, cfg: Config) -> None:
     conn.execute("DELETE FROM image_vectors WHERE kind = ?", (TRIAL_KIND,))
     conn.commit()
     _trial_file(cfg).unlink(missing_ok=True)
+
+
+# ---- 一次性升級：圖像搜尋換成 EmbeddingGemma 2 ---------------------------------------------
+UPGRADE_TARGET = "embeddinggemma-2"
+UPGRADE_CHUNK = 400  # 背景換模型時每段算幾張，段與段之間讓掃描、AI 分析插隊
+
+
+def plan_upgrade(conn: sqlite3.Connection, cfg: Config) -> str | None:
+    """開機時做一次。沒有舊索引就直接用新模型；有舊索引就先在背景建好新的，建好之前搜尋照常用舊的。
+    之後使用者自己在設定換回其他模型，不會再被改。回傳 "direct"、"background" 或 None（不需要）。"""
+    if cfg.clip_migrated:
+        return None
+    cfg.save_setting("clip_migrated", 1)
+    row = conn.execute("SELECT model, COUNT(*) AS n FROM image_vectors WHERE kind = 'clip' "
+                       "GROUP BY model ORDER BY n DESC LIMIT 1").fetchone()
+    serving = row["model"] if row else None
+    if serving == "custom":
+        cfg.save_setting("clip_model", "custom")
+        return None
+    if not serving or serving == UPGRADE_TARGET:
+        cfg.save_setting("clip_model", UPGRADE_TARGET)
+        return "direct"
+    cfg.save_setting("clip_model", serving)
+    cfg.save_setting("clip_upgrade", UPGRADE_TARGET)
+    return "background"
+
+
+def upgrade_step(conn: sqlite3.Connection, cfg: Config, progress=None, stop=None) -> dict:
+    """背景換模型的一段：多算 UPGRADE_CHUNK 張；全部算完就直接換過去（試用的向量變成正式索引）。"""
+    target = cfg.clip_upgrade
+    info = trial_index(conn, cfg, target, count=None, progress=progress, stop=stop, max_new=UPGRADE_CHUNK)
+    if stop is not None and stop.is_set():
+        return {**info, "adopted": False}
+    if info.get("remaining", 1) == 0:
+        kept = adopt_trial(conn, cfg)
+        cfg.save_setting("clip_model", target)
+        cfg.save_setting("clip_upgrade", "")
+        return {**info, "adopted": True, "kept": kept}
+    return {**info, "adopted": False}
