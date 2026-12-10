@@ -955,12 +955,12 @@
           {/each}
         </div>
         <JobList kinds={["clip", "clip_model"]} compact />
-      {#if s}<p class="small">已建立圖像索引：{count(s.stats.clip_done)} / {count(s.stats.images)}</p>{/if}
+        {#if s}<p class="small">已建立圖像索引：{count(s.stats.clip_done)} / {count(s.stats.images)}</p>{/if}
         <div class="row wrap">
           <button class="btn ghost" disabled={!clipModels.find((m) => m.active)?.installed} onclick={() => job("clip")}>建立圖像索引</button>
         </div>
         <ClipCompare models={clipModels} onchange={async () => { settings = await api("/api/settings"); loadExtra(); }} />
-        <p class="muted tiny">模型從 Hugging Face 下載（Immich 專案提供的 ONNX 版本），檔案約數百 MB 到 1 GB 以上。</p>
+        <p class="muted tiny">模型從 Hugging Face 下載（EmbeddingGemma 2 為 onnx-community 的 ONNX 版本，CLIP 為 Immich 專案提供），檔案約 0.5–1 GB。</p>
       {:else}<Loading kind="rows" count={2} />{/if}
     </section>
     {/if}
