@@ -187,6 +187,14 @@ ipcMain.handle('stat', async (_e, paths) => {
   : null));
 });
 // "Auto" leaves the window to the system, so the page can still tell what the system wants.
+// Export progress on the Dock icon (and the window's taskbar entry elsewhere); -1 takes it away.
+ipcMain.on('progress', (e, value) => {
+ const win = BrowserWindow.fromWebContents(e.sender);
+ if (!win || win.isDestroyed()) return;
+ win.setProgressBar(Number.isFinite(value) && value >= 0 ? Math.min(1, value) : -1);
+});
+// An export finished while the app is in the background: one bounce of the Dock icon.
+ipcMain.on('attention', () => { if (!BrowserWindow.getFocusedWindow()) app.dock?.bounce('informational'); });
 ipcMain.on('theme', (_e, value) => {
  nativeTheme.themeSource = value === 'dark' || value === 'light' ? value : 'system';
 });

@@ -7,6 +7,7 @@ import {leaves} from './layout.ts';
 import {ALBUM_PRESETS, copySpec, geometry} from './units.ts';
 import * as db from './db.ts';
 import {closeCache, openCache} from './cache.svelte.ts';
+import {reopening, whenIdle} from './jobs.svelte.ts';
 import {findOnDisk, forgetOriginals} from './images.ts';
 import {report, timed} from './diagnostics.ts';
 import {inApp} from './desktop.ts';
@@ -112,6 +113,7 @@ class Store {
  async open(id: string) {
   const p = await db.loadProject(id);
   if (!p) return;
+  reopening(p.id);
   await openCache(p.id);
   await findOnDisk(p);
   this.project = p;
@@ -131,10 +133,12 @@ class Store {
  }
  async close() {
   await this.flush();
+  const id = this.project?.id;
   this.project = null; this.currentId = ''; this.selection = null; this.theater = false;
   // An undo offer belongs to the project just closed.
   if (this.message?.undo) this.message = null;
-  closeCache(); forgetOriginals();
+  // An export still running keeps reading this project's images and originals until it ends.
+  if (id) whenIdle(id, () => {closeCache(); forgetOriginals();});
  }
 
  private sync() { this.canUndo = this.past.length > 0; this.canRedo = this.future.length > 0; }

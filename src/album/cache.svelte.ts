@@ -20,6 +20,8 @@ function signal() {
 }
 
 export async function openCache(projectId: string) {
+ // Still held for this project's exports since it was left: keep it as it is.
+ if (project === projectId) return;
  closeCache();
  project = projectId;
  const thumbs = await blobsWithPrefix(projectId + '/thumb/');

@@ -71,3 +71,32 @@ test('cancelling a video export stops it cleanly and it can run again', async ({
  expect(download.suggestedFilename()).toMatch(/\.mp4$/);
  expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('an export keeps going after leaving the project, with its progress on the home screen and in the title', async ({page}) => {
+ test.setTimeout(240_000);
+ const errors = watchErrors(page);
+ await newProject(page);
+ await importPhotos(page, 3);
+ await page.locator('.choice', {hasText: '幻燈片'}).first().click();
+ await page.getByRole('button', {name: /精選照片/}).click();
+ const done = page.waitForEvent('download', {timeout: 200_000});
+ await page.getByRole('button', {name: /輸出 MP4/}).click();
+ // In the workspace: the header's ring and percentage.
+ await expect(page.getByTestId('jobs-chip')).toContainText(/輸出中 \d+%/);
+ await page.getByRole('button', {name: '回到專案清單'}).click();
+ // On the home screen: the export, its progress and Cancel; the tab's title shows the share done.
+ const panel = page.getByTestId('jobs');
+ await expect(panel).toBeVisible();
+ await expect(panel.getByTestId('job')).toHaveCount(1);
+ await expect(panel.getByRole('button', {name: '取消'})).toBeVisible();
+ await expect(page).toHaveTitle(/^\d+% · /);
+ const download = await done;
+ expect(download.suggestedFilename()).toMatch(/\.mp4$/);
+ await expect(panel).toHaveCount(0);
+ await expect(page.locator('.toast')).toContainText('影片已輸出');
+ await expect(page).toHaveTitle(/^Lumitake Album/);
+ // The project opens again normally.
+ await page.locator('.resume').getByRole('button', {name: '繼續編輯'}).click();
+ await expect(page.locator('.show-editor')).toBeVisible();
+ expect(errors, errors.join('\n')).toEqual([]);
+});

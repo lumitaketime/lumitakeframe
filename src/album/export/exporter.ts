@@ -251,17 +251,25 @@ export function zipFiles(files: Output[], base: string): {name: string; blob: Bl
 }
 
 export {download, canPickFolder} from './files.ts';
-type DirectoryHandle = {getFileHandle(name: string, o: {create: boolean}): Promise<{createWritable(): Promise<{write(d: BlobPart): Promise<void>; close(): Promise<void>}>}>};
-/** Writes files straight into a folder the user picks (Chrome and Edge). */
-export async function saveToFolder(files: Output[]): Promise<boolean> {
+export type DirectoryHandle = {getFileHandle(name: string, o: {create: boolean}): Promise<{createWritable(): Promise<{write(d: BlobPart): Promise<void>; close(): Promise<void>}>}>};
+/** Asks for a folder to write into (Chrome and Edge). Call it from the click itself: browsers show
+ *  the picker only straight after a user's action, not at the end of a long export. */
+export async function pickFolder(): Promise<DirectoryHandle | undefined> {
  const pick = (window as unknown as {showDirectoryPicker: (o: object) => Promise<DirectoryHandle>}).showDirectoryPicker;
- let dir: DirectoryHandle;
- try {dir = await pick({mode: 'readwrite'});} catch {return false;}
+ try {return await pick({mode: 'readwrite'});} catch {return undefined;}
+}
+export async function writeFolder(dir: DirectoryHandle, files: Output[]) {
  for (const f of files) {
   const handle = await dir.getFileHandle(f.name, {create: true});
   const w = await handle.createWritable();
   await w.write(f.data as BlobPart); await w.close();
  }
+}
+/** Writes files straight into a folder the user picks. */
+export async function saveToFolder(files: Output[]): Promise<boolean> {
+ const dir = await pickFolder();
+ if (!dir) return false;
+ await writeFolder(dir, files);
  return true;
 }
 

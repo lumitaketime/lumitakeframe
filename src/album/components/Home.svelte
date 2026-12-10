@@ -12,6 +12,8 @@
  import {download} from '../export/files.ts';
  import {buildLabel} from '../diagnostics.ts';
  import {AUTHOR, YEAR} from '../about.ts';
+ import Jobs from './Jobs.svelte';
+ import {cancelProject, jobs} from '../jobs.svelte.ts';
  import {pickFiles} from '../assets.ts';
  import {inApp} from '../desktop.ts';
  import {draggingFiles, folderOf, isPhotoFile, readDrop} from '../dropped.ts';
@@ -101,6 +103,9 @@
 
  /** Opens a project, then imports photos into it while the editor comes up. */
  async function openWith(id: string, photos: File[] = []) {
+  // Another project's export reads that project's images: opening this one stops it.
+  const other = jobs.list.find(j => j.project !== id);
+  if (other && !confirm(t(`「${other.title}」還在輸出。開啟其他專案會取消這個輸出，要繼續嗎？`, `"${other.title}" is still exporting. Opening another project cancels it. Go on?`))) return;
   const importer = photos.length ? import('../importer.svelte.ts') : undefined;
   await store.open(id);
   if (importer) void (await importer).importFiles(photos);
@@ -181,6 +186,7 @@
  async function remove(p: Project) {
   menuFor = null;
   if (!confirm(t(`確定刪除「${p.name}」？專案內的照片預覽、作品與存在${here()}的原檔都會刪除（原始照片檔案不受影響）。`, `Delete "${p.name}"? Its previews, designs and any originals stored on ${here()} are removed (your photo files are not touched).`))) return;
+  cancelProject(p.id);
   await db.deleteProject(p.id);
   for (const u of covers[p.id] ?? []) URL.revokeObjectURL(u);
   delete covers[p.id];
@@ -321,6 +327,7 @@
 
  <main class="home-main">
   {#if busy}<p class="home-busy" role="status"><span class="spinner"></span>{busy}</p>{/if}
+  <Jobs onopen={id => openWith(id)}/>
 
   {#if loaded && !projects.length}
    <section class="home-welcome" data-testid="first-run">

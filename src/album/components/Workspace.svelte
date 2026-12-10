@@ -23,6 +23,7 @@
  import Icon from './Icon.svelte';
  import {display} from '../presenter.svelte.ts';
  import {aboutSheet} from '../home.svelte.ts';
+ import Jobs from './Jobs.svelte';
  import {SOCIAL_RATIOS} from '../social.ts';
 
  let spec = $state<null | 'album' | 'card' | 'resize'>(null);
@@ -243,6 +244,7 @@
      </div>
     {/if}
    </div>
+   <Jobs compact/>
    {#if store.saveError}<button class="save-error" onclick={() => void store.flush()} data-testid="save-error" title={store.saveError === 'full' ? t('裝置空間不足。請清出空間或從首頁匯出備份；會自動重試。', 'Storage is full. Free some space or export a backup from Home; it retries on its own.') : t('會自動重試；按一下立即重試。', 'It retries on its own; click to retry now.')}><Icon name="warning" size={14}/>{store.saveError === 'full' ? t('空間不足，未儲存', 'Not saved: storage full') : t('未儲存 · 重試', 'Not saved · Retry')}</button>
    {:else}<span class="saved" aria-live="polite">{savedLabel}</span>{/if}
    {#if design}<button class="btn primary next-btn" onclick={next} disabled={step === 3 && !design.spreads.length}>{nextLabel}</button>{/if}

@@ -8,6 +8,7 @@
  import {tagKey} from './tags.ts';
  import {initPresenter} from './presenter.svelte.ts';
  import {aboutSheet, homeRequest} from './home.svelte.ts';
+ import {overall} from './jobs.svelte.ts';
  import Home from './components/Home.svelte';
  import Icon from './components/Icon.svelte';
 
@@ -56,6 +57,13 @@
  // The Mac app's menu follows the app's language.
  $effect(() => {desktop?.setLang(ui.lang);});
  $effect(() => {desktop?.setTheme?.(ui.theme);});
+ // Exports running in the background: their share done on the Dock icon and in the window title.
+ const exported = $derived(overall() < 0 ? -1 : Math.floor(overall() * 100));
+ const title = typeof document === 'undefined' ? '' : document.title;
+ $effect(() => {
+  desktop?.setProgress?.(exported < 0 ? -1 : exported / 100);
+  document.title = exported < 0 ? title : `${exported}% · ${title}`;
+ });
 
  /** Commands from the Mac app's menu. A shortcut the page already handled never reaches the menu,
   *  but a recent one is ignored in case it does. */

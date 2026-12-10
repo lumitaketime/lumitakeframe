@@ -46,6 +46,19 @@ test('the desktop app opens, imports photos in its workers and keeps them after 
   await page.locator('.home-settings .seg button', {hasText: '自動'}).click();
   await expect.poll(() => app.evaluate(({nativeTheme}) => nativeTheme.themeSource)).toBe('system');
   await page.keyboard.press('Escape');
+  // The app menu's About opens the app's own About sheet.
+  await app.evaluate(({Menu}) => {(Menu.getApplicationMenu()!.items[0].submenu!.items[0].click as () => void)();});
+  await expect(page.getByTestId('about')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('about')).toHaveCount(0);
+  // Export progress reaches the Dock icon's bar, and goes away after.
+  await app.evaluate(({BrowserWindow}) => {
+   const w = BrowserWindow.getAllWindows()[0], g = globalThis as unknown as {bars: number[]};
+   g.bars = []; const set = w.setProgressBar.bind(w);
+   w.setProgressBar = (v: number, o?: Electron.ProgressBarOptions) => {g.bars.push(v); set(v, o);};
+  });
+  await page.evaluate(() => {const d = (window as unknown as {lumitakeDesktop: {setProgress(v: number): void}}).lumitakeDesktop; d.setProgress(.4); d.setProgress(-1);});
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as {bars: number[]}).bars)).toEqual([.4, -1]);
 
   await page.getByRole('button', {name: '＋ 新增專案'}).first().click();
   await page.locator('.new-project input').first().fill('Desktop test');

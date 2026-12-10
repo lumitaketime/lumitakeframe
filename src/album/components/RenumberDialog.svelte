@@ -2,7 +2,9 @@
  // Delivers the photos of an album, card or slideshow as files numbered in album order, such as
  // "IMG_1234_001.jpg" or "Wedding_0001.jpg". The pattern, numbering and output are all adjustable
  // and the new names update as you type.
+ import {onDestroy} from 'svelte';
  import {store} from '../store.svelte.ts';
+ import {cancelJob, finished, jobFor, jobLabel, leftLabel, track} from '../jobs.svelte.ts';
  import {t} from '../i18n.svelte.ts';
  import type {Photo} from '../model.ts';
  import {designSequence, sequenceCsv, sequenceNames, showSequence, TOKENS, type NameOptions, type ReadOrder, type SequenceItem} from '../sequence.ts';
@@ -30,11 +32,13 @@
  let out = $state<RenumberOptions>({format: 'original', quality: .92, edge: 0, ...saved?.out});
  let csv = $state(saved?.csv ?? false);
  let folder = $state((saved?.folder ?? true) && canPickFolder());
- let running = $state(false);
- let progress = $state<{done: number; name: string} | null>(null);
+ /** These photos' export, which keeps running when the dialog is closed. */
+ const job = $derived(jobFor(from, 'photos'));
+ const running = $derived(!!job);
+ let open = true;
+ onDestroy(() => {open = false;});
  let result = $state<{count: number; fallbacks: string[]; failed: string[]; where: string} | null>(null);
  let field: HTMLInputElement | undefined = $state();
- const cancel = {cancel: false};
 
  const design = $derived(project.designs.find(d => d.id === from));
  const show = $derived(project.shows.find(s => s.id === from));
@@ -77,24 +81,32 @@
   // Ask for the folder first, while the click still counts as a user action.
   const sink = folder ? await folderSink() : zipSink(base);
   if (!sink) {store.notify(t('未選擇資料夾', 'No folder chosen')); return;}
-  running = true; result = null; cancel.cancel = false;
-  const entries = rows.map((r, i) => ({photo: r.photo, name: renamed[i]}));
+  result = null;
+  const entries = $state.snapshot(rows.map((r, i) => ({photo: r.photo, name: renamed[i]})));
   const extra = csv ? [{name: `${base}.csv`, blob: new Blob([sequenceCsv(rows.map((r, i) => ({name: renamed[i], original: r.photo.name, page: r.page, placed: r.placed})))], {type: 'text/csv'})}] : [];
+  const title = `${project.name} · ${label}`, total = entries.length, opts = $state.snapshot(out) as RenumberOptions;
   try {
-   const r = await runRenumber(project, entries, out, sink, extra, (done, name) => progress = {done, name}, cancel);
-   if (cancel.cancel) store.notify(t(`已取消，已輸出 ${r.count} 張`, `Cancelled after ${r.count} photos`));
-   result = {...r, where: folder ? t('資料夾', 'the folder') : t(' ZIP', 'a ZIP')};
+   let cancelled = false;
+   const r = await track({kind: 'photos', project: project.id, target: from, title}, async (progress, cancel) => {
+    progress(0, total);
+    const r = await runRenumber(project, entries, opts, sink, extra, (done, name) => progress(done, total, name), cancel);
+    cancelled = cancel.cancel;
+    return r;
+   });
+   if (cancelled) store.notify(t(`已取消，已輸出 ${r.count} 張`, `Cancelled after ${r.count} photos`));
+   else finished(t(`「${title}」已輸出 ${r.count} 張照片`, `"${title}": ${r.count} photos exported`));
+   if (open) result = {...r, where: folder ? t('資料夾', 'the folder') : t(' ZIP', 'a ZIP')};
   } catch (e) {
    store.notify(t('輸出失敗：', 'Export failed: ') + (e instanceof Error ? e.message : String(e)));
-  } finally {running = false; progress = null;}
+  }
  }
 </script>
 
-<div class="modal-back" role="presentation" onclick={e => {if (e.target === e.currentTarget && !running) onclose();}}>
+<div class="modal-back" role="presentation" onclick={e => {if (e.target === e.currentTarget) onclose();}}>
  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="renumber-title">
   <div class="modal-head">
    <h2 id="renumber-title">{t('依相簿順序輸出照片', 'Photos in album order')}</h2>
-   <button class="icon-btn" onclick={onclose} disabled={running} aria-label={t('關閉', 'Close')}>✕</button>
+   <button class="icon-btn" onclick={onclose} aria-label={t('關閉', 'Close')}>✕</button>
   </div>
   <p class="hint">{t('照著相簿排好的順序，把照片檔重新編號命名後輸出，例如要交付或送印的精修檔。相簿本身不受影響。', 'Exports the photo files renumbered in the order they appear in the album, for example to deliver retouched files. The album itself is unchanged.')}</p>
 
@@ -178,8 +190,9 @@
     <button class="chip" onclick={() => relink(false)}>{t('選取檔案', 'Choose files')}</button>
    </div>
   {/if}
-  {#if progress}
-   <div class="import-progress"><span>{progress.done}/{rows.length} · {progress.name}</span><progress max={rows.length} value={progress.done}></progress><button class="chip" onclick={() => cancel.cancel = true}>{t('取消', 'Cancel')}</button></div>
+  {#if job}
+   <div class="import-progress"><span>{jobLabel(job)}</span><progress max={job.total} value={job.done}></progress><button class="chip" onclick={() => cancelJob(job.id)}>{t('取消', 'Cancel')}</button></div>
+   <p class="hint">{leftLabel(job)}{leftLabel(job) ? ' · ' : ''}{t('可以關閉這個視窗繼續編輯或回到首頁。', 'You can close this to keep working or go home.')}</p>
   {/if}
   {#if result}
    <p class="hint ok">✓ {t(`已輸出 ${result.count} 張照片到${result.where}`, `Exported ${result.count} photos to ${result.where}`)}</p>
@@ -187,7 +200,7 @@
    {#if result.failed.length}<p class="hint warn">{t('以下照片無法讀取：', 'These could not be read:')} {result.failed.slice(0, 12).join(', ')}</p>{/if}
   {/if}
   <div class="modal-actions">
-   <button class="btn" onclick={onclose} disabled={running}>{t('關閉', 'Close')}</button>
+   <button class="btn" onclick={onclose}>{running ? t('在背景繼續', 'Keep it running') : t('關閉', 'Close')}</button>
    <button class="btn primary" onclick={start} disabled={running || !rows.length}>{running ? t('輸出中…', 'Exporting…') : t(`輸出 ${rows.length} 張照片`, `Export ${rows.length} photos`)}</button>
   </div>
  </div>

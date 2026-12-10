@@ -14,6 +14,7 @@
  import {sortPhotos} from '../autodesign.ts';
  import {ASPECTS, SlideImages, canEncodeVideo, drawFrame, edgeFor, exportVideo, holdAround, musicOf, recordVideo, slideAt, timeline, videoSize} from '../show.ts';
  import {download} from '../export/exporter.ts';
+ import {cancelJob, finished, jobFor, jobLabel, track} from '../jobs.svelte.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
  import {live} from '../presenter.svelte.ts';
  import Icon from './Icon.svelte';
@@ -30,7 +31,6 @@
  let playing = $state(false);
  let selected = $state<string | null>(null);
  let insertAt = $state<number | null>(null);
- let exporting = $state<{done: number; total: number; stage: string} | null>(null);
  let templateName = $state('');
  let prepared = $state(0);
  // Pictures for the preview: the screen proxies in the editor; originals at the screen's size in
@@ -40,7 +40,6 @@
   const a = ASPECTS[show.aspect], k = drawEdge / Math.min(a.w, a.h);
   return edgeFor(show, s, sources, a.w * k, a.h * k);
  }});
- const cancel = {cancel: false};
  const aspect = $derived(ASPECTS[show.aspect]);
  const view = $derived.by(() => {
   const s = Math.min(size.w / aspect.w, size.h / aspect.h);
@@ -251,18 +250,24 @@
   const tpl = store.user.showTemplates.find(x => x.id === id);
   if (tpl) store.edit(() => Object.assign(show, structuredClone(tpl.show)));
  }
+ /** The video export of this show, which keeps running when you leave it. */
+ const exporting = $derived(jobFor(show.id, 'video'));
  async function exportMp4() {
-  stop(); cancel.cancel = false;
-  exporting = {done: 0, total: 1, stage: 'prepare'};
+  if (exporting) return;
+  stop();
+  const name = `${project.name}_${show.name}`, title = `${project.name} · ${show.name}`;
   try {
    const snap = $state.snapshot(show) as Show;
    const run = canEncodeVideo() ? exportVideo : recordVideo;
-   const blob = await run(project, snap, store.user.studio, p => exporting = {...p}, cancel);
-   if (blob) download(blob, `${project.name}_${show.name}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`.replace(/[\\/:*?"<>|]+/g, '-'));
+   const blob = await track({kind: 'video', project: project.id, target: show.id, title}, (progress, cancel) =>
+    run(project, snap, store.user.studio, p => progress(p.done, p.total, p.stage), cancel));
+   if (!blob) return;
+   download(blob, `${name}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`.replace(/[\\/:*?"<>|]+/g, '-'));
+   finished(t(`「${title}」影片已輸出`, `"${title}" video exported`));
   } catch (e) {
    const msg = e instanceof Error ? e.message : String(e);
    store.notify(msg === 'video codec 4k' ? t('這台裝置無法編碼 4K 影片，請改選 1080p。', 'This device cannot encode 4K video; choose 1080p.') : t('影片輸出失敗：', 'Video export failed: ') + msg);
-  } finally {exporting = null;}
+  }
  }
  const clock2 = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
  const patterns = [['all', '每一拍', 'Every beat'], ['skip4', '跳過第 4 拍', 'Skip beat 4'], ['b13', '第 1、3 拍', 'Beats 1 & 3'], ['b24', '第 2、4 拍', 'Beats 2 & 4'], ['b12', '第 1、2 拍', 'Beats 1 & 2'], ['skip1', '跳過第 1 拍', 'Skip beat 1']] as const;
@@ -448,7 +453,8 @@
    </div>
    <p class="hint">{videoSize(show).w} × {videoSize(show).h} · 30 fps · {canEncodeVideo() ? 'MP4 (H.264)' : t('即時錄製（此瀏覽器不支援快速編碼）', 'real-time recording (fast encoding unavailable here)')}{show.res === '4k' ? t('・照片從原檔讀取', ' · photos read from originals') : ''}</p>
    {#if exporting}
-    <div class="import-progress"><span>{exporting.stage === 'prepare' ? t('準備中', 'Preparing') : exporting.stage === 'audio' ? t('編碼音樂', 'Encoding audio') : `${Math.round(exporting.done / Math.max(1, exporting.total) * 100)}%`}</span><progress max={exporting.total} value={exporting.done}></progress><button class="chip" onclick={() => cancel.cancel = true}>{t('取消', 'Cancel')}</button></div>
+    <div class="import-progress" data-testid="video-progress"><span>{jobLabel(exporting)}</span><progress max={exporting.total} value={exporting.done}></progress><button class="chip" onclick={() => cancelJob(exporting.id)}>{t('取消', 'Cancel')}</button></div>
+    <p class="hint">{t('可以離開這裡繼續編輯或回到首頁，輸出會在背景完成。', 'You can leave to keep editing or go home; it finishes in the background.')}</p>
    {:else}
     <button class="btn primary block" onclick={exportMp4} disabled={!show.slides.length}>⇩ {t('輸出 MP4', 'Export MP4')}</button>
    {/if}

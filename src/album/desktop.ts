@@ -10,6 +10,10 @@ export interface DesktopBridge {
  /** The appearance chosen in the app ('auto', 'light' or 'dark'), for the window's own parts:
   *  title bar, scroll bars, menus. Missing in Mac apps older than 1.7. */
  setTheme?(theme: string): void;
+ /** Export progress on the Dock icon, 0–1, or -1 to take it away. Missing before 1.7. */
+ setProgress?(value: number): void;
+ /** Bounces the Dock icon once when an export ends while the app is in the background. */
+ attention?(): void;
 }
 
 export const desktop: DesktopBridge | undefined = typeof window === 'undefined' ? undefined : (window as unknown as {lumitakeDesktop?: DesktopBridge}).lumitakeDesktop;
