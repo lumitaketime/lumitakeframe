@@ -7,13 +7,14 @@
   import { Icon, SearchField } from "../ui/index.js";
   import { t, i18n } from "../i18n/index.svelte.js";
   import { route, navigate } from "../lib/router.svelte.js";
-  import { CATS, resolveCat, searchSettings } from "../lib/settings.js";
+  import { CATS, resolveCat, searchSettings, settingsPath } from "../lib/settings.js";
   import { frame } from "./frame.svelte.js";
 
   let { width = 240, onpick = () => {} } = $props();
 
   let query = $state("");
-  const current = $derived(resolveCat(route.path.split("/").filter(Boolean)[1] || "") || (frame.compact ? "" : "general"));
+  const seg = $derived(route.path.split("/").filter(Boolean));
+  const current = $derived(resolveCat(seg[1] || "", seg[2] || "") || (frame.compact ? "" : "general"));
   const results = $derived(searchSettings(query, t));
   const tint = (c) => (/^gray/.test(c) ? `var(--${c})` : `var(--system-${c})`);
   const catOf = (id) => CATS.find((c) => c.id === id) || CATS[0];
@@ -22,7 +23,7 @@
 
   function open(id, sub = "", label = "") {
     frame.settingsFocus = label;
-    navigate(`/settings/${id}${sub ? `/${sub}` : ""}`);
+    navigate(settingsPath(id, sub));
     onpick();
   }
   function back() {

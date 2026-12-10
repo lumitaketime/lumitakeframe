@@ -36,7 +36,7 @@ class StorageTests(unittest.TestCase):
         by = {r["name"]: r for r in u["roots"]}
         self.assertEqual(by[self.ra["name"]]["items"], 2)
         self.assertGreater(by[self.ra["name"]]["thumb_bytes"], 0)
-        self.assertEqual(u["models"][0]["roles"], ["照片分析"])
+        self.assertIn("vision", u["models"][0]["roles"])  # 用途是代碼，介面再翻成各語言
         fps = [r[0] for r in self.conn.execute("SELECT fingerprint FROM images WHERE root_id = ?", (self.ra["id"],))]
         res = remove_root(self.conn, self.cfg, self.ra["id"])
         self.assertEqual(res["removed"], 2)
@@ -45,6 +45,25 @@ class StorageTests(unittest.TestCase):
             self.assertFalse(thumb_path(self.cfg.thumbs_dir, fp).exists())
         self.assertEqual(usage(self.conn, self.cfg)["thumbs"]["files"], 1)
         self.assertTrue((self.tmp / "a" / "1.jpg").exists())  # 照片本身還在
+
+    def test_model_roles_cover_every_job(self):
+        from lumilib.storage import model_usage, models_in_use
+
+        self.cfg.assistant_model = "qwen3.8:27b"
+        self.cfg.vision_model = "gemma4:e4b"
+        self.cfg.doc_semantic = 1
+        self.cfg.doc_embed_model = "bge-m3"
+        installed = [{"name": "gemma4:e4b", "size": 1}, {"name": "qwen3.8:27b", "size": 2}, {"name": "bge-m3:latest", "size": 3},
+                     {"name": "llava:7b", "size": 4}]
+        roles = {m["name"]: m["roles"] for m in model_usage(self.cfg, installed)}
+        self.assertIn("vision", roles["gemma4:e4b"])
+        self.assertEqual(roles["qwen3.8:27b"][0], "assistant")
+        self.assertEqual(roles["bge-m3:latest"], ["doc_embed"])
+        self.assertEqual(roles["llava:7b"], [])  # 沒用到的模型：可以刪掉省空間
+        self.cfg.assistant_provider = "claude"  # 助理改用雲端：這台電腦上的模型就不是助理在用
+        self.assertNotIn("assistant", models_in_use(self.cfg, list(roles)))
+        for m in model_usage(self.cfg, installed):
+            self.assertTrue(all(r.isascii() for r in m["roles"]))  # 不寫死中文
 
     def test_clean_orphans(self):
         stray = thumb_path(self.cfg.thumbs_dir, "ffffffffffffffff")

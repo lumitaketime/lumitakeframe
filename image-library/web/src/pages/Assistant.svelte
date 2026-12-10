@@ -318,20 +318,20 @@
       <div>
         <h1 class="mac-title-2">{t("ai.title")}</h1>
         <!-- 模型名稱、權限等級是技術細節：收在「助理設定」裡，這裡只留一個入口 -->
-        <p class="mac-callout sub">{t("ai.lead")} {#if st}<a class="model" href="/settings/assistant" title={`${st.service ? `${st.service} · ` : ""}${st.model}`}
-          onclick={(e) => { e.preventDefault(); navigate("/settings/assistant"); }}>{t("ai.settingsLink")}</a>{/if}</p>
+        <p class="mac-callout sub">{t("ai.lead")} {#if st}<a class="model" href="/settings/ai/assistant" title={`${st.service ? `${st.service} · ` : ""}${st.model}`}
+          onclick={(e) => { e.preventDefault(); navigate("/settings/ai/assistant"); }}>{t("ai.settingsLink")}</a>{/if}</p>
       </div>
     </header>
 
     {#if st?.remote}
       <p class="remote mac-callout"><Icon name="exclamation-triangle" size={13} />{t("ai.remoteBanner", { host: hostOf(st.url), content: st.cloud_content && st.permission >= 2 ? t("ai.remoteContent") : t("ai.remoteNoContent") })}
-        <a href="/settings/assistant" onclick={(e) => { e.preventDefault(); navigate("/settings/assistant"); }}>{t("ai.changeModel")}</a></p>
+        <a href="/settings/ai/assistant" onclick={(e) => { e.preventDefault(); navigate("/settings/ai/assistant"); }}>{t("ai.changeModel")}</a></p>
     {/if}
     {#if st && !ready}
       <section class="setup mac-body" aria-live="polite">
         {#if st.provider !== "ollama"}
           <p><b>{st.message}</b></p>
-          <div class="acts"><Button variant="borderedProminent" onclick={() => navigate("/settings/assistant")}>{t("ai.changeModel")}</Button></div>
+          <div class="acts"><Button variant="borderedProminent" onclick={() => navigate("/settings/ai/assistant")}>{t("ai.changeModel")}</Button></div>
         {:else if !st.ollama}
           <p><b>{st.installed ? t("ai.setup.ollamaOff") : t("ai.setup.noOllama")}</b></p>
           <p class="sub mac-callout">{t("ai.setup.ollamaHint")}</p>

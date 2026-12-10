@@ -1,7 +1,8 @@
 <script>
   /**
-   * 設定：左邊分類、右邊內容（手冊「設定」）。一般、目錄、掃描、文字與搜尋是檔案目錄的設定；
-   * 改了就生效，不需要按「儲存」。所有設定與資料都在這台電腦上，不上傳。
+   * 設定：左邊分類、右邊內容（手冊「設定」）。改了就生效，不需要按「儲存」。所有設定與資料都在這台電腦上，不上傳。
+   * 分類：一般、目錄與備份、掃描、搜尋、AI（模型、助理、照片描述、讀懂文件、進階）、分類、照片、手機與分享、關於。
+   * AI 的模型只在「AI → 模型」裡選；舊網址（改版前的分類、照片圖庫的設定）會換成新的位置。
    */
   import { Alert, Button, Checkbox, Icon, List, ListRow, PopUpButton, ProgressIndicator, RadioGroup, SegmentedControl, Toggle } from "../ui/index.js";
   import PhotoAiSettings from "../views/PhotoAiSettings.svelte";
@@ -9,9 +10,10 @@
   import PhotoSearchSettings from "../views/PhotoSearchSettings.svelte";
   import PhotoOrganizeSettings from "../views/PhotoOrganizeSettings.svelte";
   import PhotoLookSettings from "../views/PhotoLookSettings.svelte";
-  import PhotoAdvancedSettings from "../views/PhotoAdvancedSettings.svelte";
+  import AiAdvancedSettings from "../views/AiAdvancedSettings.svelte";
+  import AiModels from "../views/AiModels.svelte";
+  import UnderstandSettings from "../views/UnderstandSettings.svelte";
   import AboutPane from "../views/AboutPane.svelte";
-  import StoragePanel from "../components/StoragePanel.svelte";
   import CatalogLocation from "../views/CatalogLocation.svelte";
   import CatalogBackup from "../views/CatalogBackup.svelte";
   import SyncSettings from "../views/SyncSettings.svelte";
@@ -19,27 +21,29 @@
   import ClassifySettings from "../views/ClassifySettings.svelte";
   import PhoneSettings from "../views/PhoneSettings.svelte";
   import ShareLinksSettings from "../views/ShareLinksSettings.svelte";
-  import QuickLookTimes from "../views/QuickLookTimes.svelte";
-  import OllamaSetup from "../views/OllamaSetup.svelte";
-  import ModelCompare from "../views/ModelCompare.svelte";
-  import ModelUpdates from "../views/ModelUpdates.svelte";
   import { api } from "../lib/api.js";
   import SemanticSettings from "../views/SemanticSettings.svelte";
   import { loadSettings, saveSetting, loadStorage, resetText } from "../data/settings.js";
   import { loadTextStatus, startExtract, startOcr, stopJob } from "../data/find.svelte.js";
   import { setFrame, frame } from "../shell/frame.svelte.js";
-  import { CATS, OLD } from "../lib/settings.js";
+  import { CATS, AI_TABS, resolve, settingsPath } from "../lib/settings.js";
   import { tick } from "svelte";
   import { t, i18n, LOCALES, setLocale, formatNumber, formatBytes, formatDuration, paren, joinList } from "../i18n/index.svelte.js";
-  import { app, toast, refresh, isMacApp } from "../lib/state.svelte.js";
+  import { app, toast, refresh } from "../lib/state.svelte.js";
   import { route, navigate } from "../lib/router.svelte.js";
 
   let { section = "" } = $props();
 
   const sub = $derived(route.path.split("/").filter(Boolean)[2] || "");
-  const mapped = $derived(OLD[section] || null);
-  const current = $derived(mapped ? mapped[0] : CATS.some((c) => c.id === section) ? section : "");
-  const photoTab = $derived((mapped && mapped[0] === "photos" ? mapped[1] : sub) || "ai");
+  const resolved = $derived(resolve(section, sub));
+  const current = $derived(resolved[0]);
+  const aiTab = $derived(resolved[1] || AI_TABS[0]);
+  // 舊網址或多餘的分頁名稱：換成新的網址（書籤、待辦裡的連結都還能用）
+  $effect(() => {
+    if (!section || !current) return;
+    const want = settingsPath(current, resolved[1]);
+    if (want !== route.path) navigate(want, { replace: true });
+  });
   let width = $state(1200);
   // 分類清單：平常在左邊的「設定側邊欄」（shell/SettingsSidebar）；側邊欄收起或視窗太窄時，才放在頁面裡
   const inlineCats = $derived(frame.compact || !frame.sidebar);
@@ -103,7 +107,7 @@
   $effect(() => {
     app.refreshKey;
     if (shown === "catalog") loadStorage().then((d) => (storage = d)).catch(() => {});
-    if (shown === "catalog" || shown === "text") loadTextStatus().then((d) => (text = d)).catch(() => {});
+    if (shown === "catalog" || shown === "search") loadTextStatus().then((d) => (text = d)).catch(() => {});
   });
   const textJob = $derived(app.server?.jobs?.active?.find((j) => j.kind === "extract" || j.kind === "ocr") || null);
   $effect(() => {
@@ -156,7 +160,7 @@
 
   const local = $derived(!!app.server?.local);
   const isMac = $derived(app.server?.platform === "darwin");
-  const go = (id) => navigate(`/settings/${id}`);
+  const go = (id) => navigate(settingsPath(id));
   let spot = $state(null);
   async function rebuildSpotlight() {
     try {
@@ -189,7 +193,7 @@
   {/if}
 
   {#if shown}
-  <div class="pane" class:wide={shown === "photos" || shown === "system" || shown === "about"} bind:this={paneEl}>
+  <div class="pane" bind:this={paneEl}>
     {#if narrow}<div class="back"><Button variant="borderless" icon="chevron-left" onclick={() => navigate("/settings")}>{t("nav.settings")}</Button></div>{/if}
     {#if cat}
       <header class="hero">
@@ -314,7 +318,7 @@
         <ListRow title={t("nav.scanProgress")} subtitle={t("set.scan.log")} icon="clock" accessory="disclosure" onclick={() => navigate("/activity")} />
       </List>
 
-    {:else if shown === "text"}
+    {:else if shown === "search"}
       <List header={t("set.lang.title")} footer={t("set.lang.footer")}>
         <ListRow title={t("set.lang.builtin")} subtitle={t("set.lang.builtinHint")} icon="checkmark" iconTint="green" />
         {#each PACKS as code (code)}
@@ -350,8 +354,6 @@
         {/if}
       </List>
 
-      <SemanticSettings {settings} {set} />
-
       <List header={t("set.text.formats")} footer={t("set.text.formatsLater")}>
         {#each FORMATS as f (f)}
           <ListRow title={t(`set.fmt.${f}`)} subtitle={t(`set.fmt.${f}.ext`)} detail={f === "mac" && !isMac ? t("set.fmt.macOnly") : ""} />
@@ -378,14 +380,29 @@
         </List>
       {/if}
 
+      <SemanticSettings {settings} {set} />
+      <PhotoSearchSettings {settings} {set} />
+
       <List header={t("set.text.reset")} footer={t("set.text.resetHint")}>
         <ListRow title={t("set.text.resetAll")}>
           {#snippet trailing()}<Button size="small" variant="bordered" disabled={!!textJob} onclick={() => (confirmReset = true)}>{t("set.text.resetButton")}</Button>{/snippet}
         </ListRow>
       </List>
 
-    {:else if shown === "assistant"}
-      <AssistantSettings {settings} {set} />
+    {:else if shown === "ai"}
+      <SegmentedControl value={aiTab} onchange={(v) => navigate(settingsPath("ai", v), { replace: true })} ariaLabel={t("set.cat.ai")}
+        segments={AI_TABS.map((v) => ({ value: v, label: t(`set.ai.tab.${v}`) }))} />
+      {#if aiTab === "models"}
+        <AiModels {settings} {set} />
+      {:else if aiTab === "assistant"}
+        <AssistantSettings {settings} {set} />
+      {:else if aiTab === "photos"}
+        <PhotoAiSettings {settings} {set} />
+      {:else if aiTab === "docs"}
+        <UnderstandSettings {settings} {set} />
+      {:else}
+        <AiAdvancedSettings {settings} {set} />
+      {/if}
 
     {:else if shown === "classify"}
       <ClassifySettings {settings} {set} />
@@ -399,32 +416,16 @@
           </ListRow>
         </List>
       {/if}
-      <SegmentedControl value={photoTab} onchange={(v) => navigate(`/settings/photos/${v}`, { replace: true })} ariaLabel={t("set.cat.photos")}
-        segments={["ai", "recog", "search", "organize", "library"].map((v) => ({ value: v, label: t(`set.photos.${v}`) }))} />
-      {#if photoTab === "ai"}
-        <OllamaSetup showRunning={false} />
-        <PhotoAiSettings {settings} {set} />
-        <ModelUpdates />
-        <ModelCompare />
-      {:else if photoTab === "recog"}
-        <PhotoFaceSettings {settings} {set} />
-      {:else if photoTab === "search"}
-        <PhotoSearchSettings {settings} {set} />
-      {:else if photoTab === "organize"}
-        <PhotoOrganizeSettings {settings} {set} />
-      {:else}
-        <PhotoLookSettings {settings} {set} />
-      {/if}
+      <PhotoLookSettings {settings} {set} />
+      <PhotoOrganizeSettings {settings} {set} />
+      <PhotoFaceSettings {settings} {set} />
 
-    {:else if shown === "system"}
+    {:else if shown === "share"}
       <PhoneSettings />
       {#if app.server?.local}<ShareLinksSettings />{/if}
-      <div class="legacy"><StoragePanel /></div>
-      <PhotoAdvancedSettings {settings} {set} />
 
     {:else if shown === "about"}
       <AboutPane />
-      {#if isMacApp}<QuickLookTimes />{/if}
     {/if}
   </div>
   {/if}
@@ -457,12 +458,10 @@
   @keyframes set-flash { 0%, 40% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 55%, transparent); } 100% { box-shadow: 0 0 0 3px transparent; } }
   .cats { position: sticky; top: var(--space-4); }
   .pane { min-width: 0; max-width: 680px; display: flex; flex-direction: column; gap: var(--space-5); }
-  .pane.wide { max-width: 980px; }
   h1 { margin: 0; color: var(--label-primary); }
   .pad { padding: var(--space-2) var(--space-3); }
   .job { display: inline-flex; align-items: center; gap: var(--space-2); }
   .err { margin: 0; color: var(--system-red); display: flex; align-items: center; gap: var(--space-2); }
-  .legacy { min-width: 0; }
   .back { display: flex; margin-left: calc(-1 * var(--space-3)); }
   .backdrop { position: fixed; inset: 0; z-index: 320; display: flex; align-items: center; justify-content: center; background: var(--media-scrim-light); }
 </style>

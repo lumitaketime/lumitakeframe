@@ -242,11 +242,12 @@ def check(conn: sqlite3.Connection, home: Path, fetch=None) -> dict:
     fetch = fetch or http_get
     old = load_state(conn)
     st = {**old, "tried_at": _now()}
-    errors = []
+    errors, failed = [], []  # errors 是技術細節（記錄用）；failed 是哪一步沒成功，介面用它顯示白話說明
     try:
         st["feed"] = _check_feed(home, fetch)
     except Exception as exc:  # noqa: BLE001  網路斷了、GitHub 連不上：繼續用原本的清單
         errors.append(f"推薦清單：{_describe(exc)}")
+        failed.append("feed")
     try:
         st["discovered"] = _discover(fetch, old)
         st["live_sizes"] = _live_sizes(fetch)
@@ -256,8 +257,10 @@ def check(conn: sqlite3.Connection, home: Path, fetch=None) -> dict:
             st["seen"] = sorted(set(st.get("seen") or []) | {d["name"] for d in st["discovered"]})
     except Exception as exc:  # noqa: BLE001  Ollama 網站改版或連不上：保留上次的結果
         errors.append(f"Ollama 網站：{_describe(exc)}")
+        failed.append("ollama")
     st["ok"] = not errors
     st["errors"] = errors
+    st["failed"] = failed
     if not errors:
         st["checked_at"] = st["tried_at"]
     if "known" not in st:
@@ -314,6 +317,7 @@ def public(st: dict, ram_gb: int, installed_names: list[str], auto: bool) -> dic
         "tried_at": st.get("tried_at"),
         "ok": st.get("ok"),
         "errors": st.get("errors") or [],
+        "failed": st.get("failed") or [],
         "discovered": discovered,
         "fresh": sorted(new),
     }
@@ -328,7 +332,7 @@ def reminder(conn: sqlite3.Connection) -> dict | None:
     more = f" 等 {len(items)} 個" if len(items) > 3 else ""
     return {"key": "models:" + ",".join(sorted(i["name"] for i in items))[:180], "kind": "models", "level": "info", "icon": "sparkles",
             "text": f"有新的 AI 模型可以試：{names}{more}。可以先用你自己的照片實測比較，再決定要不要換。",
-            "href": "/settings/photos/ai"}
+            "href": "/settings/ai"}
 
 
 def wait_seconds(st: dict) -> float:

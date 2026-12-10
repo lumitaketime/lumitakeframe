@@ -125,8 +125,8 @@
   const items = $derived(result ? (showAll ? result.items : result.items.slice(0, 4)) : []);
 </script>
 
-<div class="anchor" bind:this={anchor}></div>
 {#if models?.ollama_ok}
+<div class="cmp" bind:this={anchor}>
   <List header={t("cmp.title")} footer={t("cmp.footer")}>
     {#if vision.length < 2}
       <ListRow title={t("cmp.needTwo")} subtitle={suggestInfo && !hasSuggest ? t("cmp.suggest", { model: SUGGEST, size: `${suggestInfo.size_gb} GB` }) : ""}>
@@ -206,6 +206,7 @@
       {/if}
     </section>
   {/if}
+</div>
 {/if}
 
 {#if confirmPull && suggestInfo}
@@ -218,7 +219,7 @@
 {/if}
 
 <style>
-  .anchor { scroll-margin-top: var(--space-6); }
+  .cmp { display: flex; flex-direction: column; gap: var(--space-5); scroll-margin-top: var(--space-6); }
   .backdrop { position: fixed; inset: 0; z-index: 320; display: flex; align-items: center; justify-content: center; background: var(--media-scrim-light); }
   .pad { padding: var(--space-2) var(--space-4) var(--space-3); }
   .acts { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }

@@ -1,5 +1,8 @@
 <script>
-  /** 設定 → 關於：名稱、版本、作者與聯絡方式、使用條款、第三方元件與資料的授權。 */
+  /**
+   * 設定 → 關於：名稱、版本、作者與聯絡方式、使用條款、第三方元件與資料的授權；
+   * 「技術資訊」（附加工具有沒有裝、資料放在哪裡）平常收起來，回報問題時才需要。
+   */
   import { Button, List, ListRow } from "../ui/index.js";
   import Wordmark from "../components/Wordmark.svelte";
   import { ABOUT, THIRD_PARTY } from "../lib/about.js";
@@ -9,6 +12,8 @@
 
   const licenseUrl = $derived(ABOUT.license.url[i18n.locale] || ABOUT.license.url.en);
   let showThird = $state(false);
+  let showTech = $state(false);
+  const tools = $derived(app.server?.tools ? [["exiftool", "padv.tool.exiftool"], ["ffmpeg", "padv.tool.ffmpeg"], ["heif", "padv.tool.heif"]] : []);
 </script>
 
 <div class="head">
@@ -39,6 +44,17 @@
     {/each}
   {:else}
     <ListRow title={t("about.thirdShow", { n: THIRD_PARTY.length })} accessory="disclosure" onclick={() => (showThird = true)} />
+  {/if}
+</List>
+
+<List header={t("about.tech")} footer={showTech ? t("padv.toolsFooter") : ""}>
+  {#if showTech}
+    {#each tools as [key, label] (key)}
+      <ListRow title={t(label)} detail={app.server.tools[key] ? t("padv.tool.ok") : t("padv.tool.missing")} />
+    {/each}
+    {#if app.server?.home}<ListRow title={t("padv.home")} subtitle={app.server.home} />{/if}
+  {:else}
+    <ListRow title={t("about.techShow")} accessory="disclosure" onclick={() => (showTech = true)} />
   {/if}
 </List>
 

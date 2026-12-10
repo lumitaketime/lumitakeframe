@@ -82,7 +82,7 @@
   {#if people && !people.length}
     <div class="empty">
       <h2>{t("ppl.empty")}</h2>
-      <p>{t("ppl.emptyHint")} <a href="/settings/photos/recog" use:link>{t("ppl.emptyLink")}</a></p>
+      <p>{t("ppl.emptyHint")} <a href="/settings/photos" use:link>{t("ppl.emptyLink")}</a></p>
     </div>
   {/if}
   {#each [[t("ppl.named"), named], [t("ppl.unnamed", { n: formatNumber(unnamed.length) }), unnamed]] as [title, list] (title)}

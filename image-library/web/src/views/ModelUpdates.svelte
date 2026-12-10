@@ -113,7 +113,7 @@
       {/snippet}
     </ListRow>
     {#if feed.errors.length}
-      <ListRow title={t("mf.lastFailed")} subtitle={joinList(feed.errors)} icon="exclamation-triangle" iconTint="orange" />
+      <ListRow title={t("mf.lastFailed")} subtitle={feed.failed?.length ? `${joinList(feed.failed.map((k) => t(`mf.failed.${k}`)))}${t("mf.failedHint")}` : joinList(feed.errors)} icon="exclamation-triangle" iconTint="orange" />
     {/if}
   </List>
 

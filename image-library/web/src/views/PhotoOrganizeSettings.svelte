@@ -1,6 +1,6 @@
 <script>
   /**
-   * 設定 → 照片 → 整理與疊放：星等列、自動疊放（RAW＋JPEG、連拍），以及「空間與重複」裡照片工具的判定標準。
+   * 設定 → 照片 → 整理與疊放：星等列（打開「攝影師工具」才出現）、自動疊放（RAW＋JPEG、連拍），以及「空間與重複」裡照片工具的判定標準。
    * 星等、顏色標籤只存在目錄裡，不會改動硬碟上的檔案（核心原則七）；這些判斷全部在這台電腦上計算，不用 AI。
    */
   import { List, ListRow, PopUpButton, Toggle } from "../ui/index.js";
@@ -23,11 +23,13 @@
 </script>
 
 {#if settings}
-  <List header={t("porg.rating")} footer={t("porg.ratingFooter")}>
-    <ListRow title={t("porg.ratingBar")} subtitle={t("porg.ratingBarHint")}>
-      {#snippet trailing()}<Toggle checked={!!settings.viewer_rating_bar} onchange={(v) => set("viewer_rating_bar", v ? 1 : 0)} aria-label={t("porg.ratingBar")} />{/snippet}
-    </ListRow>
-  </List>
+  {#if settings.pro_tools}
+    <List header={t("porg.rating")} footer={t("porg.ratingFooter")}>
+      <ListRow title={t("porg.ratingBar")} subtitle={t("porg.ratingBarHint")}>
+        {#snippet trailing()}<Toggle checked={!!settings.viewer_rating_bar} onchange={(v) => set("viewer_rating_bar", v ? 1 : 0)} aria-label={t("porg.ratingBar")} />{/snippet}
+      </ListRow>
+    </List>
+  {/if}
 
   <List header={t("porg.stack")} footer={t("porg.stackFooter")}>
     <ListRow title={t("porg.stackOn")} subtitle={t("porg.stackHint")}>

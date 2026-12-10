@@ -638,9 +638,9 @@ def suggestions(conn: sqlite3.Connection, ocr_scope: str = "scans") -> list[dict
     try:
         text = extract_plan(conn)
         if text["todo"]["files"]:
-            out.append({"key": "unread", "files": text["todo"]["files"], "href": "/settings/text"})
+            out.append({"key": "unread", "files": text["todo"]["files"], "href": "/settings/search"})
         if text["errors"] > 20:
-            out.append({"key": "failed", "files": text["errors"], "href": "/settings/text"})
+            out.append({"key": "failed", "files": text["errors"], "href": "/settings/search"})
     except Exception:  # noqa: BLE001
         pass
     now = time.time()

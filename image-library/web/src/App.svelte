@@ -94,7 +94,7 @@
     const to = page === "tools" ? (seg[1] === "screens" ? "/screenshots" : seg[1] === "duplicates" ? "/duplicates?tab=similar" : "/duplicates?tab=large")
       : page === "search" ? `/find${route.query.q ? `?q=${encodeURIComponent(route.query.q)}` : ""}`
       : page === "people" && !app.server?.ui?.face_enabled && app.server ? "/"
-      : page === "welcome" && (route.query.step === "ollama" || route.query.step === "model") ? "/settings/photos/ai"
+      : page === "welcome" && (route.query.step === "ollama" || route.query.step === "model") ? "/settings/ai"
       : MOVED[page];
     if (to) navigate(to, { replace: true });
   });
@@ -111,7 +111,7 @@
           : page === "pending" ? t("nav.pending")
           : page === "activity" ? t("nav.activity")
           : page === "drives" ? t("nav.drives")
-          : page === "settings" ? (resolveCat(seg[1] || "") ? t(`set.cat.${resolveCat(seg[1])}`) : t("nav.settings"))
+          : page === "settings" ? (resolveCat(seg[1] || "", seg[2] || "") ? t(`set.cat.${resolveCat(seg[1], seg[2] || "")}`) : t("nav.settings"))
             : page === "search" || page === "find" ? t("nav.search") : page === "assistant" ? t("nav.assistant") : "");
 
   // 側邊欄寬度：拖曳右邊緣，或聚焦後用左右方向鍵（200–320）

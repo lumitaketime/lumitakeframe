@@ -1,29 +1,30 @@
 <script>
   /**
-   * 設定 → 照片 → AI 分析：照片的 AI 描述（看照片的模型在這台電腦上執行，照片不上傳）。
+   * 設定 → AI → 照片描述：照片的 AI 描述（看照片的模型在這台電腦上執行，照片不上傳）。
    * - 進度：照片、已分析、待分析、失敗；正在做的工作；開始分析、用一張照片試試看
    * - 什麼時候分析：隨時、依排程（星期、時段、接電源、閒置、電量）、每次先問
-   * - 看照片的模型：預設「自動」（已下載、這台跑得動、品質最好的；推薦清單更新後自動換），也可以自己選
-   * - 已下載的模型（可以刪掉釋放空間）、語意搜尋用的向量模型（選用）
+   * - 描述的方式：詳細或快速、用哪種語言、照片縮到多大再看（用哪個模型在「AI → 模型」裡選）
+   * - 清除某顆硬碟的 AI 描述（重新描述用）：本人自己加的關鍵字、備註、星等不受影響
    * AI 的描述只是建議，本人可以修正（核心原則八）。
    */
-  import { Button, List, ListRow, PopUpButton, RadioGroup, SegmentedControl, TextField, Toggle } from "../ui/index.js";
+  import { Button, List, ListRow, PopUpButton, RadioGroup, SegmentedControl, Toggle } from "../ui/index.js";
   import JobRows from "./JobRows.svelte";
-  import { loadModels } from "../data/settings.js";
-  import { deleteOllamaModel, loadSchedule, startJob, testPhotoAi } from "../data/photoSettings.js";
-  import { t, i18n, colon, formatBytes, formatNumber, formatWeekday, joinList } from "../i18n/index.svelte.js";
+  import { api } from "../lib/api.js";
+  import { loadSchedule, startJob, testPhotoAi } from "../data/photoSettings.js";
+  import { t, formatNumber, formatWeekday, joinList } from "../i18n/index.svelte.js";
   import { app, refresh, toast } from "../lib/state.svelte.js";
   import { confirm } from "../lib/actions.js";
 
   let { settings, set } = $props();
 
   const s = $derived(app.server);
-  let models = $state(null);
   let schedule = $state(null);
+  let drives = $state([]); // 每顆硬碟有幾張照片已經有 AI 描述
+  const loadDrives = () => api("/api/storage/analysis", { quiet: true }).then((d) => (drives = d)).catch(() => {});
   $effect(() => {
     app.refreshKey;
-    loadModels().then((d) => (models = d)).catch(() => {});
     loadSchedule().then((d) => (schedule = d)).catch(() => {});
+    loadDrives();
   });
 
   async function run(kind, extra = {}, message = "") {
@@ -95,74 +96,17 @@
   const nowText = $derived(!schedule || sched.mode !== "schedule" ? "" : schedule.ok ? t("pai.when.nowOk")
     : t(`pai.when.block.${schedule.code || "window"}`, schedule.params || {}));
 
-  // ---- 看照片的模型 ----
-  const machine = $derived(models?.machine || null);
-  const recommended = $derived((models?.recommended || []).filter((m) => m.kind === "vision"));
-  const embeds = $derived((models?.recommended || []).filter((m) => m.kind === "embed"));
-  const installed = $derived(models?.installed || []);
-  const same = (a, b) => {
-    const n = (x) => (x.includes(":") ? x : `${x}:latest`);
-    return !!a && !!b && n(a) === n(b);
-  };
-  const isInstalled = (name) => installed.some((m) => same(m.name, name));
-  const chosen = $derived(settings?.vision_model || ""); // 空白＝自動
-  const autoPick = $derived(models?.active?.vision_pick || "");
-  const current = $derived(chosen || autoPick);
-  const badge = (m) => [m.name === autoPick ? t("set.ai.badge.best") : m.fit === "too_big" ? t("set.ai.badge.slow") : m.fit === "tight" ? t("set.ai.badge.tight") : "",
-    m.verified === false ? t("set.ai.badge.untested") : ""].filter(Boolean).join(" · ");
-  const options = $derived.by(() => {
-    const out = [{ value: "", label: autoPick ? t("pai.model.autoNow", { model: autoPick }) : t("pai.model.auto") }];
-    const rank = { good: 0, tight: 1, too_big: 2 };
-    // 跑得順的在前，同樣跑得順的品質好的在前（依推薦清單的評分）
-    for (const m of [...recommended].sort((a, b) => (rank[a.fit] ?? 3) - (rank[b.fit] ?? 3) || b.quality - a.quality || b.speed - a.speed)) {
-      out.push({ value: m.name, label: [m.name, `${m.size_gb} GB`, badge(m), m.installed ? t("set.ai.installed") : ""].filter(Boolean).join(" · ") });
-    }
-    for (const m of installed) {
-      if (!out.some((o) => same(o.value, m.name)) && !embeds.some((e) => same(e.name, m.name))) out.push({ value: m.name, label: `${m.name} · ${t("set.ai.installed")}` });
-    }
-    if (chosen && !out.some((o) => o.value === chosen)) out.push({ value: chosen, label: chosen });
-    return out;
-  });
-  const info = $derived(recommended.find((m) => same(m.name, current)));
-  const note = $derived((i18n.locale === "en" && info?.note_en) || info?.note || "");
-  const fitText = $derived.by(() => {
-    if (!chosen) return t("pai.model.autoHint");
-    if (!info || !machine?.ram_gb) return "";
-    return t(`set.ai.fit.${info.fit}`, { ram: machine.ram_gb, need: info.min_ram, pick: autoPick });
-  });
-  const pulling = (name) => (s?.jobs?.active || []).find((j) => j.kind === "pull" && same(j.model, name)) || null;
-  const pullText = (j) => (j?.total ? `${Math.round((j.done / j.total) * 100)}%` : "");
-
-  async function chooseModel(v) {
-    await set("vision_model", v);
-    toast(v ? t("pai.model.using", { model: v }) : t("pai.model.usingAuto"));
-    refresh();
-  }
-  function download(name) {
-    run("pull", { model: name }, t("pai.model.downloading", { model: name }));
-  }
-  async function remove(name) {
-    if (!(await confirm(t("pai.installed.deleteTitle", { model: name }), t("pai.installed.deleteMessage"), { ok: t("pai.installed.delete"), danger: true }))) return;
+  // ---- 清除某顆硬碟的 AI 描述（照片回到「待分析」；本人加的關鍵字與備註另外存，不受影響） ----
+  async function clearDrive(d) {
+    if (!(await confirm(t("stor.clearTitle", { name: d.name }), t("stor.clearMsg", { n: formatNumber(d.analyzed) }), { ok: t("stor.clearOk"), danger: true }))) return;
     try {
-      await deleteOllamaModel(name);
-      models = await loadModels();
+      const res = await api("/api/storage/clear-analysis", { body: { root_id: d.id } });
+      toast(t("stor.cleared", { n: formatNumber(res.cleared) }));
+      loadDrives();
+      refresh();
     } catch (e) {
       toast(e.message, "error");
     }
-  }
-  let custom = $state("");
-
-  // ---- 語意搜尋（向量模型） ----
-  const embed = $derived(settings?.embed_model || "");
-  const embedOptions = $derived([
-    { value: "", label: t("pai.embed.off") },
-    ...embeds.map((m) => ({ value: m.name, label: [m.name, `${m.size_gb} GB`, m.installed ? t("set.ai.installed") : ""].filter(Boolean).join(" · ") })),
-    ...(embed && !embeds.some((m) => same(m.name, embed)) ? [{ value: embed, label: embed }] : []),
-  ]);
-  async function chooseEmbed(v) {
-    await set("embed_model", v);
-    if (v && isInstalled(v)) run("embed");
-    refresh();
   }
 </script>
 
@@ -279,21 +223,7 @@
     </ListRow>
   </List>
 
-  <List header={t("pai.model")} footer={note}>
-    <ListRow title={t("pai.model")} subtitle={fitText}>
-      {#snippet trailing()}<PopUpButton value={chosen} onchange={chooseModel} {options} menuWidth={400} />{/snippet}
-    </ListRow>
-    {#if models && !models.ollama_ok}
-      <ListRow title={t("oll.needFirst")} icon="exclamation-triangle" iconTint="orange" />
-    {:else if current && pulling(current)}
-      <ListRow title={t("ai.setup.downloading", { model: current })} detail={pullText(pulling(current))} />
-    {:else if models && current && !isInstalled(current)}
-      <ListRow title={t("ai.setup.noModel", { model: current })}>
-        {#snippet trailing()}<Button size="small" variant="borderedProminent" icon="arrow-down" onclick={() => download(current)}>{t("ai.setup.download")}</Button>{/snippet}
-      </ListRow>
-    {:else if models && current}
-      <ListRow title={t("set.ai.ready")} icon="checkmark" iconTint="green" />
-    {/if}
+  <List header={t("aip.how")} footer={t("aip.howFooter")}>
     <ListRow title={t("pai.detail")} subtitle={settings.analysis_detail === "fast" ? t("pai.detail.fastHint") : t("pai.detail.standardHint")}>
       {#snippet trailing()}<SegmentedControl value={settings.analysis_detail === "fast" ? "fast" : "standard"} onchange={(v) => set("analysis_detail", v)} ariaLabel={t("pai.detail")}
         segments={[{ value: "standard", label: t("pai.detail.standard") }, { value: "fast", label: t("pai.detail.fast") }]} />{/snippet}
@@ -308,37 +238,13 @@
     </ListRow>
   </List>
 
-  {#if models?.ollama_ok}
-    <List header={t("pai.installed")} footer={t("pai.installedFooter")}>
-      {#each installed as m (m.name)}
-        {@const inUse = same(m.name, current) || same(m.name, embed)}
-        <ListRow title={m.name} subtitle={inUse ? t("pai.installed.inUse") : ""} detail={[m.parameter_size, formatBytes(m.size)].filter(Boolean).join(" · ")}>
-          {#snippet trailing()}<Button size="small" variant="borderless" icon="trash" iconOnly disabled={inUse} aria-label={t("pai.installed.deleteTitle", { model: m.name })}
-            onclick={() => remove(m.name)} />{/snippet}
+  {#if drives.some((d) => d.analyzed)}
+    <List header={t("aip.clear")} footer={t("aip.clearFooter")}>
+      {#each drives.filter((d) => d.analyzed) as d (d.id)}
+        <ListRow title={d.name} subtitle={t("aip.clearCount", { n: formatNumber(d.analyzed) })}>
+          {#snippet trailing()}<Button size="small" variant="bordered" onclick={() => clearDrive(d)}>{t("aip.clearButton")}</Button>{/snippet}
         </ListRow>
-      {:else}
-        <ListRow title={t("pai.installed.none")} />
       {/each}
-      <div class="pad fields">
-        <TextField label={t("pai.custom")} bind:value={custom} placeholder="" hint={t("pai.customHint")} />
-        <div class="acts">
-          <Button size="small" variant="bordered" disabled={!custom.trim()} onclick={() => download(custom.trim())}>{t("ai.setup.download")}</Button>
-          <Button size="small" variant="bordered" disabled={!custom.trim()} onclick={() => chooseModel(custom.trim())}>{t("pai.use")}</Button>
-        </div>
-      </div>
-    </List>
-
-    <List header={t("pai.embed")} footer={t("pai.embedFooter")}>
-      <ListRow title={t("pai.embed.model")}>
-        {#snippet trailing()}<PopUpButton value={embed} onchange={chooseEmbed} options={embedOptions} menuWidth={320} />{/snippet}
-      </ListRow>
-      {#if embed && pulling(embed)}
-        <ListRow title={t("ai.setup.downloading", { model: embed })} detail={pullText(pulling(embed))} />
-      {:else if embed && !isInstalled(embed)}
-        <ListRow title={t("ai.setup.noModel", { model: embed })}>
-          {#snippet trailing()}<Button size="small" variant="borderedProminent" icon="arrow-down" onclick={() => download(embed)}>{t("ai.setup.download")}</Button>{/snippet}
-        </ListRow>
-      {/if}
     </List>
   {/if}
 {/if}
@@ -346,7 +252,6 @@
 <style>
   .pad { padding: var(--space-2) var(--space-3); }
   .acts { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-  .fields { display: flex; flex-direction: column; gap: var(--space-2); }
   .presets { display: flex; gap: var(--space-1); padding-top: 0; }
   .result { color: var(--label-primary); }
   .result p { margin: 0 0 var(--space-1); }

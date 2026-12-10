@@ -146,6 +146,30 @@ def register(app, ctx):
         finally:
             c.close()
 
+    @app.get("/api/models/disk")
+    def models_on_disk():
+        """設定 → AI → 模型：這台電腦上所有的 AI 模型、各佔多少空間、用在哪些工作（只看資料夾大小，不讀照片）。"""
+        from ..storage import model_usage, models_in_use
+
+        try:
+            ollama = client_factory().installed()
+            ollama_ok = True
+        except Exception:  # noqa: BLE001
+            ollama, ollama_ok = [], False
+        return {"ollama_ok": ollama_ok, "models": model_usage(cfg, ollama),
+                "using": models_in_use(cfg, [m["name"] for m in ollama])}
+
+    @app.get("/api/storage/analysis")
+    def storage_analysis():
+        """每顆硬碟有幾張照片已經有 AI 描述（給「清除某顆硬碟的 AI 描述」用；交給 SQLite 數）。"""
+        c = conn()
+        try:
+            counts = dict(c.execute("SELECT root_id, COUNT(*) FROM images WHERE analyzed_at IS NOT NULL GROUP BY root_id").fetchall())
+            return [{"id": r["id"], "name": r["name"], "online": db.root_online(c, r), "analyzed": counts.get(r["id"], 0)}
+                    for r in db.list_roots(c)]
+        finally:
+            c.close()
+
     @app.post("/api/storage/clean")
     def storage_clean(body: dict = Body(default={})):
         from ..storage import clean_orphans

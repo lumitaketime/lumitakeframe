@@ -1,18 +1,18 @@
 <script>
   /**
-   * 設定 → AI 助理：
+   * 設定 → AI → 助理：
    * 1. 在哪裡執行：這台電腦（Ollama，預設，離線）、Claude、Gemini、OpenAI，或其他 OpenAI 相容的服務。
-   *    這台電腦：顯示偵測到的晶片與記憶體，依記憶體推薦模型；太大的模型標出來，下載前再提醒。
+   *    這台電腦：用哪個模型在「AI → 模型」裡選（和其他 AI 工作的模型放在一起），這裡只顯示並連過去。
    *    雲端服務：切換前一定先跳出確認（核心原則二：資料不出家門，例外要本人明確同意）。金鑰只存在這台電腦，介面不會再顯示。
    * 2. 助理可以做什麼：四個權限等級；雲端服務可不可以看到文件內容另外一個開關。
    * 3. 助理做過的動作（最近 7 天；每筆一行，點開看細節）：可以復原。分類的設定在「設定 → 分類」。
    */
   import { Alert, Button, List, ListRow, PopUpButton, RadioGroup, TextField, Toggle } from "../ui/index.js";
   import { loadModels, testAssistant, saveSettings } from "../data/settings.js";
-  import { downloadModel, loadActions, loadProviderModels } from "../data/assistant.js";
+  import { loadActions, loadProviderModels } from "../data/assistant.js";
   import ActionCard from "./ActionCard.svelte";
-  import OllamaSetup from "./OllamaSetup.svelte";
-  import UnderstandSettings from "./UnderstandSettings.svelte";
+  import { settingsPath } from "../lib/settings.js";
+  import { navigate } from "../lib/router.svelte.js";
   import { t, i18n } from "../i18n/index.svelte.js";
   import { app, toast, refresh } from "../lib/state.svelte.js";
 
@@ -50,46 +50,7 @@
 
   // ---- 這台電腦 ----
   const machine = $derived(models?.machine || null);
-  const pick = $derived(models?.assistant_pick || settings?.assistant_model_effective || ""); // 伺服器依推薦清單與記憶體挑的
-  const installed = $derived((models?.installed || []).filter((m) => !/embed|nomic|bge|minilm/i.test(m.name)).map((m) => m.name));
-  const recommended = $derived((models?.recommended || []).filter((m) => m.kind === "vision"));
-  const chosen = $derived(settings?.assistant_model || ""); // 空白＝自動
-  const current = $derived(chosen || pick);
-  const badge = (m) => [m.name === pick ? t("set.ai.badge.best") : m.fit === "too_big" ? t("set.ai.badge.slow") : m.fit === "tight" ? t("set.ai.badge.tight") : "",
-    m.verified === false ? t("set.ai.badge.untested") : ""].filter(Boolean).join(" · ");
-  const options = $derived.by(() => {
-    const out = [{ value: "", label: `${t("set.ai.auto", { model: pick })} · ${t("set.ai.badge.best")}` }];
-    const seen = new Set();
-    // 跑得順的在前，同樣跑得順的品質好的在前（依推薦清單的評分，不依模型名稱）
-    const rank = { good: 0, tight: 1, too_big: 2 };
-    const sorted = [...recommended].sort((a, b) => (rank[a.fit] ?? 3) - (rank[b.fit] ?? 3) || b.quality - a.quality || b.speed - a.speed);
-    for (const m of sorted) {
-      seen.add(m.name);
-      out.push({ value: m.name, label: [m.name, `${m.size_gb} GB`, badge(m), m.installed ? t("set.ai.installed") : ""].filter(Boolean).join(" · ") });
-    }
-    for (const n of installed) if (!seen.has(n)) out.push({ value: n, label: `${n} · ${t("set.ai.installed")}` });
-    if (chosen && !out.some((o) => o.value === chosen)) out.push({ value: chosen, label: chosen });
-    return out;
-  });
-  const info = $derived(recommended.find((m) => m.name === current));
-  const fitText = $derived.by(() => {
-    if (!chosen) return t("set.ai.fit.auto");
-    if (!info || !machine?.ram_gb) return "";
-    return t(`set.ai.fit.${info.fit}`, { ram: machine.ram_gb, need: info.min_ram, pick });
-  });
-  const ready = $derived(installed.includes(current) || !!info?.installed);
-  const pull = $derived(app.server?.jobs?.active?.find((j) => j.kind === "pull" && j.model === current) || null);
-  let confirmPull = $state(false);
-  async function pullModel() {
-    confirmPull = false;
-    try {
-      await downloadModel(current);
-      toast(t("ai.downloading", { model: current }));
-      refresh();
-    } catch (e) {
-      toast(e.message, "error");
-    }
-  }
+  const current = $derived(settings?.assistant_model || models?.assistant_pick || settings?.assistant_model_effective || ""); // 空白＝自動
 
   // ---- 其他服務 ----
   let url = $state("");
@@ -201,28 +162,14 @@
   </List>
 
   {#if provider === "ollama"}
-    <OllamaSetup header="Ollama" onready={() => loadModels().then((d) => (models = d)).catch(() => {})} />
-    <List header={t("set.ai.model")} footer={(i18n.locale.startsWith("en") && info?.note_en) || info?.note || ""}>
-      <ListRow title={t("set.ai.model")} subtitle={fitText}>
-        {#snippet trailing()}<PopUpButton value={chosen} onchange={(v) => set("assistant_model", v)} {options} menuWidth={380} />{/snippet}
-      </ListRow>
-      {#if models && !models.ollama_ok}
-        <ListRow title={t("oll.needFirst")} />
-      {:else if pull}
-        <ListRow title={t("ai.setup.downloading", { model: current })} detail={pull.total ? `${Math.round((pull.done / pull.total) * 100)}%` : ""} />
-      {:else if models && !ready}
-        <ListRow title={t("ai.setup.noModel", { model: current })}>
-          {#snippet trailing()}<Button size="small" variant="borderedProminent" icon="arrow-down" onclick={() => (confirmPull = true)}>{t("ai.setup.download")}</Button>{/snippet}
-        </ListRow>
-      {:else if models}
-        <ListRow title={t("set.ai.ready")} icon="checkmark" iconTint="green" />
-      {/if}
+    <List>
+      <ListRow title={t("set.ai.model")} subtitle={settings.assistant_model ? t("aim.changeInModels") : t("set.ai.fit.auto")} detail={current}
+        accessory="disclosure" onclick={() => navigate(settingsPath("ai"))} />
       <ListRow title={t("set.ai.think")} subtitle={t("set.ai.thinkHint")}>
         {#snippet trailing()}<Toggle checked={settings.assistant_think !== 0 && settings.assistant_think !== "0"} onchange={(v) => set("assistant_think", v ? 1 : 0)}
           aria-label={t("set.ai.think")} />{/snippet}
       </ListRow>
     </List>
-    <UnderstandSettings {settings} {set} />
   {:else}
     <List header={t("set.ai.apiSettings")} footer={t("set.ai.keyHint")}>
       <div class="pad fields">
@@ -297,15 +244,6 @@
   </List>
 {/if}
 
-{#if confirmPull}
-  <div class="backdrop">
-    <Alert title={t("ai.setup.confirmTitle", { model: current })}
-      message={t("set.ai.pullMessage", { size: info ? `${info.size_gb} GB` : "" }) + (info?.fit === "too_big" ? `\n\n${t("set.ai.pullBig")}` : "")} actions={[
-      { label: t("ai.setup.download"), role: "default", onPress: pullModel },
-      { label: t("common.cancel"), role: "cancel", onPress: () => (confirmPull = false) },
-    ]} />
-  </div>
-{/if}
 {#if confirmRemote}
   <div class="backdrop">
     <Alert title={t("set.ai.remoteTitle", { host: confirmRemote.name })} message={t("set.ai.remoteMessage")} actions={[

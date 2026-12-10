@@ -113,19 +113,51 @@ def usage(conn: sqlite3.Connection, cfg: Config, ollama_models: list[dict] | Non
             "thumb_bytes": thumb_bytes,
         })
 
-    from .models import vision_model
+    return {
+        "home": str(cfg.home),
+        "database": {"bytes": db_bytes},
+        "thumbs": {"bytes": sum(_file_size(p) for p in thumbs.values()), "files": len(thumbs)},
+        "face_thumbs": {"bytes": face_bytes, "files": face_files},
+        "orphans": reclaimable(conn, cfg),
+        "roots": roots,
+        "models": model_usage(cfg, ollama_models),
+    }
 
+
+# 模型的用途（介面用這些代碼翻成各語言）：
+# assistant 助理、vision 看照片、doc_fast／doc_fine 讀文件（快讀／精讀）、text 搜尋翻譯、
+# embed 照片的語意搜尋、doc_embed 用意思找文件、face 人臉辨識、clip 用畫面找照片
+ROLES = ("assistant", "vision", "doc_fast", "doc_fine", "text", "embed", "doc_embed", "face", "clip")
+
+
+def models_in_use(cfg: Config, installed: list[str]) -> dict:
+    """每一種工作現在用哪個 Ollama 模型（沒指定的是自動挑的那一個；沒開的功能不列）。"""
+    from .models import assistant_model, doc_models, vision_model
+
+    using = {"vision": vision_model(cfg, installed), "text": cfg.text_model, "embed": cfg.embed_model}
+    if (cfg.assistant_provider or "ollama") == "ollama":
+        using["assistant"] = assistant_model(cfg)
+    docs = doc_models(installed)
+    using["doc_fast"], using["doc_fine"] = docs["fast"] or "", docs["fine"] or ""
+    if cfg.doc_semantic:
+        from .semantic import model_of
+
+        using["doc_embed"] = model_of(cfg)
+    return {k: v for k, v in using.items() if v}
+
+
+def model_usage(cfg: Config, ollama_models: list[dict] | None = None) -> list[dict]:
+    """這台電腦上所有的 AI 模型（Ollama、人臉、圖像搜尋）、各佔多少空間、用在哪些工作（ROLES 的代碼）。
+    只看資料夾大小與設定，不讀照片，十萬個檔案時一樣快。"""
+    ollama_models = ollama_models or []
+    using = models_in_use(cfg, [m["name"] for m in ollama_models])
     models = []
-    using = {"vision_model": vision_model(cfg, [m["name"] for m in ollama_models or []]), "embed_model": cfg.embed_model,
-             "text_model": cfg.text_model}  # 照片分析沒指定時是自動挑的那一個
-    for m in ollama_models or []:
-        roles = [label for key, label in (("vision_model", "照片分析"), ("embed_model", "語意搜尋"), ("text_model", "搜尋翻譯"))
-                 if _same(using[key], m["name"])]
+    for m in ollama_models:
+        roles = [key for key in ROLES if key in using and _same(using[key], m["name"])]
         models.append({"kind": "ollama", "name": m["name"], "bytes": m.get("size") or 0, "roles": roles,
                        "detail": m.get("parameter_size") or ""})
-    folders = (("face", cfg.home / "models", cfg.face_model, cfg.face_enabled, "人臉辨識"),
-               ("clip", cfg.home / "models" / "clip", cfg.clip_model, cfg.clip_enabled, "圖像搜尋"))
-    for kind, folder, active, enabled, role in folders:
+    folders = (("face", cfg.home / "models", cfg.face_model), ("clip", cfg.home / "models" / "clip", cfg.clip_model))
+    for kind, folder, active in folders:
         if not folder.exists():
             continue
         for d in sorted(folder.iterdir()):
@@ -134,17 +166,8 @@ def usage(conn: sqlite3.Connection, cfg: Config, ollama_models: list[dict] | Non
             size, _ = dir_size(d)
             if size:
                 on = d.name == active  # 選用中的模型（自動偵測開關只影響新照片）
-                models.append({"kind": kind, "name": d.name, "bytes": size, "roles": [role] if on else [], "detail": ""})
-
-    return {
-        "home": str(cfg.home),
-        "database": {"bytes": db_bytes},
-        "thumbs": {"bytes": sum(_file_size(p) for p in thumbs.values()), "files": len(thumbs)},
-        "face_thumbs": {"bytes": face_bytes, "files": face_files},
-        "orphans": reclaimable(conn, cfg),
-        "roots": roots,
-        "models": models,
-    }
+                models.append({"kind": kind, "name": d.name, "bytes": size, "roles": [kind] if on else [], "detail": ""})
+    return models
 
 
 def _same(a: str, b: str) -> bool:

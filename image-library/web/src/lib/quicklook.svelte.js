@@ -10,10 +10,6 @@
 import { app, isMacApp } from "./state.svelte.js";
 
 export const ql = $state({ open: false });
-/** 最近幾次的反應時間（毫秒）：kind＝open（按空白鍵打開）或 follow（換選別的項目） */
-export const qlTimes = $state([]);
-
-let started = 0;
 let lastSent = "";
 
 const editable = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -24,12 +20,6 @@ if (typeof window !== "undefined") {
     if (e.detail === "closed") {
       ql.open = false;
       lastSent = "";
-    } else if (e.detail === "shown" || e.detail === "followed") {
-      if (started) {
-        qlTimes.unshift({ kind: e.detail === "shown" ? "open" : "follow", ms: Math.round(performance.now() - started) });
-        qlTimes.splice(20);
-        started = 0;
-      }
     } else if (key) document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   });
   // Esc：先關快速查看（不要同時清掉選取）
@@ -84,7 +74,6 @@ export function nativeQuickLook(get, sel, i, online) {
   }
   const paths = pickPaths(get, sel, i, online);
   if (!paths.length) return false;
-  started = performance.now();
   send("toggle", paths);
   ql.open = true;
   return true;
@@ -95,7 +84,6 @@ export function followQuickLook(get, sel, i, online) {
   if (!ql.open || i < 0) return;
   const paths = pickPaths(get, sel, i, online);
   if (!paths.length || paths.join("\n") === lastSent) return;
-  started = performance.now();
   send("follow", paths);
 }
 
@@ -103,7 +91,6 @@ export function followQuickLook(get, sel, i, online) {
 export function closeNativeQuickLook() {
   if (!ql.open) return;
   ql.open = false;
-  started = 0;
   send("close", []);
 }
 

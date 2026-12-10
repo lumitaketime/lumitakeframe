@@ -1,6 +1,6 @@
 <script>
   /**
-   * 設定 → 連線與系統 → 手機與平板：同一個 Wi-Fi 下用瀏覽器打開 Re'memor（要設密碼）。
+   * 設定 → 手機與分享 → 手機與平板：同一個 Wi-Fi 下用瀏覽器打開 Re'memor（要設密碼）。
    * 只在這台 Mac 上可以改；連線設定改了要重新啟動服務才生效。
    */
   import { Button, List, ListRow, TextField, Toggle } from "../ui/index.js";
