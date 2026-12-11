@@ -76,9 +76,10 @@ test('photo wall rooms: a home with sideboards, a gallery with labels, a museum'
  // A museum: a dark red wall.
  const gallery = await look(page, '.show-stage canvas');
  await page.locator('.pw-scene', {hasText: '博物館'}).click();
- await expect.poll(async () => (await look(page, '.show-stage canvas')).g).toBeLessThan(gallery.g - 40);
+ // Until its pictures load the stage shows a dark neutral wall, so wait for the red one.
+ const red = async () => {const m = await look(page, '.show-stage canvas'); return m.g < gallery.g - 40 && m.r > m.g + 8;};
+ await expect.poll(red, {timeout: 10_000}).toBe(true);
  const museum = await look(page, '.show-stage canvas');
- expect(museum.r).toBeGreaterThan(museum.g + 8);
  await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({scene: 'museum'});
  // Close up: the camera walks up to the frames, and back.
  await page.getByTestId('wall-close').click();
