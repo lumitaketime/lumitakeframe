@@ -186,6 +186,23 @@ ipcMain.handle('stat', async (_e, paths) => {
   ? fs.promises.stat(p).then(s => s.isFile() ? {size: s.size, modified: s.mtimeMs} : null, () => null)
   : null));
 });
+// Requests to the AI service the user chose in Settings (their own key) are sent from here, so
+// services that do not accept requests from web pages (no CORS) work too. Only the app's own page
+// may ask, and only for https addresses or http on this computer (Ollama, LM Studio).
+const aiRequests = new Map();
+ipcMain.handle('ai-fetch', async (e, req) => {
+ if (!e.senderFrame?.url.startsWith(`${ORIGIN}/`)) throw new Error('Not allowed');
+ const url = new URL(String(req?.url));
+ const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+ if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('Only https addresses, or http on this computer, are allowed');
+ const id = String(req.id), controller = new AbortController();
+ aiRequests.set(id, controller);
+ try {
+  const res = await net.fetch(url.toString(), {method: req.method === 'POST' ? 'POST' : 'GET', headers: req.headers ?? {}, body: typeof req.body === 'string' ? req.body : undefined, signal: controller.signal});
+  return {status: res.status, text: await res.text()};
+ } finally {aiRequests.delete(id);}
+});
+ipcMain.on('ai-abort', (_e, id) => aiRequests.get(String(id))?.abort());
 // "Auto" leaves the window to the system, so the page can still tell what the system wants.
 // Export progress on the Dock icon (and the window's taskbar entry elsewhere); -1 takes it away.
 ipcMain.on('progress', (e, value) => {

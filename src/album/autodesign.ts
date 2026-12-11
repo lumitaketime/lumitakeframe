@@ -367,7 +367,7 @@ function coverSpread(p: Photo, spec: Spec, defaults: Defaults): Spread {
 /** A planned book: photos per spread in reading order, the photo leading each, and the cover. */
 export interface BookPlan { spreads: {photos: Photo[]; lead?: string}[]; cover?: Photo }
 /**
- * Lays out a book someone else planned (Claude, or any editor): every planned spread becomes one
+ * Lays out a book someone else planned (an AI service, or any editor): every planned spread becomes one
  * spread with exactly its photos, its lead photo the largest. A book that starts on a right-hand
  * page puts the first entry on that single page and the last on the closing left-hand page. The
  * look decides the layouts, as in autoDesign.

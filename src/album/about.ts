@@ -33,7 +33,7 @@ export const CREDITS: Credit[] = [
  {name: 'libheif', version: '1.23.7', license: 'LGPL-3.0', url: 'https://github.com/strukturag/libheif', zh: 'heic-to 內含的 HEIF 解碼程式庫', en: 'HEIF library inside heic-to'},
  {name: 'libde265', license: 'LGPL-3.0', url: 'https://github.com/strukturag/libde265', zh: 'heic-to 內含的 HEVC 解碼程式庫', en: 'HEVC library inside heic-to'},
  {name: 'Mediabunny', pkg: 'mediabunny', version: '1.66.5', license: 'MPL-2.0', url: 'https://github.com/Vanilagy/mediabunny', zh: '輸出幻燈片與相片牆的 MP4 影片', en: 'Writes slideshow and photo wall videos (MP4)'},
- {name: 'Anthropic TypeScript SDK', pkg: '@anthropic-ai/sdk', version: '1.17.0', license: 'Apache-2.0', url: 'https://github.com/anthropics/anthropic-sdk-typescript', zh: '只在你用自己的金鑰開啟 Claude 選片時載入', en: 'Loaded only when you turn on Claude photo picking with your own key'},
+ {name: 'Anthropic TypeScript SDK', pkg: '@anthropic-ai/sdk', version: '1.17.0', license: 'Apache-2.0', url: 'https://github.com/anthropics/anthropic-sdk-typescript', zh: '只在你選用 Claude 並填入自己的金鑰時載入', en: 'Loaded only when you choose Claude with your own key'},
  {name: 'OpenTelemetry API', pkg: '@opentelemetry/api', version: '1.10.0', license: 'Apache-2.0', url: 'https://github.com/open-telemetry/opentelemetry-js', zh: 'Anthropic SDK 附帶的相依元件', en: 'A dependency of the Anthropic SDK'},
  {name: 'Electron', pkg: 'electron', version: '45.6.1', license: 'MIT', url: 'https://github.com/electron/electron', zh: 'Mac App 的執行環境', en: 'Runs the Mac app'},
  {name: 'Chromium', license: 'BSD-3-Clause 等', url: 'https://www.chromium.org', zh: 'Electron 內含的瀏覽器引擎與其元件，各依其授權', en: 'The browser engine inside Electron, each part under its own license'},

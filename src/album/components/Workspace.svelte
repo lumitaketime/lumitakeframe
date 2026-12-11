@@ -31,7 +31,7 @@
  let social = $state(false);
  let igPreview = $state(false);
  let wizard = $state(false);
- /** The wizard opens on Claude's album design. */
+ /** The wizard opens on the AI's album design. */
  let wizardAi = $state(false);
  /** A new album's dialog leads to the AI design. */
  let specAi = $state(false);
@@ -304,7 +304,7 @@
     {#if !project.photos.length}<p>{t('先在左側匯入照片。', 'Import photos on the left first.')}</p>{/if}
     <div class="card-grid" data-coach="make">
      <button class="choice" onclick={() => {specAi = false; spec = 'album';}}><Icon name="album" size={22}/><strong>{t('相簿', 'Album')}</strong><small>{t('跨頁相簿、雜誌冊、父母本', 'Albums, magazines and parent albums')}</small></button>
-     <button class="choice" onclick={() => {specAi = true; spec = 'album';}} data-testid="make-ai-album"><Icon name="sparkle" size={22}/><strong>{t('AI 排相簿', 'AI album')}</strong><small>{t('整個資料夾交給 Claude 挑照片、分跨頁', 'Claude picks the photos and plans the spreads')}</small></button>
+     <button class="choice" onclick={() => {specAi = true; spec = 'album';}} data-testid="make-ai-album"><Icon name="sparkle" size={22}/><strong>{t('AI 排相簿', 'AI album')}</strong><small>{t('整個資料夾交給 AI 挑照片、分跨頁', 'The AI picks the photos and plans the spreads')}</small></button>
      <button class="choice" onclick={() => spec = 'card'}><Icon name="card" size={22}/><strong>{t('卡片', 'Card')}</strong><small>{t('謝卡、喜帖、明信片', 'Thank-you cards, invitations, postcards')}</small></button>
      <button class="choice" onclick={() => social = true}><Icon name="social" size={22}/><strong>{t('IG 貼文', 'Instagram post')}</strong><small>{t('輪播貼文，自動選圖與排版', 'Carousel posts, photos picked and laid out for you')}</small></button>
      <button class="choice" onclick={addWall}><Icon name="wall" size={22}/><strong>{t('掛畫', 'Wall art')}</strong><small>{t('客廳情境模擬、組合牆', 'Room previews and clusters')}</small></button>

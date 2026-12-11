@@ -14,6 +14,10 @@ export interface DesktopBridge {
  setProgress?(value: number): void;
  /** Bounces the Dock icon once when an export ends while the app is in the background. */
  attention?(): void;
+ /** A request to the AI service chosen in Settings, sent by the app so CORS does not apply (see
+  *  ai-http.ts); `aiAbort(id)` stops it. Missing before 1.8. */
+ aiFetch?(req: {id: string; url: string; method: string; headers: Record<string, string>; body?: string}): Promise<{status: number; text: string}>;
+ aiAbort?(id: string): void;
 }
 
 export const desktop: DesktopBridge | undefined = typeof window === 'undefined' ? undefined : (window as unknown as {lumitakeDesktop?: DesktopBridge}).lumitakeDesktop;

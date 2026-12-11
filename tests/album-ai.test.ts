@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {baseDefaults, type Photo} from '../src/album/model.ts';
 import {ALBUM_PRESETS} from '../src/album/units.ts';
 import {defaultWizard, designFromPlan, spreadPhotos} from '../src/album/autodesign.ts';
-import {ALBUM_SCHEMA, albumContent, readAlbum} from '../src/album/claude.ts';
+import {ALBUM_SCHEMA, albumContent, readAlbum} from '../src/album/ai.ts';
 
 // Landscape, landscape, portrait, repeating; one shot a minute.
 function photos(n: number): Photo[] {
@@ -52,7 +52,7 @@ test('the album brief tells Claude the book, the look and the language, and labe
  const intro = content[0].type === 'text' ? content[0].text : '';
  assert.ok(intro.includes('婚紗外拍') && intro.includes('zh-TW') && intro.includes('single right-hand page') && intro.includes('no printed cover'));
  assert.ok(content[3].type === 'text' && content[3].text.startsWith('P2') && content[3].text.includes('全景'));
- assert.ok(content[2].type === 'image' && content[2].source.media_type === 'image/webp');
+ assert.ok(content[2].type === 'image' && content[2].mediaType === 'image/webp');
  assert.equal(ALBUM_SCHEMA.additionalProperties, false);
  assert.deepEqual([...ALBUM_SCHEMA.required], ['title', 'cover', 'spreads']);
 });

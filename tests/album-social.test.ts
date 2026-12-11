@@ -215,8 +215,8 @@ test('building a post makes single-page slides with remembered templates', () =>
  assert.ok(slides[0].items.some(i => i.t === 'block' && i.root.t === 'leaf' && i.root.photo === pick.cover));
 });
 
-test('Claude answers are mapped back to photo ids, cleaned and topped up', async () => {
- const {readPick, promptContent, PICK_SCHEMA} = await import('../src/album/claude.ts');
+test('AI answers are mapped back to photo ids, cleaned and topped up', async () => {
+ const {readPick, promptContent, PICK_SCHEMA} = await import('../src/album/ai.ts');
  const labels = new Map([['P1', 'a'], ['P2', 'b'], ['P3', 'c'], ['P4', 'd'], ['P5', 'e']]);
  const fallback = {ids: ['e', 'd', 'c', 'b', 'a'], reasons: {e: 'local'}};
  const r = readPick({picks: [{id: 'p2', reason: '眼神'}, {id: 'P9', reason: 'x'}, {id: 'P2', reason: 'dup'}, {id: 'P4', reason: '細節'}], cover: 'P2', closer: 'P4', caption: ' 謝謝 ', hashtags: ['wedding', '#婚禮']}, labels, 4, fallback);

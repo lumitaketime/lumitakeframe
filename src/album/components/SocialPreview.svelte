@@ -45,7 +45,7 @@
      <p><b>{account}</b> {caption}{#if s?.hashtags.length}{' '}<span class="ig-tags">{s.hashtags.join(' ')}</span>{/if}</p>
      {#if !full && caption.length > 90}<button class="ig-more-btn" onclick={() => full = true}>{t('更多', 'more')}</button>{/if}
     {:else}
-     <p class="hint">{t('還沒有文案；在右側「整篇貼文」寫下或讓 Claude 產生。', 'No caption yet; write one under Whole post, or let Claude draft it.')}</p>
+     <p class="hint">{t('還沒有文案；在右側「整篇貼文」寫下或讓 AI 產生。', 'No caption yet; write one under Whole post, or let the AI draft it.')}</p>
     {/if}
    </div>
   </div>

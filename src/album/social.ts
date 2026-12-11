@@ -5,8 +5,8 @@
 // staggered pair, a tall portrait, full bleed, a trio and a grid), drawn here. A planner strings
 // presets into a rhythm so neighbouring slides differ, the strongest photo leads and a portrait
 // closes. Photos are chosen by a "brain": the local one here (ratings, sharpness, exposure,
-// near-duplicate removal and coverage of the whole shoot), or Claude when the user turns it on
-// (claude.ts). Both return the same PickResult, so either can be swapped in.
+// near-duplicate removal and coverage of the whole shoot), or an AI service when the user turns it on
+// (ai.ts). Both return the same PickResult, so either can be swapped in.
 import type {Block, Defaults, Item, Photo, SlideLayout, SlideTemplate, SocialRatio, SocialSettings, SocialSpan, SocialStyle, Spec, Spread} from './model.ts';
 import {block, leaf, spread as makeSpread, uid} from './model.ts';
 import type {AspectOf} from './layout.ts';
@@ -468,7 +468,7 @@ export interface PickResult {
  ids: string[]; cover?: string; closer?: string;
  reasons: Record<string, string>; caption?: string; hashtags?: string[];
 }
-export interface Brain { id: 'local' | 'claude'; pick(r: PickRequest): Promise<PickResult> }
+export interface Brain { id: 'local' | 'ai'; pick(r: PickRequest): Promise<PickResult> }
 
 /** Photos the picker may use. */
 export function sourcePhotos(photos: Photo[], s: Pick<SocialSettings, 'source' | 'minRating'>, selected: string[] = []): Photo[] {

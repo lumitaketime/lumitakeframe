@@ -1,6 +1,6 @@
 // Making and remaking Instagram posts in the app: measures thumbnails for the local brain, asks
-// the chosen brain for photos, and lays the slides out. Claude is used only when the post is set
-// to it, a key is saved and the user agreed to send thumbnails; any failure falls back to the
+// the chosen brain for photos, and lays the slides out. The AI service chosen in Settings is used
+// only when the post is set to it, a key is saved and the user agreed to send thumbnails; any failure falls back to the
 // local brain with a message, so a post is always made.
 import type {Design, Photo, SocialSettings, Spec, Spread} from './model.ts';
 import {store} from './store.svelte.ts';
@@ -8,7 +8,7 @@ import {ui} from './i18n.svelte.ts';
 import {currentProject, thumbBlob} from './cache.svelte.ts';
 import {spreadPhotos} from './autodesign.ts';
 import {applyPair, applySlide, buildSlides, framePhotos, imageFeatures, pageOf, pairAt, pickLocal, planSlides, planSpreads, socialSpec, sourcePhotos, targetCount, type PhotoFeatures, type PickResult} from './social.ts';
-import {claudeBrain, claudeConsent, claudeKey, ClaudeError} from './claude.ts';
+import {aiBrain, aiConfig, AiError, aiName, aiReady} from './ai.ts';
 
 const measured = new Map<string, PhotoFeatures>();
 let measuredFor = '';
@@ -36,7 +36,7 @@ export async function featuresFor(photos: Photo[], progress?: (done: number, tot
  return new Map(photos.filter(p => measured.has(p.id)).map(p => [p.id, measured.get(p.id)!]));
 }
 
-export interface MadePost { spreads: Spread[]; pick: PickResult; brain: 'local' | 'claude'; warning?: string }
+export interface MadePost { spreads: Spread[]; pick: PickResult; brain: 'local' | 'ai'; warning?: string }
 /** Chooses photos and builds the slides for these settings; does not change the project. */
 export async function makePost(s: SocialSettings, spec: Spec, status?: (text: string) => void): Promise<MadePost> {
  const project = store.project!, zh = ui.lang === 'zh';
@@ -45,18 +45,19 @@ export async function makePost(s: SocialSettings, spec: Spec, status?: (text: st
  status?.(zh ? '正在分析照片…' : 'Looking at the photos…');
  const features = await featuresFor(pool, (d, n) => status?.(zh ? `正在分析照片 ${d}/${n}…` : `Looking at photos ${d}/${n}…`));
  const req = {pool, count, style: s.style, ratio: s.ratio, brief: s.brief, features, seed: s.seed, lang: ui.lang};
- let pick: PickResult | undefined, brain: 'local' | 'claude' = 'local', warning: string | undefined;
- if (s.brain === 'claude' && pool.length) {
-  const key = claudeKey();
-  if (!key) warning = zh ? '還沒有設定 Claude API key，這次用本機選圖。' : 'No Claude API key is saved; used the local picker.';
-  else if (!claudeConsent()) warning = zh ? '尚未同意上傳縮圖給 Claude，這次用本機選圖。' : 'Sending thumbnails to Claude is not allowed yet; used the local picker.';
+ let pick: PickResult | undefined, brain: 'local' | 'ai' = 'local', warning: string | undefined;
+ // Projects from before other services were added store 'claude' for the AI brain.
+ if (s.brain !== 'local' && pool.length) {
+  const config = aiConfig(), name = aiName(config);
+  if (!aiReady({...config, consent: true})) warning = zh ? `還沒有設定 ${name} 的 API key，這次用本機選圖。` : `No ${name} API key is saved; used the local picker.`;
+  else if (!config.consent) warning = zh ? `尚未同意上傳縮圖給 ${name}，這次用本機選圖。` : `Sending thumbnails to ${name} is not allowed yet; used the local picker.`;
   else {
    try {
-    pick = await claudeBrain({key, aspectOf: store.aspectOf, thumb: thumbBlob, onstatus: status}).pick(req);
-    brain = 'claude';
+    pick = await aiBrain({config, aspectOf: store.aspectOf, thumb: thumbBlob, onstatus: status}).pick(req);
+    brain = 'ai';
    } catch (e) {
-    warning = e instanceof ClaudeError ? e.message : (zh ? 'Claude 選圖失敗，已改用本機選圖。' : 'Claude could not pick; used the local picker.');
-    if (e instanceof ClaudeError) warning += zh ? '（已改用本機選圖）' : ' (used the local picker)';
+    warning = e instanceof AiError ? e.message : (zh ? `${name} 選圖失敗，已改用本機選圖。` : `${name} could not pick; used the local picker.`);
+    if (e instanceof AiError) warning += zh ? '（已改用本機選圖）' : ' (used the local picker)';
    }
   }
  }

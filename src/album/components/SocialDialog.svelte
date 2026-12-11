@@ -1,6 +1,6 @@
 <script lang="ts">
  // New Instagram post: size, number of slides, style, background, which photos, and who picks
- // them (the local picker, or Claude with the user's own key). Creating picks the photos and lays
+ // them (the local picker, or the AI service chosen in Settings with the user's own key). Creating picks the photos and lays
  // the slides out straight away; starting blank opens one empty slide and the layout sheet.
  import type {SocialSettings} from '../model.ts';
  import {store} from '../store.svelte.ts';
@@ -8,7 +8,8 @@
  import {defaultSocial, MAX_SLIDES, SOCIAL_BACKGROUNDS as BGS, SOCIAL_RATIOS, SOCIAL_SPANS, SOCIAL_STYLES as STYLES, socialSpec, sourcePhotos} from '../social.ts';
  import {spread as newSpread} from '../model.ts';
  import {applyPost, makePost} from '../post.ts';
- import ClaudeSettings from './ClaudeSettings.svelte';
+ import AiSettings from './AiSettings.svelte';
+ import {aiName} from '../ai.ts';
  import Icon from './Icon.svelte';
 
  let {onclose}: {onclose: () => void} = $props();
@@ -18,6 +19,7 @@
   source: store.photoSel.length > 1 ? 'selected' : saved?.source === 'selected' ? 'all' : saved?.source ?? 'all'});
  let name = $state(t('IG 貼文', 'Instagram post') + ` ${(store.project?.designs.filter(d => d.kind === 'social').length ?? 0) + 1}`);
  let busy = $state('');
+ let service = $state(aiName());
  const pool = $derived(sourcePhotos(store.project?.photos ?? [], s, store.photoSel));
 
 
@@ -54,7 +56,7 @@
     applyPost(d, made);
     store.view = 'designer';
    });
-   const by = made.brain === 'claude' ? t(' Claude ', 'Claude') : t('本機', 'The local picker');
+   const by = made.brain === 'ai' ? ` ${aiName()} ` : t('本機', 'The local picker');
    store.notify(made.warning ?? t(`已由${by}選出 ${made.pick.ids.length} 張照片，排成 ${made.spreads.length} 張貼文。`, `${by} chose ${made.pick.ids.length} photos for ${made.spreads.length} slides.`), true);
    onclose();
   } catch (e) {
@@ -124,14 +126,14 @@
    <span class="social-label">{t('選圖', 'Picking')}</span>
    <div class="seg" role="group" aria-label={t('選圖', 'Picking')}>
     <button class:on={s.brain === 'local'} onclick={() => s.brain = 'local'}>{t('本機自動', 'On this device')}</button>
-    <button class:on={s.brain === 'claude'} onclick={() => s.brain = 'claude'}><Icon name="sparkle" size={14}/>Claude</button>
+    <button class:on={s.brain !== 'local'} onclick={() => s.brain = 'ai'}><Icon name="sparkle" size={14}/>AI</button>
    </div>
   </div>
   <p class="hint">{s.brain === 'local'
    ? t('依星等、最愛、清晰度、曝光挑選，去掉連拍重複，並平均涵蓋整天的時段。完全離線。', 'Uses ratings, favourites, sharpness and exposure, drops near-duplicate bursts and covers the whole day. Works offline.')
-   : t('Claude 會看縮圖理解內容與情緒來挑選、排順序，並寫好文案草稿。', 'Claude looks at the thumbnails to understand content and emotion, orders the story and drafts a caption.')}</p>
-  {#if s.brain === 'claude'}
-   <ClaudeSettings/>
+   : t(`AI（${service}）會看縮圖理解內容與情緒來挑選、排順序，並寫好文案草稿。選擇 Claude、ChatGPT、Gemini 或其他服務。`, `The AI (${service}) looks at the thumbnails to understand content and emotion, orders the story and drafts a caption. Choose Claude, ChatGPT, Gemini or another service.`)}</p>
+  {#if s.brain !== 'local'}
+   <AiSettings onchange={() => service = aiName()}/>
    <label class="field">{t('這篇想說什麼（選填）', 'What is this post about (optional)')}<textarea rows="2" bind:value={s.brief} placeholder={t('例如：訂婚儀式，溫馨的家人時刻', 'e.g. an engagement ceremony, warm family moments')}></textarea></label>
   {/if}
 

@@ -3,7 +3,7 @@
  // (hover to preview, click to apply, ↑ ↓ to step; an empty slide gets frames to fill), two-slide
  // layouts with the next slide (photos cross the seam), and why each photo was chosen. "Post": slide count, how often slides join up,
  // style, size and background (laid out again on the spot), picking again with the local picker
- // or Claude, and the caption with hashtags, ready to copy.
+ // or the AI service chosen in Settings, and the caption with hashtags, ready to copy.
  import {onMount} from 'svelte';
  import type {Item, SlideLayout, SocialSettings} from '../model.ts';
  import {store} from '../store.svelte.ts';
@@ -14,7 +14,8 @@
  import {getPreset, presetChoices} from '../presets.ts';
  import {applyPost, captionText, makePost, replan, setBackground, setRatio} from '../post.ts';
  import SpreadCanvas from './SpreadCanvas.svelte';
- import ClaudeSettings from './ClaudeSettings.svelte';
+ import AiSettings from './AiSettings.svelte';
+ import {aiName} from '../ai.ts';
  import Icon from './Icon.svelte';
 
  let {onpreview}: {onpreview?: () => void} = $props();
@@ -27,6 +28,7 @@
  const others = $derived(spread.items.filter(i => i.t !== 'block'));
  const used = $derived(design.spreads.reduce((n, sp) => n + spreadPhotos(sp).length, 0));
  let busy = $state('');
+ let service = $state(aiName());
  let tab = $state<'slide' | 'post'>('slide');
  let row: HTMLDivElement | undefined = $state();
  let rowW = $state(260);
@@ -126,7 +128,7 @@
    const made = await makePost(settings, design.spec, text => busy = text);
    store.morphSeq++;
    store.edit(() => {design.social!.seed = settings.seed; applyPost(design, made);});
-   const by = made.brain === 'claude' ? t(' Claude ', 'Claude') : t('本機', 'The local picker');
+   const by = made.brain === 'ai' ? ` ${aiName()} ` : t('本機', 'The local picker');
    store.notify(made.warning ?? t(`已由${by}重新選出 ${made.pick.ids.length} 張照片，排成 ${made.spreads.length} 張貼文。`, `${by} picked ${made.pick.ids.length} photos for ${made.spreads.length} slides.`), true);
   } catch (e) {
    store.notify(t('選圖失敗：', 'Picking failed: ') + (e instanceof Error ? e.message : String(e)));
@@ -242,17 +244,17 @@
    <h4 class="panel-h">{t('選圖', 'Picking')}</h4>
    <div class="seg full" role="group" aria-label={t('選圖', 'Picking')}>
     <button class:on={s.brain === 'local'} onclick={() => store.edit(() => {s.brain = 'local';})}>{t('本機自動', 'On this device')}</button>
-    <button class:on={s.brain === 'claude'} onclick={() => store.edit(() => {s.brain = 'claude';})}><Icon name="sparkle" size={14}/>Claude</button>
+    <button class:on={s.brain !== 'local'} onclick={() => store.edit(() => {s.brain = 'ai';})}><Icon name="sparkle" size={14}/>AI</button>
    </div>
-   {#if s.brain === 'claude'}
-    <ClaudeSettings/>
+   {#if s.brain !== 'local'}
+    <AiSettings onchange={() => service = aiName()}/>
     <label class="field">{t('這篇想說什麼（選填）', 'What is this post about (optional)')}<textarea rows="2" value={s.brief} onchange={e => store.edit(() => {s.brief = e.currentTarget.value;})}></textarea></label>
    {/if}
    <button class="btn primary block" onclick={repick} disabled={!!busy}><Icon name="wand" size={16}/>{t('重新選圖並排版', 'Pick again and lay out')}</button>
    {#if busy}<div class="import-progress"><span class="spinner"></span><span>{busy}</span></div>{/if}
 
    <h4 class="panel-h">{t('文案', 'Caption')}</h4>
-   <textarea class="caption-box" rows="5" value={s.caption} placeholder={s.brain === 'claude' ? t('用 Claude 選圖時會自動寫好草稿。', 'Claude drafts this when it picks the photos.') : t('寫下這篇貼文的文案…（改用 Claude 選圖可自動產生草稿）', 'Write the caption… (Claude can draft one when it picks)')}
+   <textarea class="caption-box" rows="5" value={s.caption} placeholder={s.brain !== 'local' ? t('用 AI 選圖時會自動寫好草稿。', 'The AI drafts this when it picks the photos.') : t('寫下這篇貼文的文案…（改用 AI 選圖可自動產生草稿）', 'Write the caption… (the AI can draft one when it picks)')}
     onchange={e => store.edit(() => {s.caption = e.currentTarget.value;})}></textarea>
    <input class="hashtags" value={s.hashtags.join(' ')} placeholder="#wedding #engagement" aria-label={t('主題標籤', 'Hashtags')}
     onchange={e => store.edit(() => {s.hashtags = e.currentTarget.value.split(/\s+/).filter(Boolean).map(h => h.startsWith('#') ? h : '#' + h);})}/>

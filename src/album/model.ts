@@ -114,7 +114,8 @@ export interface SocialSettings {
  span?: SocialSpan;
  /** Which photos the picker may choose from. */
  source: 'all' | 'rated' | 'favorites' | 'selected'; minRating: number;
- brain: 'local' | 'claude'; seed: number;
+ /** 'ai' is the service chosen in Settings; posts from before other services were added say 'claude'. */
+ brain: 'local' | 'ai' | 'claude'; seed: number;
  /** What the post is about, for the picker and the caption (optional). */
  brief: string;
  caption: string; hashtags: string[];

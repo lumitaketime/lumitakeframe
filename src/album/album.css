@@ -875,11 +875,15 @@ button.picker-item:hover,.picker-item.pinned>button:hover{border-color:var(--blu
 .swatches .swatch{cursor:pointer;box-shadow:0 0 0 1px var(--line)}
 .swatches .swatch.on{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)}
 .swatches input[type=color]{width:28px;height:28px;padding:0;border:0;background:transparent}
-.claude-box{margin:6px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--control)}
-.claude-box .field{margin-top:0}
-.claude-key{display:flex;align-items:center;gap:6px;font-size:13px;flex-wrap:wrap}
-.claude-key span{flex:1}
-.claude-key code{font-size:12px;color:var(--muted)}
+.ai-box{margin:6px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--control)}
+.ai-box .ai-seg{margin:0 0 8px;background:var(--line)}
+.ai-box .field{margin-top:0}
+.ai-key{display:flex;align-items:center;gap:6px;font-size:13px;flex-wrap:wrap;margin-bottom:6px}
+.ai-key span{flex:1}
+.ai-key code{font-size:12px;color:var(--muted)}
+.ai-model{display:flex;align-items:flex-end;gap:8px}
+.ai-model .field{flex:1;min-width:0}
+.ai-model .chip{margin-bottom:8px}
 .social-dialog .import-progress,.social-panel .import-progress{margin:8px 0}
 .import-progress .spinner{width:14px;height:14px}
 .social-panel{display:flex;flex-direction:column;gap:6px;padding:0 0 12px}

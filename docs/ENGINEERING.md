@@ -76,7 +76,7 @@ macOS 分鐘數以十倍計入每月額度，所以 `mac.yml` 只在手動執行
 | 單一延遲載入 chunk | 120 KB | 最大為編輯器 71 KB；影片輸出 62 KB |
 
 例外（只在使用時載入，因此不受 chunk 上限）：HEIC 解碼（heic-to 1.6，約 810 KB gzip，
-只在瀏覽器無法自行解碼 HEIC 時）、Anthropic SDK（約 89 KB gzip，只有使用 Claude 選圖或交給 AI 排版時）。
+只在瀏覽器無法自行解碼 HEIC 時）、Anthropic SDK（約 89 KB gzip，只有選用 Claude 時；ChatGPT、Gemini 與其他服務走 `ai-http.ts`，不需要 SDK）。
 
 調高預算必須是刻意的決定，並在這裡寫明原因。
 
@@ -182,15 +182,36 @@ v1.4–1.6 的相片牆全部用 Canvas 畫（程式產生的木紋、框條斷�
 ### 交給 AI 排版（2026-12-11，v1.8.0）
 
 - **流程**：本機先把照片池篩到最多 100 張（`ALBUM_SHORTLIST`，API 一次請求最多 100 張圖），依拍攝時間
-  標成 P1、P2…；Claude 以結構化輸出回傳書名、封面與每個跨頁的照片與主角（`ALBUM_SCHEMA`）。
+  標成 P1、P2…；AI 以結構化輸出回傳書名、封面與每個跨頁的照片與主角（`ALBUM_SCHEMA`）。
   `readAlbum` 去掉不認得與重複的標籤與空跨頁，把超過上限的跨頁平均拆開，主角不在該跨頁時捨棄。
 - **排版**（`designFromPlan`，純函式、有單元測試）：每個計畫中的跨頁就是一個跨頁、只放它的照片；
   從右頁開始的書，第一項放在開頭單頁、最後一項放在結尾單頁。極簡與雜誌感用 `spreadChoices`
   挑最合適且和上一個跨頁不同的版型，主角標成 `main` 讓它最大；沒有合適版型或經典外觀時用
   `designSpread`。
-- **請求**：`claude.ts` 的 `ask()` 由 IG 選圖與相簿共用（串流、`fallbacks: 'default'`、錯誤轉成
-  `ClaudeError`）；關掉精靈會以 `AbortSignal` 取消。設定頁的「測試連線」用 `models.retrieve`，
-  不使用 token。端對端測試以 `page.route` 模擬 API（`e2e/ai.spec.ts`），不會真的連線。
+- **請求**：`ai.ts` 的 `ask()` 由 IG 選圖與相簿共用，錯誤轉成 `AiError`；關掉精靈會以 `AbortSignal`
+  取消。設定頁的「測試連線」列出模型（`listModels`），不使用 token。端對端測試以 `page.route` 模擬
+  每個服務的 API（`e2e/ai.spec.ts`），單元測試以假的 `fetch` 檢查請求格式（`tests/album-ai-providers.test.ts`），不會真的連線。
+
+### 多個 AI 服務（2026-12-11，v1.8.0）
+
+- **設定**（`ai.ts`）：`Provider` 是 `claude`、`openai`、`gemini` 或 `compatible`（OpenAI 相容，`PRESETS`
+  有 OpenRouter、xAI、Mistral、Groq、通義千問、Ollama、LM Studio 與自訂網址）。每個服務（相容服務是每個
+  預設）各自在 localStorage 存金鑰、模型與同意；Claude 沿用舊的 `album-claude-key`／`album-claude-consent`，
+  升級後不必重設。`aiConfig()` 讀出目前的服務，`aiReady()` 判斷能不能送出。
+- **內容格式**：提示是中性的 `Part[]`（文字，或 base64 縮圖與 MIME 類型），由各服務轉成自己的格式。
+- **Claude**（`ai-claude.ts`）：Anthropic SDK 串流、`fallbacks: 'default'`、`output_config.format` 結構化輸出。
+- **ChatGPT 與相容服務**（`ai-http.ts`）：Chat Completions，圖片用 `image_url` 的 data URL（`detail: 'low'`），
+  OpenAI 用 `response_format: json_schema`（strict）與 `max_completion_tokens`。相容服務另把 schema 寫進
+  system 提示、不設輸出上限；回 400 時不帶 `response_format` 重送一次。`parseAnswer` 能讀出包在程式碼區塊或句子裡的 JSON。
+- **Gemini**（`ai-http.ts`）：`generateContent`，`x-goog-api-key` 標頭，圖片用 `inlineData`，
+  `responseMimeType: application/json` 與 `responseJsonSchema`（拿掉 `additionalProperties`）；略過 `thought` 部分。
+- **模型**：沒選模型時，ChatGPT、Gemini 與相容服務會先列出模型，以 `bestModel` 選最新的主力模型（跳過 mini、
+  nano、lite、語音、影像、嵌入與日期快照；Gemini 有 `gemini-pro-latest` 時用它），結果保存一週；
+  回報找不到模型時清掉，下次重查。Claude 沒選時用 `CLAUDE_MODEL`。
+- **錯誤**：`failure()` 依 HTTP 狀態與錯誤碼分成金鑰（401／403、Gemini 的 `API_KEY_INVALID`）、額度不足
+  （`insufficient_quota`、402）、忙碌（429）、找不到模型（404）與其他（附服務的原文）。
+- **Mac App**：`preload.cjs` 的 `aiFetch`／`aiAbort` 由主程序以 `net.fetch` 送出請求，避開 CORS；只接受
+  App 自己頁面的呼叫，且只允許 https 或本機的 http。瀏覽器版直接用 `fetch`。
 
 ### 執行時的效能（2026-12-11，v1.7.0）
 
@@ -237,7 +258,7 @@ v1.4–1.6 的相片牆全部用 Canvas 畫（程式產生的木紋、框條斷�
 
 - 儲存庫、測試、截圖與文件只使用合成照片；真實照片只在本機手動測試時使用，不提交。
 - 診斷資訊只存在使用者裝置，由使用者自行複製。
-- Claude（IG 選圖與交給 AI 排版）維持選用：使用者自己的 API key、明確同意、只傳縮圖，測試中一律模擬 API。
+- AI 服務（IG 選圖與交給 AI 排版；Claude、ChatGPT、Gemini 或其他）維持選用：使用者自己的 API key、明確同意（寫明傳給哪家）、只傳縮圖，測試中一律模擬 API。
 - 程式碼與提交說明不包含使用者姓名、Email 或其他個人資料。
 
 ## 7. 版本與發布

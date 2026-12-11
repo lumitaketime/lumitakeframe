@@ -20,4 +20,7 @@ contextBridge.exposeInMainWorld('lumitakeDesktop', {
  setTheme: theme => ipcRenderer.send('theme', theme),
  setProgress: value => ipcRenderer.send('progress', Number(value)),
  attention: () => ipcRenderer.send('attention'),
+ /** A request to the AI service chosen in Settings, sent by the app (see main.cjs): {status, text}. */
+ aiFetch: req => ipcRenderer.invoke('ai-fetch', req),
+ aiAbort: id => ipcRenderer.send('ai-abort', id),
 });
