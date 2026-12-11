@@ -7,7 +7,8 @@ only plain wall may reach their edges and the room's light repeats every section
 A frame: (kind, cx, cz, window w, window h, mat margin, moulding, extra)
   kind   'hang' on the wall, or 'lean' on the furniture top (cz is then ignored)
   window the photo's visible size; its shape decides which photos go there
-  extra  dict: finish (frame material), depth, label (True: a label card to its right)
+  extra  dict: finish (frame material), depth, label (True: a label card to its right), base (for
+         a frame leaning in a shelf: the height it stands at)
 
 A section's hang says how its frames are arranged, so a show can keep to one way: 'line' (hung
 in one level row), 'salon' (staggered, grouped, leaning), or neither (one frame, or a title):
@@ -187,46 +188,57 @@ MUSEUM = dict(
     ],
 )
 
-# 日系: a Japanese home, plain and light: white oak, low furniture without handles, open shelves,
-# stoneware and books, thin oak frames with wide mats.
+# 日系: a Japanese home in the way of a well-known plain-goods shop: stacking shelves of light oak
+# with 40 cm open boxes, oak drawers with a finger hole, books, files and storage boxes, stoneware
+# and a plant; thin oak frames with wide mats, some standing in the shelves. A stack is (x0, x1,
+# rows, finish, what each box holds from the bottom left, row by row).
 JAPAN = dict(
-    camera=dict(width=3.4, dist=6.2, z=1.2, shift=0.0),
+    camera=dict(width=3.4, dist=6.2, z=1.12, shift=0.0),
     wall=(.835, .815, .78), light='window', floor='none', ink='#3a342c', lettering='serif',
     sections=[
-        dict(id='j1', hang='line', furniture=[('lowboard', -1.25, 1.25, .52, 'lightoak', 3)],
-             decor=[('vase', -1.0, .52, .30, .06, 'white'), ('books', .55, .52, 3, 'flat'), ('bowl', .98, .52, .09, 'grey')], frames=[
-            ('hang', -.78, 1.38, .28, .373, .08, .016, dict(finish='lightoak')),
-            ('hang', 0, 1.38, .28, .373, .08, .016, dict(finish='lightoak')),
-            ('hang', .78, 1.38, .28, .373, .08, .016, dict(finish='lightoak')),
+        dict(id='j1', hang='line',
+             furniture=[('stack', -1.01, 1.01, 2, 'lightoak', ['files', 'drawers2', 'pp', 'drawers2', 'basket',
+                                                                'books', 'bowl', 'drawers2', 'mags', 'vase'])],
+             decor=[('plant', -.78, .82), ('books', .55, .82, 3, 'flat', -.15), ('vase', .86, .82, .24, .05, 'grey', -.15)], frames=[
+            ('hang', -.72, 1.42, .28, .373, .08, .016, dict(finish='lightoak')),
+            ('hang', 0, 1.42, .28, .373, .08, .016, dict(finish='lightoak')),
+            ('hang', .72, 1.42, .28, .373, .08, .016, dict(finish='lightoak')),
         ]),
         dict(id='j2', hang='salon',
-             furniture=[('bench', -1.3, -.1, .42, 'lightoak'), ('shelf', .25, 1.35, .86, 'lightoak', 3, 2, ['books', 'box', 'bowl', 'vase', 'flat', 'books'])],
-             decor=[('jar', -1.0, .42, .22, .09, 'clay'), ('books', -.45, .42, 2, 'flat')], frames=[
-            ('hang', -.55, 1.48, .52, .347, .09, .018, dict(finish='lightoak')),
-            ('hang', .55, 1.62, .20, .267, .055, .016, dict(finish='white')),
-            ('hang', 1.05, 1.42, .22, .147, .05, .016, dict(finish='black')),
-            ('lean', 1.1, 0, .16, .213, .04, .016, dict(finish='lightoak')),
+             furniture=[('stack', -1.30, -.48, 3, 'lightoak', ['files', 'pp', 'drawers2', 'books', 'mags', '']),
+                        ('stack', -.46, .76, 2, 'lightoak', ['greybox', 'drawers2', 'books', 'drawers2', 'bowl', 'mags'])],
+             decor=[('jar', -.9, 1.22, .2, .08, 'clay', -.15), ('plant', -.3, .82)], frames=[
+            ('hang', .18, 1.34, .44, .293, .08, .016, dict(finish='lightoak')),
+            ('hang', .72, 1.53, .20, .267, .05, .016, dict(finish='white')),
+            ('hang', .72, 1.10, .18, .18, .045, .016, dict(finish='black')),
+            ('hang', -.9, 1.75, .26, .173, .05, .016, dict(finish='lightoak')),
+            ('lean', -.69, 0, .16, .213, .04, .016, dict(finish='lightoak', base=.82)),
         ]),
-        dict(id='j3', hang='line', furniture=[('bench', -1.2, 1.2, .42, 'lightoak')],
-             decor=[('books', -.95, .42, 4, 'flat'), ('vase', .95, .42, .2, .085, 'grey')], frames=[
-            ('hang', -.45, 1.36, .36, .48, .09, .018, dict(finish='white')),
-            ('hang', .45, 1.36, .36, .48, .09, .018, dict(finish='white')),
+        dict(id='j3', hang='line',
+             furniture=[('stack', -.81, .81, 1, 'lightoak', ['pp', 'books', 'drawers2', 'basket'])],
+             decor=[('books', -.55, .42, 3, 'flat', -.15), ('bowl', -.55, .5, .08, 'white', -.15), ('vase', .58, .42, .26, .055, 'white', -.15)], frames=[
+            ('hang', -.45, 1.32, .36, .48, .09, .018, dict(finish='white')),
+            ('hang', .45, 1.32, .36, .48, .09, .018, dict(finish='white')),
         ]),
-        dict(id='j4', hang='salon', furniture=[('lowboard', -1.1, 1.1, .48, 'lightoak', 2), ('ledge', -1.25, 1.25, .98, 'lightoak')],
-             decor=[('vase', .8, .48, .26, .055, 'white')], frames=[
+        dict(id='j4', hang='salon',
+             furniture=[('stack', -1.21, 1.21, 1, 'lightoak', ['drawers2', 'books', 'greybox', 'basket', 'mags', 'drawers2']),
+                        ('ledge', -1.25, 1.25, 1.0, 'lightoak')],
+             frames=[
             ('lean', -.85, 0, .30, .20, .05, .016, dict(finish='lightoak')),
             ('lean', -.3, 0, .20, .267, .045, .016, dict(finish='white')),
             ('lean', .3, 0, .27, .18, .045, .016, dict(finish='black')),
             ('lean', .85, 0, .17, .227, .04, .016, dict(finish='lightoak')),
-            ('hang', -.55, 1.66, .34, .227, .06, .018, dict(finish='lightoak')),
-            ('hang', .5, 1.74, .26, .347, .06, .018, dict(finish='white')),
+            ('hang', -.55, 1.68, .34, .227, .06, .018, dict(finish='lightoak')),
+            ('hang', .5, 1.76, .26, .347, .06, .018, dict(finish='white')),
         ]),
-        dict(id='j5', furniture=[('lowboard', -1.0, 1.0, .52, 'lightoak', 2)],
-             decor=[('vase', .8, .52, .34, .06, 'grey'), ('books', -.75, .52, 2, 'flat')], frames=[
-            ('hang', 0, 1.36, .78, .52, .12, .02, dict(finish='lightoak')),
+        dict(id='j5',
+             furniture=[('stack', -.81, .81, 2, 'lightoak', ['files', 'drawers2', 'pp', 'books', 'bowl', 'drawers2', 'mags', 'vase'])],
+             decor=[('plant', -.6, .82), ('jar', .58, .82, .18, .075, 'grey', -.15)], frames=[
+            ('hang', 0, 1.42, .70, .467, .11, .02, dict(finish='lightoak')),
         ]),
-        dict(id='j6', title=(0, 1.42, 2.0, .6), furniture=[('lowboard', -.95, .95, .52, 'lightoak', 2)],
-             decor=[('vase', -.7, .52, .3, .06, 'white'), ('bowl', .72, .52, .1, 'clay')], frames=[]),
+        dict(id='j6', title=(0, 1.48, 2.0, .6),
+             furniture=[('stack', -.61, .61, 2, 'lightoak', ['drawers2', 'books', 'pp', 'mags', 'bowl', 'drawers2'])],
+             decor=[('jar', -.42, .82, .16, .07, 'clay', -.15), ('books', .4, .82, 2, 'flat', -.15)], frames=[]),
     ],
 )
 
