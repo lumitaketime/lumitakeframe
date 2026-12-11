@@ -35,17 +35,18 @@ function targetAt(x: number, y: number): DropTarget | undefined {
  * Arms a drag on pointerdown. With touch, the drag starts after a long press or a mostly
  * vertical move, so horizontal swipes keep scrolling the image well.
  */
-export function armDrag(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string} = {}, opts: {touchAxis?: 'vertical' | 'horizontal' | 'any'} = {}) {
+/** opts.hold: a mouse held still for a moment picks the photo up too, as a finger does. */
+export function armDrag(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string} = {}, opts: {touchAxis?: 'vertical' | 'horizontal' | 'any'; hold?: boolean} = {}) {
  if (e.button !== 0) return;
  track(e, make, look, opts, false);
 }
 /** Starts a drag at once from a pointer that is already moving, such as photos dragged off the pool board. */
 export function startDrag(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string} = {}) { track(e, make, look, {}, true); }
 
-function track(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string}, opts: {touchAxis?: 'vertical' | 'horizontal' | 'any'}, now: boolean) {
+function track(e: PointerEvent, make: () => DragPayload, look: {thumb?: string; label?: string}, opts: {touchAxis?: 'vertical' | 'horizontal' | 'any'; hold?: boolean}, now: boolean) {
  const sx = e.clientX, sy = e.clientY, touch = e.pointerType === 'touch', id = e.pointerId;
  let started = false;
- const longPress = touch ? setTimeout(() => start(sx, sy), 380) : undefined;
+ const longPress = touch || opts.hold ? setTimeout(() => start(sx, sy), touch ? 380 : 320) : undefined;
  function start(x: number, y: number) {
   if (started) return;
   started = true;

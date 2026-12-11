@@ -1,6 +1,6 @@
 // Album layouts: white space from tight to airy, and full bleed across the fold that leans to one side.
 import {expect, test, type Page} from '@playwright/test';
-import {makePhotos, newProject, skipTours, storedProjects, watchErrors} from './fixtures.ts';
+import {importPhotos, makePhotos, newProject, skipTours, storedProjects, watchErrors} from './fixtures.ts';
 
 test.beforeEach(async ({page}) => {await skipTours(page);});
 
@@ -65,5 +65,67 @@ test('album white space goes from tight to airy, and full bleed across the fold 
  await expect.poll(async () => (await block()).b.w).toBeLessThan(w0 * .9);
  await page.locator('.suggest .space-ctl button', {hasText: '緊密'}).click();
  await expect.poll(async () => (await block()).b.w).toBeGreaterThan(w0 * 1.05);
+ expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('a photo held a moment is picked up and swaps places; Shift keeps the proportions while resizing', async ({page}) => {
+ const errors = watchErrors(page);
+ await page.setViewportSize({width: 1440, height: 900});
+ await newProject(page);
+ await importPhotos(page, 12);
+ await page.locator('.choice', {hasText: '相簿'}).first().click();
+ await page.getByRole('button', {name: '建立'}).click();
+ await page.getByTestId('wiz-run').click();
+ await expect(page.locator('.planner canvas').first()).toBeVisible();
+ await page.locator('.toast .icon-btn').click({timeout: 3000}).catch(() => {});
+ // A spread with at least two photos.
+ await expect.poll(async () => (await album(page))?.spreads.length ?? 0).toBeGreaterThan(2);
+ const before = await album(page);
+ const n = before.spreads.findIndex(s => s.kind === 'spread' && s.items.filter(i => i.t === 'block').length >= 2);
+ expect(n).toBeGreaterThanOrEqual(0);
+ await page.locator('.planner canvas').nth(n).dblclick();
+ await expect(page.locator('.spread-stage')).toBeVisible();
+ const spread = before.spreads[n], blocks = spread.items.filter(i => i.t === 'block');
+ const canvas = page.locator('.spread-stage canvas').first();
+ const box = (await canvas.boundingBox())!;
+ // Millimetres on the spread to pixels: the canvas is the spread with its bleed, top to bottom.
+ const k = box.height / (before.spec.pageH + before.spec.bleed * 2);
+ const centre = (r: Rect) => ({x: box.x + (r.x + r.w / 2) * k, y: box.y + (r.y + r.h / 2) * k});
+ const a = centre(blocks[0]), b = centre(blocks[1]);
+ // Held still, the photo lifts: its place is marked and its picture follows the pointer.
+ await page.mouse.move(a.x, a.y);
+ await page.mouse.down();
+ await expect(page.getByTestId('lifted-from')).toBeVisible();
+ await expect(page.locator('.drag-ghost img')).toBeVisible();
+ await page.mouse.move(b.x, b.y, {steps: 8});
+ const label = page.locator('.spread-stage .drop-label');
+ await expect(label).toHaveText('交換位置');
+ // The label is a small tag on the photo, not a block over the page.
+ expect((await label.boundingBox())!.width).toBeLessThan(160);
+ const json = (r: Album) => JSON.stringify(r.spreads[n].items);
+ await page.mouse.up();
+ await expect(page.getByTestId('lifted-from')).toHaveCount(0);
+ await expect.poll(async () => json(await album(page))).not.toBe(json(before));
+ // Free placement: a group's corner with Shift keeps its proportions; without, it does not.
+ await page.getByRole('button', {name: '自由擺放'}).click();
+ await page.locator('.toast .icon-btn').click({timeout: 3000}).catch(() => {});
+ await page.mouse.click(a.x, a.y);
+ const handle = page.locator('.handles .handle.br').first();
+ await expect(handle).toBeVisible();
+ const sizes = async () => (await album(page)).spreads[n].items.filter(i => i.t === 'block').map(i => [i.w, i.h]);
+ const s0 = await sizes();
+ const hb = (await handle.boundingBox())!;
+ await page.keyboard.down('Shift');
+ await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+ await page.mouse.down();
+ await page.mouse.move(hb.x - 40, hb.y + 10, {steps: 6});
+ await page.mouse.up();
+ await page.keyboard.up('Shift');
+ await expect.poll(async () => JSON.stringify(await sizes())).not.toBe(JSON.stringify(s0));
+ // The group that was resized kept its shape: its size changed, its proportions did not.
+ const s1 = await sizes();
+ const resized = s1.flatMap(([w, h], i) => w !== s0[i][0] || h !== s0[i][1] ? [i] : []);
+ expect(resized.length).toBe(1);
+ for (const i of resized) expect(s1[i][0] / s1[i][1]).toBeCloseTo(s0[i][0] / s0[i][1], 2);
  expect(errors, errors.join('\n')).toEqual([]);
 });

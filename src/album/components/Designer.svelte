@@ -5,7 +5,7 @@
  import {appendLeaves, blockLayout, contains, dropSide, findLeaf, freeze, insertLeaf, leaves, placePhoto, rebalance, removeLeaf, slideGap, splitSpan, swapPhotos, replacePhoto, type Cell, type Gap, type Side} from '../layout.ts';
  import {drawSpread, type Source} from '../render.ts';
  import {designArea, geometry, pageMap, pageLabel} from '../units.ts';
- import {image, images} from '../cache.svelte.ts';
+ import {image, images, thumbUrls} from '../cache.svelte.ts';
  import {store} from '../store.svelte.ts';
  import {dropTarget, armDrag, drag, type DragPayload} from '../drag.svelte.ts';
  import {t, ui} from '../i18n.svelte.ts';
@@ -44,6 +44,9 @@
 
  type Feedback = {bar?: Rect; swap?: Rect; ghost?: Rect; whole?: boolean; relay?: boolean; label?: string; at?: Rect};
  let feedback = $state<Feedback | null>(null);
+ /** The photo picked up and being dragged, marked where it was. */
+ let lifted = $state<string | null>(null);
+ $effect(() => {if (!drag.active) lifted = null;});
  let cropping = $state<string | null>(null);
  let editing = $state<string | null>(null);
  let placingNote = $state(false);
@@ -320,7 +323,7 @@
   | {type: 'resize'; item: Item; corner: string; sx: number; sy: number; r0: Rect}
   | {type: 'gap'; b: Block; gap: Gap; last: number; span: number; alt: boolean; cell?: Cell}
   | {type: 'pan'; leaf: Leaf; overflowX: number; overflowY: number; last: {x: number; y: number}}
-  | {type: 'corner'; parts: {gap: {split: Gap['split']; index: number}; span: number; axis: 'x' | 'y'}[]; last: {x: number; y: number}};
+  | {type: 'corner'; parts: {gap: {split: Gap['split']; index: number}; span: number; axis: 'x' | 'y'}[]; start: {x: number; y: number}; done: {x: number; y: number}; size: {w: number; h: number}; sign: {x: number; y: number}};
  let action = $state.raw<Action | null>(null);
 
  function pointerdown(e: PointerEvent) {
@@ -364,8 +367,11 @@
   const hit = hitCell(x, y);
   if (hit) {
    store.selection = {t: 'leaf', block: hit.bi.b.id, leaf: hit.cell.leaf.id};
-   const leafId = hit.cell.leaf.id, blockId = hit.bi.b.id;
-   armDrag(e, () => ({photos: [hit.cell.leaf.photo], from: {spread: spread.id, block: blockId, leaf: leafId}}), {label: store.photo(hit.cell.leaf.photo)?.name}, {touchAxis: 'any'});
+   const leafId = hit.cell.leaf.id, blockId = hit.bi.b.id, photo = hit.cell.leaf.photo;
+   // Drag at once, or hold a moment to pick the photo up: it follows the pointer and its place is
+   // marked until it lands on another photo (swap), beside one (insert) or another spread.
+   armDrag(e, () => {lifted = leafId; return {photos: [photo], from: {spread: spread.id, block: blockId, leaf: leafId}};},
+    {thumb: thumbUrls[photo], label: store.photo(photo)?.name}, {touchAxis: 'any', hold: true});
    return;
   }
   if (top && top.t === 'block') {
@@ -399,7 +405,7 @@
    if (e.target !== canvas) {hoverGap = null; return;}
    const gp = !cropping && !placingNote ? hitGap(x, y) : undefined;
    hoverGap = gp ? gp.gap : null;
-   canvas!.style.cursor = gp ? (gp.gap.dir === 'row' ? 'col-resize' : 'row-resize') : cropping ? 'grab' : placingNote ? 'crosshair' : 'default';
+   canvas!.style.cursor = gp ? (gp.gap.dir === 'row' ? 'col-resize' : 'row-resize') : cropping ? 'grab' : placingNote ? 'crosshair' : hitCell(x, y) ? 'grab' : 'default';
    return;
   }
   if (action.type === 'move') {
@@ -418,7 +424,8 @@
    if (c.includes('r')) nw = r.w + dx;
    if (c.includes('t')) {ny = r.y + dy; nh = r.h - dy;}
    if (c.includes('b')) nh = r.h + dy;
-   if (it.t === 'decor' || (it.t === 'text' && e.shiftKey)) {
+   // Shift keeps the proportions (elements always keep theirs).
+   if (it.t === 'decor' || e.shiftKey) {
     const ar = r.w / r.h;
     if (Math.abs(nw - r.w) / r.w > Math.abs(nh - r.h) / r.h) nh = nw / ar; else nw = nh * ar;
     if (c.includes('l')) nx = r.x + r.w - nw;
@@ -433,8 +440,16 @@
     l.inset = Math.max(.2, Math.min(1, (l.inset ?? 1) + delta * 2 / size));
    } else slideGap(action.gap, action.span, delta, 6);
   } else if (action.type === 'corner') {
-   for (const part of action.parts) slideGap(part.gap, part.span, part.axis === 'x' ? x - action.last.x : y - action.last.y, 6);
-   action.last = {x, y};
+   // From where the drag began; with Shift the photo keeps its proportions, the larger change leading.
+   let dx = x - action.start.x, dy = y - action.start.y;
+   const {size, sign} = action;
+   if (e.shiftKey && action.parts.length === 2) {
+    const gw = sign.x * dx, gh = sign.y * dy;
+    if (Math.abs(gw) / size.w >= Math.abs(gh) / size.h) dy = sign.y * gw * size.h / size.w;
+    else dx = sign.x * gh * size.w / size.h;
+   }
+   for (const part of action.parts) slideGap(part.gap, part.span, part.axis === 'x' ? dx - action.done.x : dy - action.done.y, 6);
+   action.done = {x: dx, y: dy};
   } else if (action.type === 'pan') {
    const dx = x - action.last.x, dy = y - action.last.y;
    action.last = {x, y};
@@ -478,7 +493,7 @@
   if (h) parts.push({gap: h, span: splitSpan(fresh.cells, h.split, b.spacing), axis: 'x'});
   if (v) parts.push({gap: v, span: splitSpan(fresh.cells, v.split, b.spacing), axis: 'y'});
   if (!parts.length) return;
-  action = {type: 'corner', parts, last: mm(e)};
+  action = {type: 'corner', parts, start: mm(e), done: {x: 0, y: 0}, size: {w: cell.w, h: cell.h}, sign: {x: corner.includes('l') ? -1 : 1, y: corner.includes('t') ? -1 : 1}};
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
  }
  function dblclick(e: MouseEvent) {
@@ -696,12 +711,12 @@
        {#if it.t === 'block' && !sel}
         <button class="grab-bar" title={t('拖曳移動，雙擊讓外框貼合照片', 'Drag to move; double-click to fit the frame to the photos')} onpointerdown={e => handleDown(e, it, 'move')} ondblclick={() => fitFrame(it)}><Icon name="move" size={14}/></button>
        {/if}
-       {#each ['tl', 'tr', 'bl', 'br'] as c (c)}<span role="presentation" class="handle {c}" class:text={it.t !== 'block'} onpointerdown={e => handleDown(e, it, c)}></span>{/each}
+       {#each ['tl', 'tr', 'bl', 'br'] as c (c)}<span role="presentation" class="handle {c}" class:text={it.t !== 'block'} title={it.t === 'decor' ? undefined : t('拖曳縮放；按住 Shift 維持比例', 'Drag to resize; hold Shift to keep the proportions')} onpointerdown={e => handleDown(e, it, c)}></span>{/each}
       </div>
      {:else if sel?.corners.length}
       <!-- In the grid, a photo's corners move the edges it shares with its neighbours. -->
       <div class="handles leaf-handles" style={px(sel.cell)}>
-       {#each sel.corners as c (c)}<span role="presentation" class="handle round {c}" title={t('拖曳調整這張的大小', 'Drag to resize this photo')} onpointerdown={e => cornerDown(e, c)}></span>{/each}
+       {#each sel.corners as c (c)}<span role="presentation" class="handle round {c}" title={t('拖曳調整這張的大小；按住 Shift 維持比例', 'Drag to resize this photo; hold Shift to keep its proportions')} onpointerdown={e => cornerDown(e, c)}></span>{/each}
       </div>
      {/if}
     {/if}
@@ -712,6 +727,10 @@
      <button class="note-pin" class:done={n.done} style="left:{n.x * k}px;top:{n.y * k}px" onpointerenter={() => hoverNote = n.id} onpointerleave={() => hoverNote = null} onclick={() => oneditnote?.(n.id)}>{i + 1}</button>
      {#if hoverNote === n.id && n.text}<div class="note-bubble" style="left:{n.x * k + 14}px;top:{n.y * k + 14}px">{n.text}</div>{/if}
     {/each}
+    {#if lifted}
+     {@const from = info.flatMap(bi => bi.cells).find(c => c.leaf.id === lifted)}
+     {#if from}<div class="lifted-from" style={px(from)} data-testid="lifted-from"></div>{/if}
+    {/if}
     {#if feedback?.bar}<div class="insert-bar" style={px(feedback.bar)}></div>{/if}
     {#if feedback?.swap}<div class="swap-target" style={px(feedback.swap)}></div>{/if}
     {#if feedback?.ghost}<div class="new-zone" style={px(feedback.ghost)}></div>{/if}
@@ -764,6 +783,8 @@
  </div>
  {#if cropping}<p class="stage-hint">{t('拖曳調整構圖，滾輪或滑桿縮放；點外面或按 Esc 完成。', 'Drag to reposition, scroll or use the slider to zoom; click outside or press Esc when done.')}</p>
  {:else if placingNote}<p class="stage-hint">{t('在跨頁上點一下放置備註。', 'Click on the spread to place a note.')}</p>
+ {:else if action?.type === 'corner' || (action?.type === 'resize' && action.item.t !== 'decor')}<p class="stage-hint">{t('按住 Shift 維持比例', 'Hold Shift to keep the proportions')}</p>
+ {:else if lifted}<p class="stage-hint">{t('放到另一張上交換位置、放在旁邊插入，或停在 ‹ › 換跨頁', 'Drop on a photo to swap, beside one to insert, or hold over ‹ › for another spread')}</p>
  {:else if drag.active && drag.count > 0 && design.spreads.length > 1}<p class="stage-hint">{t('換跨頁：停在上方 ‹ › 會翻頁，或放到下方時間軸', 'Another spread: hold over ‹ › above, or drop on the timeline')}</p>
- {:else if !empty && !store.selection}<p class="stage-hint quiet">{t('拖曳照片之間的縫隙調整大小 · 點照片看工具 · 雙擊裁切', 'Drag the gaps between photos to resize · click a photo for tools · double-click to crop')}</p>{/if}
+ {:else if !empty && !store.selection}<p class="stage-hint quiet">{t('拖曳或長按照片可移動 · 拖曳縫隙調整大小 · 雙擊裁切', 'Drag or hold a photo to move it · drag the gaps to resize · double-click to crop')}</p>{/if}
 </div>

@@ -104,7 +104,7 @@ kbd{display:inline-block;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospa
 .kind{display:inline-flex;align-items:center;gap:5px;padding:3px 10px 3px 8px;border-radius:999px;background:var(--control);font-size:12px}
 .kind.none{background:none;padding:0;color:var(--muted)}
 .resume.drop,.project-card.drop{outline:2px solid var(--accent);outline-offset:3px}
-.drop-label{position:absolute;inset:auto 12px 12px auto;padding:5px 12px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:12px;font-weight:600;pointer-events:none}
+.resume .drop-label,.project-card .drop-label{position:absolute;inset:auto 12px 12px auto;padding:5px 12px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:12px;font-weight:600;pointer-events:none}
 /* Home: other projects */
 .projects-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .projects-head h2{font-size:16px;flex:1}
@@ -326,7 +326,7 @@ body.dragging-photo .spread-nav .icon-btn:not(:disabled){outline:1.5px dashed co
 .insert-bar{background:var(--accent);border-radius:2px;box-shadow:0 0 0 1px #0003,0 0 12px color-mix(in srgb,var(--accent) 70%,transparent)}
 .swap-target{background:color-mix(in srgb,var(--accent) 24%,transparent);outline:2.5px solid var(--accent);outline-offset:-2px}
 .new-zone{background:color-mix(in srgb,var(--accent) 10%,transparent);outline:2px dashed var(--accent);outline-offset:-3px}
-.drop-label{transform:translate(-50%,-50%);padding:5px 12px;border-radius:14px;background:var(--accent);color:var(--on-accent);font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 4px 14px #0006;z-index:3}
+.drop-label{position:absolute;transform:translate(-50%,-50%);padding:5px 12px;pointer-events:none;border-radius:14px;background:var(--accent);color:var(--on-accent);font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 4px 14px #0006;z-index:3}
 .stage-empty{inset:6%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:20px;border:2px dashed #0000002a;border-radius:14px;color:#6b6b70;text-align:center;font-size:13px;line-height:1.6}
 .stage-empty b{font-size:16px;color:#3a3a3f}
 .leaf-bar{position:absolute;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:2px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--raised);color:var(--text);box-shadow:var(--shadow);white-space:nowrap}
@@ -677,7 +677,7 @@ button.picker-item:hover,.picker-item.pinned>button:hover{border-color:var(--blu
 .toast .icon-btn{color:inherit;font-size:13px}
 .drag-ghost{position:fixed;z-index:100;pointer-events:none;transform:translate(16px,14px);opacity:.92}
 .drag-ghost.up{transform:translate(16px,calc(-100% - 12px))}
-.drag-ghost img{width:72px;height:72px;object-fit:cover;border-radius:6px;box-shadow:0 8px 20px #0005;border:2px solid #fff;display:block}
+.drag-ghost img{width:88px;height:88px;object-fit:cover;border-radius:6px;box-shadow:0 10px 24px #0006;border:2px solid #fff;display:block;transform:rotate(-3deg)}
 .drag-ghost span{display:block;padding:4px 10px;border-radius:6px;background:var(--panel);box-shadow:var(--shadow);font-size:12px}
 .drag-ghost b{position:absolute;right:-8px;top:-8px;min-width:22px;height:22px;border-radius:11px;background:var(--accent);color:var(--on-accent);font-size:12px;display:grid;place-items:center;padding:0 5px}
 
@@ -1065,3 +1065,7 @@ button.picker-item:hover,.picker-item.pinned>button:hover{border-color:var(--blu
 .pw-looks .swatch{width:11px;height:11px;border-radius:50%;flex:0 0 auto;box-shadow:inset 0 0 0 1px #0003}
 .pw-arrange{display:flex;align-items:center;gap:6px}
 .pw-arrange .seg{flex:1;margin:6px 0}
+/* A photo picked up in the designer: where it came from stays marked until it lands. */
+.lifted-from{position:absolute;background:color-mix(in srgb,var(--stage,#111) 55%,transparent);outline:2px dashed color-mix(in srgb,var(--accent) 80%,transparent);outline-offset:-2px;pointer-events:none;animation:lift .18s ease-out}
+@keyframes lift{from{background:transparent}}
+body.dragging-photo,body.dragging-photo *{cursor:grabbing!important}
