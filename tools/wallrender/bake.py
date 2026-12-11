@@ -152,6 +152,8 @@ def bake():
                                   x=x0, y=y0)
         if meta.get('title'):
             entry['title'] = [round(v, 1) for v in meta['title']]
+        if sec.get('hang'):
+            entry['hang'] = sec['hang']
         room['sections'].append(entry)
         print('baked', A.room, sec['id'])
     room.update(width=W - 2 * meta['margin'], height=H, margin=meta['margin'], metre=round(meta['metre'], 3),
