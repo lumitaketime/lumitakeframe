@@ -6,7 +6,7 @@
  import type {Spec, Spread} from '../model.ts';
  import {drawSpread, type Source} from '../render.ts';
  import {geometry} from '../units.ts';
- import {image, images} from '../cache.svelte.ts';
+ import {cached, image, images} from '../cache.svelte.ts';
  import {store} from '../store.svelte.ts';
  import {autoPath, commits, constrain, curlOf, endOf, spring, type V2} from '../curl.ts';
  import {CurlGL, type Face, type TurnFrame} from '../curlgl.ts';
@@ -55,6 +55,12 @@
  const PAPER = '#fbfaf7', PAPER_RGB: [number, number, number] = [251 / 255, 250 / 255, 247 / 255];
 
  const dpr = () => Math.min(2, window.devicePixelRatio || 1);
+ /** Pixels per CSS pixel for a turn's pages and layers: the screen's own, up to about four million
+  *  pixels for the whole box. A turn lasts half a second and the sharp page is back when it ends;
+  *  at full size on a large Retina screen every frame, and the two pages uploaded for it, cost
+  *  several times the work. */
+ const MAX_TURN_PX = 4e6;
+ const turnK = () => Math.min(dpr(), Math.sqrt(MAX_TURN_PX / Math.max(1, bw * bh)));
  function rectOf(i: number): Rect {
   const g = geometry(spec, views[clampI(i)].kind);
   if (pad !== undefined) {
@@ -69,14 +75,19 @@
 
  /** A picture of one spread at its size on screen. */
  function snap(i: number, r: Rect): HTMLCanvasElement {
-  const v = views[i], g = geometry(spec, v.kind), k = dpr();
+  const v = views[i], g = geometry(spec, v.kind), k = turnK();
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(r.w * k)); c.height = Math.max(1, Math.round(r.h * k));
   const ctx = c.getContext('2d');
+  const pick = (kind: 'proxy' | 'asset', id: string) => {const got = image(kind, id); if (!cached(kind, id)) waiting = true; return got as Source | undefined;};
   if (ctx) drawSpread(ctx, {spec, spread: v, scale: c.width / g.w, aspectOf: store.aspectOf, sizeOf: store.sizeOf,
-   image: id => image('proxy', id) as Source | undefined, asset: id => image('asset', id) as Source | undefined});
+   image: id => pick('proxy', id), asset: id => pick('asset', id)});
   return c;
  }
+ /** Whether the pages of the turn under way still wait for a picture. Only then does a picture
+  *  that arrives repaint them: repainting both pages at full size and uploading them again for
+  *  every picture loaded anywhere (the neighbours' included) made turns stutter. */
+ let waiting = false;
 
  // Start loading the neighbours' pictures so a turn shows them sharp.
  $effect(() => {
@@ -91,7 +102,7 @@
  // Pictures that arrive during a turn go straight onto the pages.
  $effect(() => {
   void images.tick;
-  untrack(() => cur?.paint());
+  untrack(() => {if (cur && waiting) {waiting = false; cur.paint();}});
  });
  // Follow the page asked for.
  $effect(() => {
@@ -100,7 +111,7 @@
  });
  // The overlays cover the whole box.
  $effect(() => {
-  const k = dpr();
+  const k = turnK();
   for (const c of [glCanvas, flatCanvas]) if (c) {c.width = Math.max(1, Math.round(bw * k)); c.height = Math.max(1, Math.round(bh * k));}
  });
 
@@ -112,6 +123,7 @@
  }
 
  function begin(from: number, to: number, quick: boolean) {
+  waiting = false;
   const style = playedStyle(only ?? prefs.style);
   if (style === 'none' || from === to || !bw || !views[from] || !views[to]) {shown = to; return;}
   if (style === 'curl') {
