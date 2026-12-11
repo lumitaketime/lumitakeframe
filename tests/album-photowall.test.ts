@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
-import {fadeFrames, matchFrames, panAt, planFade, planSlide, shapeCost, stopsOf, viewAt, type PlanSlide, type WallPrint, type WallRoom, type WallRooms} from '../src/album/wallplan.ts';
+import {bandOf, cameraOf, CLOSE_MAX, fadeFrames, matchFrames, panAt, planFade, planSlide, shapeCost, stopsOf, viewAt, type PlanSlide, type WallPrint, type WallRoom, type WallRooms} from '../src/album/wallplan.ts';
 import {makerName, shotFrom} from '../src/album/images.ts';
 import {exposureText} from '../src/album/photowall.ts';
 
@@ -150,6 +150,30 @@ test('the rendered rooms are complete and every section can join any other', () 
    }
   }
  }
+});
+
+test('close up, the camera enlarges the room around its frames and keeps every frame whole', () => {
+ // At exhibition distance the room fills the screen's height.
+ assert.deepEqual(cameraOf(ROOM, 'gallery', 1920, 1080), {s: 1080 / 560, top: 0, zoom: 1});
+ assert.deepEqual(bandOf(ROOM), [180, 380]);
+ const rooms: [string, WallRoom][] = [['test', ROOM]];
+ const path = new URL('../public/walls/rooms.json', import.meta.url);
+ if (existsSync(path)) rooms.push(...Object.entries((JSON.parse(readFileSync(path, 'utf8')) as WallRooms).rooms));
+ for (const [name, room] of rooms) for (const [W, H] of [[1920, 1080], [3840, 2160], [1080, 1920], [1080, 1350]]) {
+  const cam = cameraOf(room, 'close', W, H), [y0, y1] = bandOf(room), seen = H / cam.s;
+  assert.ok(cam.zoom >= 1 && cam.zoom <= CLOSE_MAX, `${name} ${W}x${H}: zoom ${cam.zoom}`);
+  assert.ok(Math.abs(cam.s - cam.zoom * H / room.height) < 1e-9);
+  // Every frame, card and lettering top to bottom, inside the room's picture.
+  assert.ok(cam.top <= y0 + 1e-6 && cam.top + seen >= y1 - 1e-6, `${name} ${W}x${H}: band ${y0}-${y1} in ${cam.top}-${cam.top + seen}`);
+  assert.ok(cam.top >= 0 && cam.top + seen <= room.height + 1e-6);
+  // The widest frame fits across.
+  for (const sec of room.sections) for (const p of sec.prints) assert.ok(Math.max(...p.quad.map(q => q[0])) - Math.min(...p.quad.map(q => q[0])) <= W / cam.s, `${name}: frame fits across`);
+  if (W > H && name !== 'test') assert.ok(cam.zoom > 1.25, `${name} ${W}x${H}: close is clearly closer (${cam.zoom.toFixed(2)})`);
+ }
+ // Closer in, the camera stops at more places along the wall.
+ const placed = planSlide(ROOM, [{text: false, aspect: 1.5}, {text: false, aspect: .67}, {text: false, aspect: 1.5}, {text: false, aspect: 1.5}], [0, 3, 6, 9], 12);
+ const far = stopsOf(ROOM, placed, 1920 / cameraOf(ROOM, 'gallery', 1920, 1080).s), near = stopsOf(ROOM, placed, 1920 / cameraOf(ROOM, 'close', 1920, 1080).s);
+ assert.ok(near.length >= far.length);
 });
 
 test('camera names and exposures read as photographers write them', () => {

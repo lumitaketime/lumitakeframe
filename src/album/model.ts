@@ -163,6 +163,8 @@ export interface PhotoWall {
  furniture?: 'walnut' | 'oak' | 'white' | 'black';
  /** Exhibition labels by the frames, in a gallery or a museum. */
  label?: WallLabel;
+ /** Where the camera stands: at exhibition distance (the default), or close to the frames. */
+ distance?: 'gallery' | 'close';
 }
 /** What a label shows: the slide's own caption first, then the file name, date, camera and lens,
  *  and exposure, as chosen. */

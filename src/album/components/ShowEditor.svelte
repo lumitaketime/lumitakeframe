@@ -418,6 +418,12 @@
      <button class:on={pw.motion === 'slide'} onclick={() => setWall({motion: 'slide'})}>{t('牆面滑動', 'Slide along')}</button>
      <button class:on={pw.motion === 'fade'} onclick={() => setWall({motion: 'fade'})}>{t('淡入淡出', 'Fade')}</button>
     </div>
+    <div class="field-title">{t('觀看距離', 'Viewing distance')}</div>
+    <div class="seg" role="group" aria-label={t('觀看距離', 'Viewing distance')}>
+     <button class:on={pw.distance !== 'close'} onclick={() => setWall({distance: 'gallery'})}>{t('展覽距離', 'Exhibition')}</button>
+     <button class:on={pw.distance === 'close'} onclick={() => setWall({distance: 'close'})} data-testid="wall-close">{t('近看', 'Close up')}</button>
+    </div>
+    {#if pw.distance === 'close'}<p class="hint">{t('鏡頭走近相框，一次看一兩幅；4K 輸出時牆面會比展覽距離柔和一些。', 'The camera walks up to the frames, a frame or two at a time; in 4K the wall looks a little softer than at exhibition distance.')}</p>{/if}
     {#if pw.motion === 'fade'}<label class="field">{t('換框速度', 'Swap length')} <span>{(show.fade * 1.6).toFixed(1)}s</span><input type="range" min=".3" max="2" step=".1" bind:value={show.fade} onchange={() => store.commit()}/></label>{/if}
     {#if hasLabels(pw)}
      <label class="toggle"><input type="checkbox" checked={!!pw.label?.on} onchange={e => setLabel({on: e.currentTarget.checked})}/> {t('展覽說明牌', 'Exhibition labels')}</label>

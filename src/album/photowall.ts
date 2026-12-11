@@ -12,7 +12,7 @@ import {photoWall} from './model.ts';
 import type {Timeline} from './beats.ts';
 import type {Source} from './render.ts';
 import type {Sources} from './slideimages.ts';
-import {fadeFrames, panAt, planFade, planSlide, stopsOf, viewAt, type FadeView, type Placed, type PlanSlide, type Shown, type WallRoom, type WallRooms, type WallSection} from './wallplan.ts';
+import {cameraOf, fadeFrames, panAt, planFade, planSlide, stopsOf, viewAt, type FadeView, type Placed, type PlanSlide, type Shown, type WallRoom, type WallRooms, type WallSection} from './wallplan.ts';
 
 type Ctx = CanvasRenderingContext2D;
 type Pic = HTMLImageElement | ImageBitmap;
@@ -86,20 +86,20 @@ const filesOf = (s: WallSection, labels: boolean) => [s.plate, s.light?.file, la
 
 // Plans, kept while the show and the screen stay the same.
 const plans = new Map<string, Plan>();
-type Plan = {room: WallRoom; slide?: {placed: Placed[]; stops: {x: number; t: number}[]}; fade?: FadeView[]};
+type Plan = {room: WallRoom; cam: Camera; slide?: {placed: Placed[]; stops: {x: number; t: number}[]}; fade?: FadeView[]};
+type Camera = ReturnType<typeof cameraOf>;
 const planSlides = (show: Show, sources: Sources): PlanSlide[] => show.slides.map(s => ({text: s.t === 'title' || s.t === 'logo', aspect: sources.aspect(s)}));
 const fadeOf = (show: Show) => Math.max(.3, show.fade * 1.6);
-/** The section pixels the screen shows across, at the height the room fills. */
-const viewOf = (room: WallRoom, W: number, H: number) => W / (H / room.height);
 function planOf(show: Show, W: number, H: number, tl: Timeline, sources: Sources): Plan | undefined {
  const pw = show.wall ?? photoWall(), room = roomOf(pw);
  if (!room) return undefined;
- const slides = planSlides(show, sources), view = viewOf(room, W, H);
- const key = `${sceneOf(pw)}|${pw.motion}|${Math.round(view)}|${tl.total.toFixed(2)}|${tl.starts.map(s => s.toFixed(2)).join(',')}|${slides.map(s => s.text ? 't' : s.aspect.toFixed(2)).join(',')}`;
+ // The section pixels the screen shows across, from where the camera stands.
+ const cam = cameraOf(room, pw.distance, W, H), slides = planSlides(show, sources), view = W / cam.s;
+ const key = `${sceneOf(pw)}|${pw.motion}|${pw.distance ?? 'gallery'}|${Math.round(view)}|${Math.round(cam.top)}|${tl.total.toFixed(2)}|${tl.starts.map(s => s.toFixed(2)).join(',')}|${slides.map(s => s.text ? 't' : s.aspect.toFixed(2)).join(',')}`;
  let plan = plans.get(key);
  if (!plan) {
-  if (pw.motion === 'fade') plan = {room, fade: planFade(room, slides, tl.starts, tl.total, view)};
-  else {const placed = planSlide(room, slides, tl.starts, tl.total); plan = {room, slide: {placed, stops: stopsOf(room, placed, view)}};}
+  if (pw.motion === 'fade') plan = {room, cam, fade: planFade(room, slides, tl.starts, tl.total, view)};
+  else {const placed = planSlide(room, slides, tl.starts, tl.total); plan = {room, cam, slide: {placed, stops: stopsOf(room, placed, view)}};}
   plans.set(key, plan);
   if (plans.size > 6) plans.delete(plans.keys().next().value!);
  }
@@ -110,7 +110,7 @@ function planOf(show: Show, W: number, H: number, tl: Timeline, sources: Sources
 interface OnScreen { placed: Placed; ox: number; shown: Shown[]; ramp: boolean }
 /** The sections on screen at t, left to right, in frame units, with how the views cross-fade. */
 function scene(plan: Plan, W: number, H: number, t: number, fade: number): {views: OnScreen[][]; a: number} {
- const room = plan.room, s = H / room.height, view = W / s, SW = room.width, M = room.margin;
+ const room = plan.room, s = plan.cam.s, view = W / s, SW = room.width, M = room.margin;
  if (plan.slide) {
   const {placed, stops} = plan.slide, n = placed.length;
   if (!n) return {views: [], a: 1};
@@ -238,12 +238,14 @@ function labelOn(ctx: Ctx, card: [number, number][], text: LabelText, alpha: num
  ctx.restore();
 }
 
-interface Draw { show: Show; pw: PhotoWall; room: WallRoom; sources: Sources; words: (i: number) => [string, string]; labels: boolean }
+interface Draw { show: Show; pw: PhotoWall; room: WallRoom; cam: Camera; sources: Sources; words: (i: number) => [string, string]; labels: boolean }
 /** One section of wall: the room, the photos in its frames with the room's light and glass, the
  *  label cards and their words, and lettering when it holds a title slide. */
 function drawSection(ctx: Ctx, d: Draw, o: OnScreen, H: number) {
- const room = d.room, sec = room.sections[o.placed.section], s = H / room.height, M = room.margin, D = densityOf(ctx);
- const X = (px: number) => o.ox + (px - M) * s;
+ const room = d.room, sec = room.sections[o.placed.section], s = d.cam.s, top = d.cam.top, M = room.margin, D = densityOf(ctx);
+ const X = (px: number) => o.ox + (px - M) * s, Y = (py: number) => (py - top) * s;
+ // The rows of the room's pictures on screen: all of them, or the band a close view shows.
+ const rows = H / s;
  const plate = pics.get(sec.plate);
  if (!plate) {ctx.fillStyle = '#26241f'; ctx.fillRect(X(0), 0, (room.width + M * 2) * s, H); return;}
  const ramp = M * 2;
@@ -251,14 +253,14 @@ function drawSection(ctx: Ctx, d: Draw, o: OnScreen, H: number) {
   // The first margins fade in over the section before, where both show plain wall.
   const c = canvasFor('ramp', ramp * s * D, H * D), g = c.getContext('2d')!;
   g.globalCompositeOperation = 'copy';
-  g.drawImage(plate, 0, 0, ramp, plate.height, 0, 0, ramp * s * D, H * D);
+  g.drawImage(plate, 0, top, ramp, rows, 0, 0, ramp * s * D, H * D);
   g.globalCompositeOperation = 'destination-in';
   const grad = g.createLinearGradient(0, 0, ramp * s * D, 0);
   grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(1, 'rgba(0,0,0,1)');
   g.fillStyle = grad; g.fillRect(0, 0, ramp * s * D, H * D);
   ctx.drawImage(c, 0, 0, ramp * s * D, H * D, X(0), 0, ramp * s, H);
-  ctx.drawImage(plate, ramp, 0, plate.width - ramp, plate.height, X(ramp), 0, (plate.width - ramp) * s, H);
- } else ctx.drawImage(plate, X(0), 0, plate.width * s, H);
+  ctx.drawImage(plate, ramp, top, plate.width - ramp, rows, X(ramp), 0, (plate.width - ramp) * s, H);
+ } else ctx.drawImage(plate, 0, top, plate.width, rows, X(0), 0, plate.width * s, H);
  const light = sec.light && pics.get(sec.light.file);
  if (sec.light && light) {
   // The photos on black, multiplied by the light on them, laid over the room with 'screen'.
@@ -289,16 +291,16 @@ function drawSection(ctx: Ctx, d: Draw, o: OnScreen, H: number) {
   g.drawImage(light, 0, 0, light.width, light.height, 0, 0, lw, lh);
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
-  ctx.drawImage(c, 0, 0, lw, lh, X(L.x), L.y * s, light.width * s, light.height * s);
+  ctx.drawImage(c, 0, 0, lw, lh, X(L.x), Y(L.y), light.width * s, light.height * s);
   ctx.restore();
  }
  const cards = d.labels && sec.cards ? pics.get(sec.cards.file) : undefined;
  if (sec.cards && cards) {
-  ctx.drawImage(cards, X(sec.cards.x), sec.cards.y * s, cards.width * s, cards.height * s);
+  ctx.drawImage(cards, X(sec.cards.x), Y(sec.cards.y), cards.width * s, cards.height * s);
   sec.prints.forEach((p, w) => {
    const sh = o.shown[w];
    if (!p.card || !sh) return;
-   const q = p.card.map(([x, y]) => [X(x), y * s] as [number, number]);
+   const q = p.card.map(([x, y]) => [X(x), Y(y)] as [number, number]);
    const text = (i: number) => i >= 0 ? labelText(d.show, i, d.sources, d.pw) : undefined;
    const old = text(sh.prev), now = text(sh.cur);
    if (old && sh.prev >= 0) labelOn(ctx, q, old, 1 - sh.a);
@@ -307,7 +309,7 @@ function drawSection(ctx: Ctx, d: Draw, o: OnScreen, H: number) {
  }
  if (sec.title && o.placed.title !== undefined) {
   const [a, b] = d.words(o.placed.title), [x, y, w, h] = sec.title;
-  lettering(ctx, [X(x), y * s, w * s, h * s], room, a, b);
+  lettering(ctx, [X(x), Y(y), w * s, h * s], room, a, b);
  }
 }
 
@@ -340,11 +342,11 @@ export function drawPhotoWall(ctx: Ctx, W: number, H: number, show: Show, tl: Ti
  const pw = show.wall ?? photoWall(), plan = planOf(show, W, H, tl, sources);
  if (!plan) {void loadManifest(); ctx.fillStyle = '#1d1c1a'; ctx.fillRect(0, 0, W, H); return;}
  const room = plan.room;
- const d: Draw = {show, pw, room, sources, labels: !!pw.label?.on, words: i => {const s = show.slides[i]; return s?.t === 'title' ? [s.title || projectName, s.sub] : [studio || 'Lumitake', ''];}};
+ const d: Draw = {show, pw, room, cam: plan.cam, sources, labels: !!pw.label?.on, words: i => {const s = show.slides[i]; return s?.t === 'title' ? [s.title || projectName, s.sub] : [studio || 'Lumitake', ''];}};
  const {views, a} = scene(plan, W, H, t, fadeOf(show));
  if (!views.length) {
   // Nothing to hang yet: the bare wall.
-  const s = H / room.height;
+  const s = plan.cam.s;
   drawSection(ctx, d, {placed: {section: emptySection(room), slides: [], t0: 0, t1: 0}, ox: W / 2 - room.width * s / 2, shown: [], ramp: false}, H);
  } else {
   for (const o of views[0]) drawSection(ctx, d, o, H);

@@ -55,7 +55,7 @@ test('the desktop app opens, imports photos in its workers and keeps them after 
   await app.evaluate(({BrowserWindow}) => {
    const w = BrowserWindow.getAllWindows()[0], g = globalThis as unknown as {bars: number[]};
    g.bars = []; const set = w.setProgressBar.bind(w);
-   w.setProgressBar = (v: number, o?: Electron.ProgressBarOptions) => {g.bars.push(v); set(v, o);};
+   w.setProgressBar = (...a: Parameters<typeof set>) => {g.bars.push(a[0]); set(...a);};
   });
   await page.evaluate(() => {const d = (window as unknown as {lumitakeDesktop: {setProgress(v: number): void}}).lumitakeDesktop; d.setProgress(.4); d.setProgress(-1);});
   await expect.poll(() => app.evaluate(() => (globalThis as unknown as {bars: number[]}).bars)).toEqual([.4, -1]);

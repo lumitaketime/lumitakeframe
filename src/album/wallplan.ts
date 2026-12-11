@@ -153,6 +153,35 @@ export function stopsOf(room: WallRoom, placed: Placed[], view: number): {x: num
  return out;
 }
 
+/** How far from the wall the camera stands: where a visitor stands at an exhibition, with the room
+ *  filling the screen top to bottom, or close to the frames. */
+export type WallDistance = 'gallery' | 'close';
+/** The band of the room that holds the frames, their label cards and the lettering, top to bottom,
+ *  in its picture pixels. */
+export function bandOf(room: WallRoom): [number, number] {
+ let top = room.height, bottom = 0;
+ const take = (y: number) => {top = Math.min(top, y); bottom = Math.max(bottom, y);};
+ for (const s of room.sections) {
+  for (const p of s.prints) {for (const [, y] of p.quad) take(y); for (const [, y] of p.card ?? []) take(y);}
+  if (s.title) {take(s.title[1]); take(s.title[1] + s.title[3]);}
+ }
+ return top < bottom ? [top, bottom] : [0, room.height];
+}
+/** The most a close view enlarges the room, against the exhibition distance. */
+export const CLOSE_MAX = 1.5;
+/** The camera on a W×H screen: the room's scale and the room pixel at the screen's top. Close in, the
+ *  room is enlarged around its band of frames as far as the band still fits top to bottom, with a
+ *  little wall above and below, and the widest frame still fits across. */
+export function cameraOf(room: WallRoom, distance: WallDistance | undefined, W: number, H: number): {s: number; top: number; zoom: number} {
+ const base = H / room.height;
+ if (distance !== 'close') return {s: base, top: 0, zoom: 1};
+ const [y0, y1] = bandOf(room), pad = room.height * .03;
+ const widest = Math.max(1, ...room.sections.flatMap(s => s.prints.map(p => Math.max(...p.quad.map(q => q[0])) - Math.min(...p.quad.map(q => q[0])))));
+ const zoom = Math.max(1, Math.min(CLOSE_MAX, room.height / (y1 - y0 + pad * 2), W / base / (widest * 1.12)));
+ const seen = room.height / zoom, top = Math.min(room.height - seen, Math.max(0, (y0 + y1) / 2 - seen / 2));
+ return {s: base * zoom, top, zoom};
+}
+
 /** The camera's x at time t, through the stops with no jolt: a monotone cubic, still before the
  *  first stop and after the last. */
 export function panAt(stops: {x: number; t: number}[], t: number): number {

@@ -80,6 +80,12 @@ test('photo wall rooms: a home with sideboards, a gallery with labels, a museum'
  const museum = await look(page, '.show-stage canvas');
  expect(museum.r).toBeGreaterThan(museum.g + 8);
  await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({scene: 'museum'});
+ // Close up: the camera walks up to the frames, and back.
+ await page.getByTestId('wall-close').click();
+ await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({distance: 'close'});
+ await expect.poll(async () => JSON.stringify(await look(page, '.show-stage canvas'))).not.toBe(JSON.stringify(museum));
+ await page.getByRole('button', {name: '展覽距離'}).click();
+ await expect.poll(async () => (await stored()).shows[0].wall).toMatchObject({distance: 'gallery'});
  expect(errors, errors.join('\n')).toEqual([]);
 });
 
