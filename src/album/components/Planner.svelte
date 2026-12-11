@@ -3,7 +3,7 @@
  import type {Spread} from '../model.ts';
  import {store} from '../store.svelte.ts';
  import {t, ui} from '../i18n.svelte.ts';
- import {pageMap, pageLabel} from '../units.ts';
+ import {geometry, pageMap, pageLabel} from '../units.ts';
  import {dropTarget, type DragPayload} from '../drag.svelte.ts';
  import {addPhotos, photoCount, shuffleLayout, shuffleSpread, newSpreadKind} from '../actions.ts';
  import {cardSideNames} from '../cards.ts';
@@ -19,6 +19,9 @@
  const design = $derived(store.design!);
  const pages = $derived(pageMap(design));
  const cardW = $derived(Math.max(140, (width - 32 - (perRow - 1) * 22) / perRow));
+ /** A card's height before it is first drawn: its label, picture and tools. Cards off screen skip
+  *  painting (content-visibility), which keeps scrolling smooth with many large pictures. */
+ const cardH = $derived.by(() => {const g = geometry(design.spec, design.spreads[0]?.kind ?? 'spread'); return Math.round(cardW * g.h / g.w + 60);});
  const sides = $derived(design.kind === 'card' ? cardSideNames(design) : undefined);
 
  onMount(() => {
@@ -117,7 +120,7 @@
   <span class="tabs-fill"></span>
   {#if design.spreads.length}<button class="chip primary" onclick={() => open(Math.max(design.cover ? -1 : 0, Math.min(store.spreadIndex, design.spreads.length - 1)))}><Icon name="back" size={15}/>{t('回到排版', 'Back to the spread')}</button>{/if}
  </div>
- <div class="planner-grid" bind:this={host} style:--card="{cardW}px">
+ <div class="planner-grid" bind:this={host} style:--card="{cardW}px" style:--card-h="{cardH}px">
   {#if design.cover}
    {@const c = design.cover}
    <div class="spread-card cover" class:current={store.spreadIndex === -1} data-spread={c.id}>

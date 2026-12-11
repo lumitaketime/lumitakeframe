@@ -264,6 +264,9 @@ kbd{display:inline-block;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospa
 .zoom input{width:90px}
 .planner-grid{flex:1;overflow:auto;padding:8px 16px 40px;display:flex;flex-wrap:wrap;gap:22px;align-content:flex-start}
 .spread-card{width:var(--card);position:relative}
+/* Cards off screen skip painting. Painting stays inside the card, so it has room around the
+   picture for its shadow and selection outline. */
+.planner-grid .spread-card{content-visibility:auto;contain-intrinsic-size:auto var(--card) auto var(--card-h,240px);width:calc(var(--card) + 28px);padding:14px;margin:-14px}
 .card-head{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--muted);padding:0 2px 5px}
 .card-head span{color:var(--text);font-weight:600}
 .card-canvas{display:flex;width:100%;border:0;padding:0;background:none;border-radius:2px}
