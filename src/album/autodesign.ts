@@ -4,7 +4,7 @@ import type {Block, Defaults, Design, Item, Leaf, Node, Photo, Ratio, Rect, Spec
 import {baseDefaults, block, leaf, spread as makeSpread, uid} from './model.ts';
 import {leaves, normalize, ratioAspect, rebalance, type AspectOf} from './layout.ts';
 import {bleedArea, bookKinds, designArea, geometry} from './units.ts';
-import {layoutItems, PER_SPREAD, planSpreads, spreadChoices, type SpreadStyle} from './spreads.ts';
+import {layoutItems, PER_SPREAD, planSpreads, spreadChoices, type SpreadLayout, type SpreadStyle} from './spreads.ts';
 
 export function random(seed: number) {
  let a = seed >>> 0 || 1;
@@ -299,10 +299,7 @@ export function autoDesign(all: Photo[], spec: Spec, o: WizardOptions, aspectOf:
  const coverPhoto = ordered.find(p => p.role === 'cover');
  let cover: Spread | undefined;
  if (coverPhoto && spec.cover) {
-  cover = makeSpread('cover');
-  const g = geometry(spec, 'cover'), front = g.pages[1];
-  const b = block({x: front.x, y: 0, w: g.w - front.x, h: g.h}, leaf(coverPhoto.id), {...defaults, stroke: 0, radius: 0});
-  cover.items.push(b);
+  cover = coverSpread(coverPhoto, spec, defaults);
  } else if (coverPhoto) {
   ordered = [coverPhoto, ...ordered.filter(p => p !== coverPhoto)];
  }
@@ -357,6 +354,63 @@ export function autoDesign(all: Photo[], spec: Spec, o: WizardOptions, aspectOf:
   return s;
  });
  return {spreads, cover, used: planned.reduce((n, p) => n + p.photos.length, 0)};
+}
+
+/** A cover with this photo across its front. */
+function coverSpread(p: Photo, spec: Spec, defaults: Defaults): Spread {
+ const cover = makeSpread('cover');
+ const g = geometry(spec, 'cover'), front = g.pages[1];
+ cover.items.push(block({x: front.x, y: 0, w: g.w - front.x, h: g.h}, leaf(p.id), {...defaults, stroke: 0, radius: 0}));
+ return cover;
+}
+
+/** A planned book: photos per spread in reading order, the photo leading each, and the cover. */
+export interface BookPlan { spreads: {photos: Photo[]; lead?: string}[]; cover?: Photo }
+/**
+ * Lays out a book someone else planned (Claude, or any editor): every planned spread becomes one
+ * spread with exactly its photos, its lead photo the largest. A book that starts on a right-hand
+ * page puts the first entry on that single page and the last on the closing left-hand page. The
+ * look decides the layouts, as in autoDesign.
+ */
+export function designFromPlan(plan: BookPlan, spec: Spec, o: WizardOptions, aspectOf: AspectOf, defaults: Defaults = baseDefaults()): AutoResult {
+ const rng = random(o.seed);
+ const parts = plan.spreads.filter(s => s.photos.length);
+ const n = parts.length;
+ const kinds: {kind: SpreadKind; side?: 'left' | 'right'}[] = parts.map((_, i) =>
+  spec.start === 'right' && n > 1 && i === 0 ? {kind: 'single', side: 'right'} : spec.start === 'right' && n > 1 && i === n - 1 ? {kind: 'single', side: 'left'} : {kind: 'spread'});
+ const classicSpec = !presetStyle(o.style) && o.space ? {...spec, buffer: marginFor(spec.buffer, o.space)} : spec;
+ let prev = '';
+ const spreads = parts.map((part, i) => {
+  const k = kinds[i], s = makeSpread(k.kind, k.side);
+  // The lead photo is the one marked main for the layout; other main marks give way to it.
+  const photos = part.photos.map(p => part.lead ? {...p, role: p.id === part.lead ? 'main' as const : p.role === 'main' ? undefined : p.role} : p);
+  const ids = photos.map(p => p.id);
+  if (presetStyle(o.style)) {
+   if (photos.length === 1 && photos[0].role === 'panorama' && k.kind === 'spread') {
+    s.items = layoutItems({pair: 'pano'}, ids, spec, k.kind, aspectOf, defaults, o.space ?? 0);
+    prev = 'pano';
+    return s;
+   }
+   const choices = spreadChoices(photos, spec, k.kind, o.style, aspectOf);
+   const base = (l: SpreadLayout) => `${l.pair ?? ''}|${l.left ?? ''}|${l.right ?? ''}`;
+   // The best layout that is not the one just used; a near tie goes either way.
+   const fresh = choices.filter(l => base(l) !== prev);
+   const pick = fresh[fresh.length > 1 && rng() < .3 ? 1 : 0] ?? choices[0];
+   if (pick) {
+    s.items = layoutItems(pick, ids, spec, k.kind, aspectOf, defaults, o.space ?? 0);
+    prev = base(pick);
+    return s;
+   }
+  }
+  // Classic looks, and spreads holding more photos than any preset layout. The lead takes a page
+  // to itself on about half the busy spreads, so the book does not repeat one pattern.
+  const style: 'clean' | 'bold' = o.style === 'bold' ? 'bold' : o.style === 'mixed' ? (rng() < .4 ? 'bold' : 'clean') : 'clean';
+  s.items = designSpread(s, classicSpec, {photos, style, variety: .5, seed: Math.floor(rng() * 1e9) + i, hero: part.lead ? photos.length <= 3 || rng() < .55 : undefined}, {ratio: o.ratio, spacing: o.spacing, defaults}, aspectOf);
+  prev = '';
+  return s;
+ });
+ const cover = plan.cover && spec.cover ? coverSpread(plan.cover, spec, defaults) : undefined;
+ return {spreads, cover, used: parts.reduce((t, p) => t + p.photos.length, 0)};
 }
 
 /** Alternative arrangements for the photos already on a spread. */

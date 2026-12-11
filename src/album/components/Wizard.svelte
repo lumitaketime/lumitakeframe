@@ -1,9 +1,11 @@
 <script lang="ts">
  // Auto design, kept simple: choose a look, let the smart pick choose and order the photos (the
  // best of each moment, near-duplicates left out, the whole day covered), check them at a glance
- // and click any photo to add or leave it out. The finer settings fold away.
- import {onMount} from 'svelte';
- import {autoDesign, defaultWizard, perSpread, presetStyle, selectPhotos, smartCount, sortPhotos, type Style, type WizardOptions} from '../autodesign.ts';
+ // and click any photo to add or leave it out. The finer settings fold away. Or hand the photos to
+ // Claude, which edits the whole book (which photos, their order, what shares a spread and what
+ // leads it) from thumbnails, with the user's own key; the layout engine then draws the pages.
+ import {onDestroy, untrack} from 'svelte';
+ import {autoDesign, defaultWizard, designFromPlan, perSpread, presetStyle, selectPhotos, smartCount, sortPhotos, type AutoResult, type Style, type WizardOptions} from '../autodesign.ts';
  import {store} from '../store.svelte.ts';
  import {t, ui} from '../i18n.svelte.ts';
  import {uid, type Photo} from '../model.ts';
@@ -11,15 +13,20 @@
  import {thumbUrls} from '../cache.svelte.ts';
  import {pickLocal, type PhotoFeatures, type PickResult} from '../social.ts';
  import {featuresFor} from '../post.ts';
+ import {thumbBlob} from '../cache.svelte.ts';
+ import {importing} from '../importer.svelte.ts';
+ import {ALBUM_SHORTLIST, claudeAlbum, claudeConsent, claudeKey, ClaudeError} from '../claude.ts';
  import SpaceControl from './SpaceControl.svelte';
+ import ClaudeSettings from './ClaudeSettings.svelte';
  import Icon from './Icon.svelte';
 
- let {onclose}: {onclose: () => void} = $props();
+ let {onclose, ai = false}: {onclose: () => void; ai?: boolean} = $props();
  const design = store.design!;
  const last = (() => {try {return JSON.parse(localStorage.getItem('album-wizard') ?? 'null') as (WizardOptions & {source?: Source}) | null;} catch {return null;}})();
- type Source = 'smart' | 'all' | 'selected';
+ type Source = 'smart' | 'all' | 'selected' | 'claude';
  let o = $state<WizardOptions>({...defaultWizard(), ...(last ?? {}), spacing: last?.spacing ?? design.spec.spacing, seed: Math.floor(Math.random() * 1e9)});
- let source = $state<Source>(store.photoSel.length > 1 ? 'selected' : last?.source === 'all' ? 'all' : 'smart');
+ // svelte-ignore state_referenced_locally
+ let source = $state<Source>(ai ? 'claude' : store.photoSel.length > 1 ? 'selected' : last?.source === 'all' ? 'all' : 'smart');
  let mode = $state<'replace' | 'append'>(design.spreads.some(s => s.items.length) ? 'append' : 'replace');
  let presetName = $state('');
  let more = $state(false);
@@ -39,13 +46,18 @@
  let features = $state.raw<Map<string, PhotoFeatures> | null>(null);
  let analysing = $state('');
  let pick = $state.raw<PickResult | null>(null);
- onMount(() => {
-  void featuresFor(project.photos, (d, n) => {analysing = t(`正在看照片 ${d}/${n}…`, `Looking at photos ${d}/${n}…`);}).then(f => {features = f; analysing = '';});
- });
- // Picking runs a moment after the settings settle, so dragging a slider stays smooth.
+ // Photos are measured once they are all in (again after an import that was still running).
  $effect(() => {
-  const f = features, list = pool, count = want, seed = o.seed;
-  if (!f || source !== 'smart') return;
+  if (importing.active) return;
+  void project.photos.length;
+  untrack(() => void featuresFor(project.photos, (d, n) => {analysing = t(`正在看照片 ${d}/${n}…`, `Looking at photos ${d}/${n}…`);}).then(f => {features = f; analysing = '';}));
+ });
+ // Picking runs a moment after the settings settle, so dragging a slider stays smooth. For Claude,
+ // the local pick shortlists a pool too big to send.
+ $effect(() => {
+  const f = features, list = pool, seed = o.seed;
+  const count = source === 'claude' ? Math.min(list.length, ALBUM_SHORTLIST) : want;
+  if (!f || (source !== 'smart' && source !== 'claude')) return;
   const timer = setTimeout(() => {pick = pickLocal({pool: list, count, style: 'editorial', features: f, seed, lang: ui.lang}, store.aspectOf);}, 120);
   return () => clearTimeout(timer);
  });
@@ -54,7 +66,8 @@
  const time = (p: Photo) => p.taken ?? p.modified;
  const chosen = $derived.by((): Photo[] => {
   let base: Photo[];
-  if (source === 'smart') base = (pick?.ids ?? []).map(id => store.photo(id)).filter((p): p is Photo => !!p && pool.includes(p));
+  if (source === 'claude' && pool.length <= ALBUM_SHORTLIST) base = sortPhotos(pool, 'date');
+  else if (source === 'smart' || source === 'claude') base = (pick?.ids ?? []).map(id => store.photo(id)).filter((p): p is Photo => !!p && pool.includes(p));
   else if (source === 'selected') {const set = new Set(store.photoSel); base = sortPhotos(pool.filter(p => set.has(p.id)), o.order);}
   else base = sortPhotos(pool, o.order);
   const out = new Set(removed);
@@ -88,14 +101,8 @@
  ];
  const classic = $derived(!presetStyle(o.style));
 
- function run() {
-  if (!chosen.length) {store.notify(t('沒有選到照片', 'No photos are chosen')); return;}
-  const snapshot = $state.snapshot(o) as WizardOptions;
-  try {localStorage.setItem('album-wizard', JSON.stringify({...snapshot, source}));} catch {/* optional */}
-  const keep = design.spreads.filter(s => s.items.length || s.notes.length);
-  const appending = mode === 'append' && keep.length > 0;
-  // The smart pick and hand choices go in as they are; the options keep the page count.
-  const r = autoDesign(project.photos, appending ? {...design.spec, start: 'left'} : design.spec, {...snapshot, pages: autoPages ? 0 : o.pages}, store.aspectOf, store.user.defaults, mode === 'append' ? used : undefined, $state.snapshot(chosen) as Photo[]);
+ /** Puts a designed book into the album, replacing it or appending to it. */
+ function apply(r: AutoResult, appending: boolean, keep: typeof design.spreads) {
   store.edit(() => {
    if (!appending) {design.spreads = r.spreads; if (r.cover) design.cover = r.cover;}
    else {
@@ -106,8 +113,63 @@
    }
   });
   store.spreadIndex = 0; store.view = 'planner';
+ }
+ function remember(snapshot: WizardOptions) {
+  try {localStorage.setItem('album-wizard', JSON.stringify({...snapshot, source: source === 'claude' ? 'smart' : source}));} catch {/* optional */}
+ }
+ function run() {
+  if (source === 'claude') {void runClaude(); return;}
+  if (!chosen.length) {store.notify(t('沒有選到照片', 'No photos are chosen')); return;}
+  const snapshot = $state.snapshot(o) as WizardOptions;
+  remember(snapshot);
+  const keep = design.spreads.filter(s => s.items.length || s.notes.length);
+  const appending = mode === 'append' && keep.length > 0;
+  // The smart pick and hand choices go in as they are; the options keep the page count.
+  const r = autoDesign(project.photos, appending ? {...design.spec, start: 'left'} : design.spec, {...snapshot, pages: autoPages ? 0 : o.pages}, store.aspectOf, store.user.defaults, mode === 'append' ? used : undefined, $state.snapshot(chosen) as Photo[]);
+  apply(r, appending, keep);
   store.notify(t(`自動排版完成：${r.spreads.length} 個跨頁，${r.used} 張照片`, `Auto design done: ${r.spreads.length} spreads, ${r.used} photos`), true);
   onclose();
+ }
+
+ // ---- Claude ----
+ /** Re-read when the settings box changes the key or the consent. */
+ let ready = $state(!!claudeKey() && claudeConsent());
+ let brief = $state('');
+ let asking = $state(''), failed = $state('');
+ let controller: AbortController | undefined;
+ onDestroy(() => controller?.abort());
+ async function runClaude() {
+  if (!chosen.length || asking) return;
+  const snapshot = $state.snapshot(o) as WizardOptions;
+  remember(snapshot);
+  const keep = design.spreads.filter(s => s.items.length || s.notes.length);
+  const appending = mode === 'append' && keep.length > 0;
+  const spec = appending ? {...design.spec, start: 'left' as const} : design.spec;
+  const [min, max] = presetStyle(o.style) ? (o.style === 'minimal' ? [1, 3] : [2, 5]) : [Math.min(o.min, o.max), Math.max(o.min, o.max)];
+  failed = ''; asking = t('正在準備縮圖…', 'Preparing thumbnails…');
+  controller = new AbortController();
+  try {
+   const plan = await claudeAlbum({
+    key: claudeKey(), aspectOf: store.aspectOf, thumb: thumbBlob, photos: $state.snapshot(chosen) as Photo[], signal: controller.signal,
+    onstatus: text => {asking = text;},
+    req: {count: Math.min(want, chosen.length), look: o.style, min, max, singles: spec.start === 'right', cover: !!spec.cover && !appending, brief, lang: ui.lang},
+   });
+   const photo = (id: string) => store.photo(id);
+   const r = designFromPlan({
+    spreads: plan.spreads.map(s => ({photos: s.ids.map(photo).filter((p): p is Photo => !!p), lead: s.lead})),
+    cover: plan.cover ? photo(plan.cover) : undefined,
+   }, spec, snapshot, store.aspectOf, store.user.defaults);
+   apply(r, appending, keep);
+   // The album takes Claude's title while it still has the name it was created with.
+   if (plan.title && [t('主相簿', 'Main album'), '主相簿', 'Main album'].includes(design.name)) store.edit(() => {design.name = plan.title;});
+   store.notify(t(`AI 排版完成${plan.title ? `「${plan.title}」` : ''}：${r.spreads.length} 個跨頁，${r.used} 張照片（從 ${chosen.length} 張中挑選）`, `AI design done${plan.title ? ` "${plan.title}"` : ''}: ${r.spreads.length} spreads, ${r.used} of ${chosen.length} photos`), true);
+   asking = '';
+   onclose();
+  } catch (e) {
+   asking = '';
+   if (controller?.signal.aborted) return;
+   failed = e instanceof ClaudeError ? e.message : t('AI 排版失敗，請再試一次，或改用本機的智慧挑選。', 'AI design failed; try again, or use the local smart pick.');
+  }
  }
  function savePreset() {
   store.user.presets.push({id: uid(), name: presetName.trim() || t('我的預設', 'My preset'), options: $state.snapshot(o) as WizardOptions, spec: design.spec.id});
@@ -153,6 +215,7 @@
     <button class:on={source === 'smart'} onclick={() => source = 'smart'} data-testid="wiz-smart">✦ {t('智慧挑選', 'Smart pick')}</button>
     <button class:on={source === 'all'} onclick={() => source = 'all'}>{t('全部照片', 'All photos')}</button>
     {#if store.photoSel.length}<button class:on={source === 'selected'} onclick={() => source = 'selected'}>{t(`選取的 ${store.photoSel.length} 張`, `${store.photoSel.length} selected`)}</button>{/if}
+    <button class:on={source === 'claude'} onclick={() => source = 'claude'} data-testid="wiz-ai" title={t('由 Claude 看縮圖，決定用哪些照片、順序、哪幾張放同一個跨頁', 'Claude looks at thumbnails and decides which photos, their order and what shares a spread')}><Icon name="sparkle" size={14}/>{t('交給 AI 排版', 'Hand to AI')}</button>
    </div>
    <label class="wiz-pages">{t('頁數', 'Pages')}
     <input type="range" min="0" max="120" step="2" bind:value={o.pages} aria-label={t('頁數', 'Pages')}/>
@@ -160,7 +223,10 @@
    </label>
   </div>
   <p class="hint">
-   {#if source === 'smart'}
+   {#if source === 'claude'}
+    {analysing || (importing.active ? t(`照片還在匯入（${importing.done}/${importing.total}），完成後就可以開始。`, `Photos are still importing (${importing.done}/${importing.total}); you can start once it finishes.`)
+     : t(`Claude 會看下面 ${chosen.length} 張照片的縮圖${pool.length > chosen.length ? `（從 ${pool.length} 張裡先由本機挑出）` : ''}，像相簿編輯一樣決定用哪些、順序、哪幾張放同一個跨頁、誰當主角，再由排版引擎排出版面。點照片可以先拿掉不要給 AI 看的。`, `Claude looks at the thumbnails of the ${chosen.length} photos below${pool.length > chosen.length ? ` (shortlisted here from ${pool.length})` : ''} and edits the book like a picture editor: which photos, their order, what shares a spread and what leads it. The layout engine then draws the pages. Click a photo to keep it from the AI.`))}
+   {:else if source === 'smart'}
     {analysing || t(`從 ${pool.length} 張裡挑出 ${chosen.length} 張：每個時段最好的、相似的連拍只留一張，第一張當開場、當天後段的直幅收尾。點照片可以加入或拿掉。`, `${chosen.length} of ${pool.length} photos: the best of each part of the day, one of each burst, a strong opener and a late portrait to close. Click a photo to add or leave it out.`)}
    {:else}
     {t(`用 ${chosen.length} 張照片，依${o.order === 'date' ? '拍攝時間' : o.order === 'name' ? '檔名' : '圖池順序'}排列。點照片可以拿掉。`, `${chosen.length} photos in ${o.order === 'date' ? 'capture' : o.order === 'name' ? 'file name' : 'pool'} order. Click a photo to leave it out.`)}
@@ -172,7 +238,7 @@
     {@const n = position.get(p.id)}
     <button class="wiz-photo" class:off={!n} onclick={() => toggle(p)} title={n ? (reason(p) || t('點一下拿掉', 'Click to leave out')) : t('點一下加入', 'Click to add')}>
      {#if thumbUrls[p.id]}<img src={thumbUrls[p.id]} alt=""/>{/if}
-     {#if n}<span class="wiz-num">{n}</span>{/if}
+     {#if n && source !== 'claude'}<span class="wiz-num">{n}</span>{/if}
     </button>
    {:else}
     <p class="hint">{analysing || t('沒有符合條件的照片。', 'No photos match.')}</p>
@@ -181,9 +247,25 @@
   <div class="wiz-row small">
    <label class="toggle"><input type="checkbox" bind:checked={showAll}/> {t('也顯示沒選到的照片', 'Show photos not chosen too')}</label>
    <span class="tabs-fill"></span>
-   {#if source === 'smart'}<button class="chip ghost" onclick={repick}><Icon name="sparkle" size={14}/>{t('重新挑選', 'Pick again')}</button>{/if}
+   {#if source === 'smart' || (source === 'claude' && pool.length > chosen.length)}<button class="chip ghost" onclick={repick}><Icon name="sparkle" size={14}/>{t('重新挑選', 'Pick again')}</button>{/if}
    {#if added.length || removed.length}<button class="chip ghost" onclick={() => {added = []; removed = [];}}>{t('還原手動調整', 'Undo my changes')}</button>{/if}
   </div>
+
+  {#if source === 'claude'}
+   <div class="wiz-ai" data-testid="wiz-ai-panel">
+    <label class="field">{t('想要的感覺（可不填）', 'What you have in mind (optional)')}
+     <textarea rows="2" bind:value={brief} placeholder={t('例如：溫暖安靜、以兩人互動為主、少放大合照、結尾要有夕陽', 'e.g. warm and quiet, mostly the two of them, few group photos, end with the sunset')} data-testid="wiz-ai-brief"></textarea>
+    </label>
+    {#if !ready}
+     <p class="hint">{t('使用 AI 排版需要你自己的 Anthropic API key，並同意上傳縮圖。也可以在首頁「設定 › AI 助理」設定。', 'AI design needs your own Anthropic API key and your consent to send thumbnails. You can also set this in Settings › AI assistant on the home screen.')}</p>
+     <ClaudeSettings onchange={() => ready = !!claudeKey() && claudeConsent()}/>
+    {/if}
+    {#if failed}
+     <p class="hint warn" role="alert" data-testid="wiz-ai-error">{failed}</p>
+     <div class="row-buttons"><button class="chip" onclick={() => {failed = ''; source = 'smart';}}>{t('改用本機智慧挑選', 'Use the local smart pick')}</button></div>
+    {/if}
+   </div>
+  {/if}
 
   {#if design.spreads.some(s => s.items.length)}
    <div class="seg">
@@ -220,10 +302,16 @@
   </details>
 
   <div class="modal-actions">
-   <span class="hint">{t(`${chosen.length} 張照片 · 約 ${pages} 頁`, `${chosen.length} photos · about ${pages} pages`)}</span>
+   {#if asking}<span class="hint wiz-asking" role="status" data-testid="wiz-ai-status"><span class="spinner"></span>{asking}</span>
+   {:else if source === 'claude'}<span class="hint">{t(`給 AI ${chosen.length} 張 · 約用 ${Math.min(want, chosen.length)} 張`, `${chosen.length} photos to the AI · about ${Math.min(want, chosen.length)} used`)}</span>
+   {:else}<span class="hint">{t(`${chosen.length} 張照片 · 約 ${pages} 頁`, `${chosen.length} photos · about ${pages} pages`)}</span>{/if}
    <span class="tabs-fill"></span>
    <button class="btn" onclick={onclose}>{t('取消', 'Cancel')}</button>
-   <button class="btn primary" onclick={run} disabled={!chosen.length || (source === 'smart' && !pick)} data-testid="wiz-run"><Icon name="wand" size={16}/>{t('開始排版', 'Design it')}</button>
+   {#if source === 'claude'}
+    <button class="btn primary" onclick={run} disabled={!chosen.length || !ready || !!asking || importing.active || (pool.length > ALBUM_SHORTLIST && !pick)} data-testid="wiz-run"><Icon name="sparkle" size={16}/>{asking ? t('AI 排版中…', 'Designing…') : t('交給 AI 排版', 'Hand to AI')}</button>
+   {:else}
+    <button class="btn primary" onclick={run} disabled={!chosen.length || (source === 'smart' && !pick)} data-testid="wiz-run"><Icon name="wand" size={16}/>{t('開始排版', 'Design it')}</button>
+   {/if}
   </div>
  </div>
 </div>

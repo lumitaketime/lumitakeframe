@@ -22,7 +22,7 @@
  import {resetTours, startTour} from '../coach.svelte.ts';
  import Icon from './Icon.svelte';
  import {display} from '../presenter.svelte.ts';
- import {aboutSheet} from '../home.svelte.ts';
+ import {aboutSheet, aiRequest} from '../home.svelte.ts';
  import Jobs from './Jobs.svelte';
  import {SOCIAL_RATIOS} from '../social.ts';
 
@@ -31,6 +31,10 @@
  let social = $state(false);
  let igPreview = $state(false);
  let wizard = $state(false);
+ /** The wizard opens on Claude's album design. */
+ let wizardAi = $state(false);
+ /** A new album's dialog leads to the AI design. */
+ let specAi = $state(false);
  let picker = $state<number | null>(null);
  let exporting = $state(false);
  let adding = $state(false);
@@ -64,6 +68,16 @@
 
  $effect(() => {store.modal = !!(spec || social || wizard || picker !== null || exporting || adding || renumbering || help || igPreview || aboutSheet.open);});
  $effect(() => {if (focusNote) {sideTab = 'props'; sideOpen = true;}});
+ // A project made from the home screen with "hand to AI": start an album and open the AI design.
+ $effect(() => {
+  if (!aiRequest.project || aiRequest.project !== project.id) return;
+  aiRequest.project = '';
+  untrack(() => {
+   const album = project.designs.find(d => d.kind === 'album');
+   if (album) {select(album.id); wizardAi = true; wizard = true;}
+   else {specAi = true; spec = 'album';}
+  });
+ });
  onMount(() => {
   void loadProjectFonts();
   // First visit: a short tour of the four steps, once the screen has settled.
@@ -224,7 +238,8 @@
      <div class="pop-back" role="presentation" onclick={() => more = false}></div>
      <div class="menu-pop" role="menu">
       <button role="menuitem" onclick={() => {more = false; store.browser = {open: true};}}><Icon name="cull" size={16}/>{t('選片：評分與標籤', 'Cull: rate and tag')}</button>
-      {#if design?.kind === 'album'}<button role="menuitem" onclick={() => {more = false; wizard = true;}}><Icon name="wand" size={16}/>{t('自動排版整本', 'Auto design the album')}</button>{/if}
+      {#if design?.kind === 'album'}<button role="menuitem" onclick={() => {more = false; wizard = true;}}><Icon name="wand" size={16}/>{t('自動排版整本', 'Auto design the album')}</button>
+       <button role="menuitem" onclick={() => {more = false; wizardAi = true; wizard = true;}}><Icon name="sparkle" size={16}/>{t('交給 AI 排版…', 'Hand to AI…')}</button>{/if}
       {#if design?.kind === 'social'}<button role="menuitem" disabled={!design.spreads.length} onclick={() => {more = false; igPreview = true;}}><Icon name="eye" size={16}/>{t('IG 預覽', 'Post preview')}</button>{/if}
       {#if design}<button role="menuitem" disabled={!design.spreads.length} onclick={() => {more = false; store.theater = true;}}><Icon name="play" size={16}/>{t('劇院模式 (Tab)', 'Theater (Tab)')}</button>{/if}
       {#if show}<button role="menuitem" disabled={!show.slides.length} onclick={() => {more = false; store.theater = true;}}><Icon name="expand" size={16}/>{t('全螢幕播放 (Tab)', 'Play full screen (Tab)')}</button>{/if}
@@ -274,6 +289,7 @@
       : t('先在左側匯入這次拍攝的照片。', 'First import this shoot\'s photos on the left.')}</p>
      <div class="row-buttons">
       <button class="btn primary" onclick={() => wizard = true} disabled={!project.photos.length}><Icon name="wand" size={16}/>{t('自動排版整本', 'Auto design the album')}</button>
+      <button class="btn" onclick={() => {wizardAi = true; wizard = true;}} disabled={!project.photos.length} data-testid="start-ai"><Icon name="sparkle" size={16}/>{t('交給 AI 排版', 'Hand to AI')}</button>
       <button class="btn" onclick={() => {store.edit(() => store.addSpread(0)); store.spreadIndex = 0; store.view = 'designer';}}><Icon name="plus" size={16}/>{t('空白跨頁', 'Blank spread')}</button>
      </div>
     </div>
@@ -287,7 +303,8 @@
     <h2>{t('要做什麼？', 'What to make?')}</h2>
     {#if !project.photos.length}<p>{t('先在左側匯入照片。', 'Import photos on the left first.')}</p>{/if}
     <div class="card-grid" data-coach="make">
-     <button class="choice" onclick={() => spec = 'album'}><Icon name="album" size={22}/><strong>{t('相簿', 'Album')}</strong><small>{t('跨頁相簿、雜誌冊、父母本', 'Albums, magazines and parent albums')}</small></button>
+     <button class="choice" onclick={() => {specAi = false; spec = 'album';}}><Icon name="album" size={22}/><strong>{t('相簿', 'Album')}</strong><small>{t('跨頁相簿、雜誌冊、父母本', 'Albums, magazines and parent albums')}</small></button>
+     <button class="choice" onclick={() => {specAi = true; spec = 'album';}} data-testid="make-ai-album"><Icon name="sparkle" size={22}/><strong>{t('AI 排相簿', 'AI album')}</strong><small>{t('整個資料夾交給 Claude 挑照片、分跨頁', 'Claude picks the photos and plans the spreads')}</small></button>
      <button class="choice" onclick={() => spec = 'card'}><Icon name="card" size={22}/><strong>{t('卡片', 'Card')}</strong><small>{t('謝卡、喜帖、明信片', 'Thank-you cards, invitations, postcards')}</small></button>
      <button class="choice" onclick={() => social = true}><Icon name="social" size={22}/><strong>{t('IG 貼文', 'Instagram post')}</strong><small>{t('輪播貼文，自動選圖與排版', 'Carousel posts, photos picked and laid out for you')}</small></button>
      <button class="choice" onclick={addWall}><Icon name="wall" size={22}/><strong>{t('掛畫', 'Wall art')}</strong><small>{t('客廳情境模擬、組合牆', 'Room previews and clusters')}</small></button>
@@ -332,10 +349,10 @@
   </div>
  </div>
 {/if}
-{#if spec}{#await import('./SpecDialog.svelte') then {default: SpecDialog}}<SpecDialog mode={spec} onclose={() => spec = null} onwizard={() => wizard = true}/>{/await}{/if}
+{#if spec}{#await import('./SpecDialog.svelte') then {default: SpecDialog}}<SpecDialog mode={spec} onclose={() => spec = null} onwizard={() => {wizardAi = specAi; specAi = false; wizard = true;}}/>{/await}{/if}
 {#if social}{#await import('./SocialDialog.svelte') then {default: SocialDialog}}<SocialDialog onclose={() => social = false}/>{/await}{/if}
 {#if igPreview && design?.kind === 'social'}{#await import('./SocialPreview.svelte') then {default: SocialPreview}}<SocialPreview onclose={() => igPreview = false}/>{/await}{/if}
-{#if wizard && design}{#await import('./Wizard.svelte') then {default: Wizard}}<Wizard onclose={() => wizard = false}/>{/await}{/if}
+{#if wizard && design}{#await import('./Wizard.svelte') then {default: Wizard}}<Wizard ai={wizardAi} onclose={() => {wizard = false; wizardAi = false;}}/>{/await}{/if}
 {#if picker !== null && design && (picker === -1 ? design.cover : design.spreads[picker])}{#await import('./QuickPicker.svelte') then {default: QuickPicker}}<QuickPicker index={picker} onclose={() => picker = null}/>{/await}{/if}
 {#if exporting && design}{#await import('./ExportDialog.svelte') then {default: ExportDialog}}<ExportDialog onclose={() => exporting = false} onphotos={() => {exporting = false; renumbering = design.id;}}/>{/await}{/if}
 {#if renumbering}{#await import('./RenumberDialog.svelte') then {default: RenumberDialog}}<RenumberDialog source={renumbering} onclose={() => renumbering = null}/>{/await}{/if}

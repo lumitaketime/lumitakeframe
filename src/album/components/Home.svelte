@@ -1,7 +1,7 @@
 <script lang="ts">
  // The opening screen: pick up the latest project, start one from a folder of photos (picked or
  // dropped anywhere on the window), find any other project, and, in Settings, the studio name,
- // user-data backups and storage.
+ // the optional AI assistant, user-data backups and storage.
  import {onMount, untrack} from 'svelte';
  import type {Project} from '../model.ts';
  import {uid} from '../model.ts';
@@ -17,7 +17,8 @@
  import {pickFiles} from '../assets.ts';
  import {inApp} from '../desktop.ts';
  import {draggingFiles, folderOf, isPhotoFile, readDrop} from '../dropped.ts';
- import {aboutSheet, homeRequest} from '../home.svelte.ts';
+ import {aboutSheet, aiRequest, homeRequest} from '../home.svelte.ts';
+ import ClaudeSettings from './ClaudeSettings.svelte';
  import Icon from './Icon.svelte';
 
  const PHOTOS = 'image/*,.heic,.heif';
@@ -45,6 +46,8 @@
  let creating = $state(false);
  let name = $state('');
  let keep = $state(false);
+ /** Hand the new project's photos to the AI album design once it opens. */
+ let toAi = $state(false);
  let files = $state.raw<File[]>([]);
  let folder = $state('');
  let previews = $state<string[]>([]);
@@ -129,12 +132,13 @@
   startNew(photos, folderOf(picked));
  }
  function closeNew() {
-  creating = false; name = ''; filled = '';
+  creating = false; name = ''; filled = ''; toAi = false;
   setFiles([], '');
  }
  async function create() {
-  const photos = files;
+  const photos = files, ai = toAi && photos.length > 0;
   const id = await store.create(name.trim() || folder || t('未命名專案', 'Untitled project'), keep);
+  if (ai) aiRequest.project = id;
   closeNew();
   await openWith(id, photos);
  }
@@ -429,6 +433,9 @@
      </div>
     {/if}
    </div>
+   {#if files.length}
+    <label class="toggle np-ai"><input type="checkbox" bind:checked={toAi} data-testid="np-ai"/> <Icon name="sparkle" size={15}/>{t('建立後交給 AI 排成一本相簿（Claude，需要自己的 API key）', 'Hand the photos to AI for an album once created (Claude, your own API key)')}</label>
+   {/if}
    <label class="toggle"><input type="checkbox" bind:checked={keep}/> {app ? t('把原檔也複製一份到 App 裡', 'Also copy the originals into the app') : t('把原檔也存進此裝置', 'Also store originals on this device')}</label>
    <p class="hint">{#if app}{keep ? t('多佔一份空間，但原始照片之後搬走或刪掉也能匯出印刷檔。', 'Uses space for a second copy, but print export works even if the photos are moved or deleted later.')
      : t('App 只記住原始照片在 Mac 上的位置，不多佔空間；照片搬走或外接硬碟沒接上時，匯出印刷檔前再重新連結。', 'The app remembers where the photos are on your Mac and uses no extra space; if they move or the drive is disconnected, relink them before print export.')}
@@ -482,6 +489,9 @@
     {:else if storage}<p class="hint ok">✓ {t('資料已設為保留', 'Data is persistent')}</p>{/if}
     {#if ipad}<p class="hint">{t('iPad：請從 Safari 分享選單「加入主畫面」使用，資料較不會被清除。', 'iPad: add this page to the Home Screen from the Safari share menu so data is kept.')}</p>{/if}
    {/if}
+   <h3>{t('AI 助理（Claude）', 'AI assistant (Claude)')}</h3>
+   <p class="hint">{t('選擇性功能：用你自己的 Anthropic API key，讓 Claude 看照片縮圖幫忙「把整個資料夾排成一本相簿」（自動排版 › 交給 AI 排版）和「挑 IG 貼文照片並寫文案」。不設定也能用本機的智慧挑選。', 'Optional: with your own Anthropic API key, Claude looks at thumbnails to lay out a whole folder as an album (Auto design › Hand to AI) and to pick photos and write captions for Instagram posts. Without it the local smart pick works as before.')}</p>
+   <div data-testid="settings-ai"><ClaudeSettings test/></div>
    <h3>{t('其他工具', 'Other tools')}</h3>
    <a class="chip" href="./">{t('相框工具：照片加上拍攝資訊邊框', 'Frame tool: add a camera-info border to photos')}</a>
    <h3>{t('關於', 'About')}</h3>

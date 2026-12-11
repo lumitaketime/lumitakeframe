@@ -56,7 +56,7 @@ export async function makePost(s: SocialSettings, spec: Spec, status?: (text: st
     brain = 'claude';
    } catch (e) {
     warning = e instanceof ClaudeError ? e.message : (zh ? 'Claude 選圖失敗，已改用本機選圖。' : 'Claude could not pick; used the local picker.');
-    if (e instanceof ClaudeError && e.kind !== 'refusal') warning += zh ? '（已改用本機選圖）' : ' (used the local picker)';
+    if (e instanceof ClaudeError) warning += zh ? '（已改用本機選圖）' : ' (used the local picker)';
    }
   }
  }
