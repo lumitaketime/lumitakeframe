@@ -1,6 +1,6 @@
 # 相片牆房間算圖（tools/wallrender）
 
-相片牆的四個房間（簡潔牆面、居家畫廊、美術館、博物館）由這裡的工具以 Blender 路徑追蹤算出，
+相片牆的房間（簡潔牆面、居家畫廊的現代與日系、美術館的純白與暖白、博物館的酒紅、深藍、墨綠與石墨灰）由這裡的工具以 Blender 路徑追蹤算出，
 結果放在 `public/walls/`，App 播放時把照片合成進去（`src/album/photowall.ts`）。
 
 ## 原理
@@ -36,10 +36,15 @@ python3 tools/wallrender/fetch.py                       # 下載 Poly Haven 的 
 BLENDER=/path/to/blender tools/wallrender/render-all.sh  # 全部房間；或指定：render-all.sh gallery museum
 ```
 
-預設 2560 × 1440（加邊界 2880 × 1440）、64 samples。4 核心 CPU 每段約 10 分鐘，全部 21 段約 3.5 小時。
+預設 2560 × 1440（加邊界 2880 × 1440）、64 samples。4 核心 CPU 每段約 10–12 分鐘，全部 9 個房間共 61 段約 11 小時。
 已算好的段會跳過；要重算某段，刪掉 `tools/wallrender/out/ROOM/SEC`。
 
-改房間：`rooms.py` 是相框位置與尺寸、家具、燈光與牆色；`scene.py` 是材質、相框與家具的做法、燈光與攝影機。
+改房間：`rooms.py` 是相框位置與尺寸、家具、擺飾、燈光與牆色；`scene.py` 是材質、相框與家具的做法、燈光與攝影機。
+
+- 牆段可以標 `hang`：`line`（相框排成一列）或 `salon`（錯落成組）；沒標記的兩種掛法都會用。每個房間兩種掛法各至少兩段。
+- 同一個房間換牆色等設定：`variant(GALLERY, wall=(…))`，在 `ROOMS` 用新名字加入（例如 `museum-blue`），App 的 `WALL_LOOKS` 再對應到它。
+- 家具：`('stack', x0, x1, 層數, 木色, [每格內容…])` 是日系的堆疊收納櫃（抽屜、書、雜誌、檔案盒、PP 盒、藤籃、陶器）；板材互不重疊、不倒角，接縫才不會出現黑線。
+- 擺飾：`decor` 放花瓶、陶罐、淺盤、書與植物；櫃內立著的相框用 `base` 指定站立的高度。
 相框與說明牌要離牆段左右邊緣至少一個邊界寬（`tests/album-photowall.test.ts` 會檢查）。
 
 快速試算一段（約 1 分鐘）並用合成相片預覽：

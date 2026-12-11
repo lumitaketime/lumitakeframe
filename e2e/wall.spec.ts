@@ -90,6 +90,45 @@ test('photo wall rooms: a home with sideboards, a gallery with labels, a museum'
  expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('photo walls hang in a row or staggered, in each room\'s looks, and reshuffle', async ({page}) => {
+ const errors = watchErrors(page);
+ await newProject(page);
+ await importPhotos(page, 9);
+ await page.locator('.choice', {hasText: '相片牆'}).first().click();
+ await expect(page.locator('.slide-card')).not.toHaveCount(0);
+ type Wall = {scene?: string; look?: string; arrange?: string; seed?: number};
+ const wall = async () => ((await storedProjects(page))[0] as unknown as {shows?: {wall?: Wall}[]} | undefined)?.shows?.[0]?.wall ?? {};
+ // In a row, or staggered.
+ await page.getByTestId('wall-arrange-line').click();
+ await expect(page.getByTestId('wall-arrange-line')).toHaveClass(/on/);
+ await expect.poll(wall).toMatchObject({arrange: 'line'});
+ await page.getByTestId('wall-arrange-salon').click();
+ await expect.poll(wall).toMatchObject({arrange: 'salon'});
+ // Another set of walls and frames each time.
+ await page.getByTestId('wall-shuffle').click();
+ await expect.poll(async () => typeof (await wall()).seed).toBe('number');
+ const first = (await wall()).seed;
+ await page.getByTestId('wall-shuffle').click();
+ await expect.poll(async () => (await wall()).seed).not.toBe(first);
+ // The home's Japanese look, the gallery's warm white.
+ await page.locator('.pw-scene', {hasText: '居家畫廊'}).click();
+ await page.getByTestId('wall-look-japan').click();
+ await expect.poll(wall).toMatchObject({scene: 'home', look: 'japan'});
+ await expect.poll(async () => (await look(page, '.show-stage canvas')).spread, {timeout: 10_000}).toBeGreaterThan(60);
+ await page.locator('.pw-scene', {hasText: '美術館'}).click();
+ await expect.poll(async () => (await wall()).look).toBeUndefined();
+ await page.getByTestId('wall-look-warm').click();
+ await expect.poll(wall).toMatchObject({scene: 'gallery', look: 'warm'});
+ // Museum walls in navy and green, as in the old European galleries.
+ await page.locator('.pw-scene', {hasText: '博物館'}).click();
+ await page.getByTestId('wall-look-blue').click();
+ await expect.poll(wall).toMatchObject({scene: 'museum', look: 'blue'});
+ await expect.poll(async () => {const m = await look(page, '.show-stage canvas'); return m.b > m.r + 6;}, {timeout: 10_000}).toBe(true);
+ await page.getByTestId('wall-look-green').click();
+ await expect.poll(async () => {const m = await look(page, '.show-stage canvas'); return m.g > m.r + 4 && m.g > m.b;}, {timeout: 10_000}).toBe(true);
+ expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('slideshows play full screen: Tab or the button, Space pauses, arrows step, Esc leaves', async ({page}) => {
  const errors = watchErrors(page);
  await newProject(page);
