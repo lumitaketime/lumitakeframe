@@ -153,7 +153,7 @@ export interface Show {
 /** Photo wall: the photos framed in a rendered room (public/walls); the camera slides along the
  *  wall, or stays still while photos change in their frames with a fade. Frames, mats, light and
  *  wall colour belong to each room: frames, mat, color, hang, light and furniture are kept from
- *  projects made before 1.7 but no longer used. */
+ *  projects made before 1.7 but no longer used (arrange took hang's place in 1.8). */
 export interface PhotoWall {
  motion: 'slide' | 'fade'; frames: string; mat: 'auto' | 'on' | 'off'; color: string;
  /** The room: a plain wall (the default), a home with sideboards, a gallery or a museum. */
@@ -165,6 +165,13 @@ export interface PhotoWall {
  label?: WallLabel;
  /** Where the camera stands: at exhibition distance (the default), or close to the frames. */
  distance?: 'gallery' | 'close';
+ /** The room's look (wallplan.ts WALL_LOOKS): the home's style, the gallery's white, the museum's
+  *  wall colour. None: the room's first. */
+ look?: string;
+ /** Every kind of hanging (the default), only frames in one level row, or only staggered ones. */
+ arrange?: 'mixed' | 'line' | 'salon';
+ /** Another turn through the room's sections: 0 or none is the first. */
+ seed?: number;
 }
 /** What a label shows: the slide's own caption first, then the file name, date, camera and lens,
  *  and exposure, as chosen. */

@@ -135,6 +135,8 @@ FIN = {
     'black': scan('black', 'black_oak_veneer', tint=(.16, .15, .14), rough=.85, normal=.25, coat=.15),
     'oak': scan('oak', 'oak_veneer_01', tint=(.95, 1, 1.05), sat=.8, rough=.9, normal=.35, coat=.05),
     'paleoak': scan('paleoak', 'white_oak_veneer', rough=.9, normal=.3),
+    # light, honey-pale oak (日系)
+    'lightoak': scan('lightoak', 'white_oak_veneer', tint=(1.62, 1.44, 1.16), sat=.85, rough=.85, normal=.3, coat=.05),
     'walnut': scan('walnut', 'black_walnut_veneer_01', tint=(.34, .29, .26), sat=.95, rough=.8, normal=.35, coat=.25),
     'white': scan('whitepaint', 'oak_veneer_01', normal=.08, rough=.55, colour=(.83, .82, .79)),
     'gilt': gilt('gilt'),
@@ -143,6 +145,7 @@ FURN = {
     'walnut': scan('walnut_f', 'black_walnut_veneer_01', tint=(.42, .3, .22), sat=1., rough=.75, normal=.3, coat=.35),
     'oak': scan('oak_f', 'oak_veneer_01', tint=(.95, 1, 1.05), sat=.8, rough=.85, normal=.3, coat=.1),
     'paleoak': FIN['paleoak'],
+    'lightoak': FIN['lightoak'],
     'white': principled('white_f', (.82, .81, .78), .35, **{'Coat Weight': .15})[0],
     'black': principled('black_f', (.025, .024, .023), .3, **{'Coat Weight': .5, 'Coat Roughness': .15})[0],
 }
@@ -333,9 +336,10 @@ elif floor_kind == 'planks':
 else:
     fl = scan('floorwood', 'oak_veneer_01', tint=(.7, .6, .5), rough=.9, normal=.3, periodic=True)
 box('floor', (-SPAN, -10, -.1), (SPAN, .2, 0), fl)
-if A.room == 'gallery':
+trim = ROOM.get('trim', 'skirting')
+if trim == 'shadowgap':
     box('shadowgap', (-SPAN, -.012, 0), (SPAN, 0, .012), FIN['black'])
-elif A.room == 'museum':
+elif trim == 'dado':
     dark = principled('dado', tuple(c * .8 for c in ROOM['wall']), .45, **{'Coat Weight': .2})[0]
     box('skirting', (-SPAN, -.018, 0), (SPAN, 0, .16), dark, .003)
     box('rail', (-SPAN, -.03, .86), (SPAN, 0, .92), dark, .006)
@@ -350,6 +354,158 @@ elif A.room == 'museum':
 else:
     box('skirting', (-SPAN, -.014, 0), (SPAN, 0, .1), wall_m, .002)
 
+# ------------------------------------------------------------------ the Japanese home's furniture and things
+import random  # noqa: E402
+RNG = random.Random(f'{A.room}/{A.section}')
+
+
+def ceramic(name, colour, rough, coat=0.):
+    m, nt, p = principled(name, colour, rough, **{'Coat Weight': coat, 'Coat Roughness': .2})
+    noise_bump(nt, p, 260, .06)
+    return m
+
+
+GLAZE = {
+    'white': ceramic('glaze_white', (.74, .72, .67), .32, .35),
+    'grey': ceramic('stoneware', (.30, .29, .27), .78),
+    'clay': ceramic('clay', (.42, .29, .2), .85),
+    'black': ceramic('glaze_black', (.035, .033, .03), .35, .4),
+}
+COVERS = [(.72, .69, .62), (.36, .39, .38), (.55, .5, .42), (.18, .2, .23), (.62, .6, .56), (.45, .33, .27)]
+PAGES = principled('pages', (.82, .8, .74), .9)[0]
+LINEN = principled('linen', (.6, .56, .48), 1.0)[0]
+NOOK = principled('nook', (.16, .13, .1), .9)[0]
+
+
+def lathe(name, pts, m, segs=48):
+    """A turned shape from a profile of (radius, height) points, from the foot out and up; a radius
+    of 0 closes the shape on its axis."""
+    bm = bmesh.new(); rings_ = []
+    for r, z in pts:
+        if r <= 1e-6:
+            rings_.append([bm.verts.new((0, 0, z))])
+        else:
+            rings_.append([bm.verts.new((r * math.cos(2 * math.pi * i / segs), r * math.sin(2 * math.pi * i / segs), z)) for i in range(segs)])
+    for a, b in zip(rings_, rings_[1:]):
+        for i in range(segs):
+            j = (i + 1) % segs
+            if len(a) == 1 and len(b) == 1:
+                continue
+            if len(a) == 1:
+                bm.faces.new((a[0], b[i], b[j]))
+            elif len(b) == 1:
+                bm.faces.new((a[i], a[j], b[0]))
+            else:
+                bm.faces.new((a[i], a[j], b[j], b[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
+    o = link(bpy.data.objects.new(name, me)); o.data.materials.append(m)
+    smooth(o, 60)
+    return o
+
+
+def vase(x, z, h, r, glaze, y=-.22):
+    pts = [(0, 0), (r * .8, 0), (r * .97, h * .05), (r, h * .3), (r * .92, h * .6), (r * .62, h * .84), (r * .5, h * .95),
+           (r * .52, h), (r * .44, h), (r * .42, h * .9), (r * .5, h * .7), (0, h * .7)]
+    o = lathe('vase', pts, GLAZE[glaze]); o.location = (x, y, z)
+
+
+def jar(x, z, h, r, glaze, y=-.22):
+    pts = [(0, 0), (r * .75, 0), (r * .95, h * .1), (r, h * .5), (r * .9, h * .85), (r * .55, h * .97), (r * .5, h),
+           (r * .42, h), (r * .4, h * .9), (0, h * .9)]
+    o = lathe('jar', pts, GLAZE[glaze]); o.location = (x, y, z)
+
+
+def bowl(x, z, r, glaze, y=-.22):
+    h = r * .45
+    pts = [(0, 0), (r * .42, 0), (r * .5, h * .08), (r * .8, h * .4), (r, h), (r * .95, h), (r * .76, h * .45),
+           (r * .42, h * .14), (0, h * .14)]
+    o = lathe('bowl', pts, GLAZE[glaze]); o.location = (x, y, z)
+
+
+def book(x0, z0, w, h, d, y0, cover, flat=False, rot=0.):
+    """A book: a cover a little bigger than its pages. Upright, w is its thickness; flat, its height."""
+    root = link(bpy.data.objects.new('book', None))
+    c = principled('cover', cover, .75)[0]
+    if flat:
+        parts = [box('cover', (-w / 2, -d / 2, 0), (w / 2, d / 2, h), c, .0015),
+                 box('pages', (-w / 2 + .004, -d / 2 + .003, .0025), (w / 2 + .0008, d / 2 - .003, h - .0025), PAGES)]
+    else:
+        parts = [box('cover', (-w / 2, -d / 2, 0), (w / 2, d / 2, h), c, .0015),
+                 box('pages', (-w / 2 + .0025, -d / 2 - .0008, .004), (w / 2 - .0025, d / 2 - .004, h - .004), PAGES)]
+    for o in parts:
+        o.parent = root
+    root.location = (x0, y0, z0); root.rotation_euler = (0, 0, rot)
+    return root
+
+
+def books(x, z, n, how, y=-.22, width=.3):
+    if how == 'flat':
+        zz = z
+        for i in range(n):
+            t = RNG.uniform(.018, .034); w = RNG.uniform(.2, .26); d = RNG.uniform(.15, .19)
+            book(x + RNG.uniform(-.012, .012), zz, w, t, d, y, RNG.choice(COVERS), flat=True, rot=math.radians(RNG.uniform(-6, 6)))
+            zz += t
+        return zz
+    xx = x - width / 2
+    while xx < x + width / 2:
+        t = RNG.uniform(.018, .042); h = RNG.uniform(.17, .25); d = RNG.uniform(.13, .17)
+        book(xx + t / 2, z, t, h, d, y, RNG.choice(COVERS))
+        xx += t + .001
+    return z
+
+
+def lowboard(x0, x1, top, fin, doors=3):
+    """A low board in pale wood: a plain box on a recessed plinth, sliding doors with finger holes."""
+    m = FURN[fin]; d = .40; y0 = -.02 - d
+    box('lb_plinth', (x0 + .04, y0 + .05, 0), (x1 - .04, -.05, .06), m, .002)
+    box('lb_body', (x0, y0 + .01, .06), (x1, -.02, top), m, .004)
+    gap = .003; dw = (x1 - x0 - .03 - gap * (doors - 1)) / doors
+    for i in range(doors):
+        x = x0 + .015 + i * (dw + gap)
+        box('door', (x, y0 - .004, .075), (x + dw, y0 + .012, top - .018), m, .0015)
+        hx = x + (dw - .07 if i % 2 == 0 else .07)
+        box('nook', (hx - .028, y0 - .0045, top - .075), (hx + .028, y0 - .001, top - .052), NOOK, .004)
+    return top
+
+
+def bench(x0, x1, top, fin):
+    m = FURN[fin]; d = .34; y0 = -.02 - d
+    box('bench_top', (x0, y0, top - .035), (x1, -.02, top), m, .003)
+    for lx in (x0 + .06, x1 - .095):
+        box('bench_leg', (lx, y0 + .02, 0), (lx + .035, -.04, top - .035), m, .002)
+    return top
+
+
+def shelf(x0, x1, top, fin, cols, rows, fill):
+    """An open shelf of boxes in pale wood, the wall showing through, with books, bowls and a basket."""
+    m = FURN[fin]; d = .30; y0 = -.02 - d; t = .018
+    zs = [.02 + j * (top - .02 - t) / rows for j in range(rows + 1)]
+    for z in zs:
+        box('board', (x0, y0, z), (x1, -.02, z + t), m, .002)
+    xs = [x0 + i * (x1 - x0 - t) / cols for i in range(cols + 1)]
+    for xv in xs:
+        box('side', (xv, y0, 0), (xv + t, -.02, top), m, .002)
+    yc = y0 + d / 2
+    for k, what in enumerate(fill):
+        c, r = k % cols, k // cols
+        if r >= rows:
+            break
+        cx0, cx1 = xs[c] + t, xs[c + 1]; cz = zs[r] + t; ch = zs[r + 1] - cz; cw = cx1 - cx0; mx = (cx0 + cx1) / 2
+        if what == 'books':
+            books(mx - cw * .12, cz, 0, 'up', y=yc, width=cw * .62)
+        elif what == 'flat':
+            zz = books(mx, cz, 3, 'flat', y=yc)
+            bowl(mx, zz, .055, 'white', y=yc)
+        elif what == 'box':
+            box('basket', (cx0 + .015, yc - d * .4, cz), (cx1 - .015, yc + d * .4, cz + ch * .78), LINEN, .006)
+        elif what == 'bowl':
+            bowl(mx, cz, min(.1, cw * .3), 'grey', y=yc)
+        elif what == 'vase':
+            vase(mx, cz, min(ch * .8, .26), .05, 'white', y=yc)
+    return top
+
+
 top = None
 for f in SEC.get('furniture', []):
     kind = f[0]
@@ -361,6 +517,22 @@ for f in SEC.get('furniture', []):
         top = cabinet(f[1], f[2], f[3], f[4])
     elif kind == 'ledge':
         top = ledge(f[1], f[2], f[3], f[4])
+    elif kind == 'lowboard':
+        top = lowboard(f[1], f[2], f[3], f[4], f[5] if len(f) > 5 else 3)
+    elif kind == 'bench':
+        top = bench(f[1], f[2], f[3], f[4])
+    elif kind == 'shelf':
+        top = shelf(*f[1:])
+for d_ in SEC.get('decor', []):
+    kind = d_[0]
+    if kind == 'vase':
+        vase(*d_[1:])
+    elif kind == 'jar':
+        jar(*d_[1:])
+    elif kind == 'bowl':
+        bowl(*d_[1:])
+    elif kind == 'books':
+        books(*d_[1:])
 for fr in SEC['frames']:
     kind, cx, cz, ww, wh, mm, prof, extra = fr
     frame(kind, cx, cz, ww, wh, mm, prof, extra, base_z=top)

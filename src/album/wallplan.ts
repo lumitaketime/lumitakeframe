@@ -9,6 +9,12 @@
 export interface WallPrint { quad: [number, number][]; size: [number, number]; kind: 'hang' | 'lean'; card?: [number, number][] }
 export interface WallSection {
  id: string;
+ /** How its frames hang: in one level row, or staggered and grouped; neither (one frame, or a
+  *  title) fits both. */
+ hang?: 'line' | 'salon';
+ /** A little against choosing it, so another turn through the room picks other sections among
+  *  those that fit about as well. Set by arranged(), not stored. */
+ bias?: number;
  /** The room with every print black, except the glass's reflection over them. */
  plate: string;
  prints: WallPrint[];
@@ -29,6 +35,59 @@ export interface WallRoom {
  sections: WallSection[];
 }
 export interface WallRooms { version: number; rooms: Record<string, WallRoom> }
+
+/** How the frames are arranged: every section of the room, only those hung in one level row, or
+ *  only the staggered ones. */
+export type WallArrange = 'mixed' | 'line' | 'salon';
+/** A room's looks, rendered as rooms of their own: the home in a modern or a Japanese style, the
+ *  gallery in white or warm white, the museum in classic wall colours. The first is the default. */
+export interface WallLook { id: string; room: string; zh: string; en: string; swatch: string }
+export const WALL_LOOKS: Record<'wall' | 'home' | 'gallery' | 'museum', WallLook[]> = {
+ wall: [],
+ home: [
+  {id: 'modern', room: 'home', zh: '現代', en: 'Modern', swatch: '#5d4535'},
+  {id: 'japan', room: 'japan', zh: '日系', en: 'Japanese', swatch: '#d8bf98'},
+ ],
+ gallery: [
+  {id: 'white', room: 'gallery', zh: '純白', en: 'White', swatch: '#eceae6'},
+  {id: 'warm', room: 'gallery-warm', zh: '暖白', en: 'Warm white', swatch: '#e9dfcc'},
+ ],
+ museum: [
+  {id: 'red', room: 'museum', zh: '酒紅', en: 'Claret', swatch: '#6a2622'},
+  {id: 'blue', room: 'museum-blue', zh: '深藍', en: 'Navy', swatch: '#1f2c4a'},
+  {id: 'green', room: 'museum-green', zh: '墨綠', en: 'Green', swatch: '#1f3d2d'},
+  {id: 'grey', room: 'museum-grey', zh: '石墨灰', en: 'Graphite', swatch: '#44474c'},
+ ],
+};
+/** The rendered room for a scene and look: an unknown look is the scene's first. */
+export function roomKey(scene: keyof typeof WALL_LOOKS, look?: string): string {
+ const looks = WALL_LOOKS[scene];
+ return (looks.find(l => l.id === look) ?? looks[0])?.room ?? scene;
+}
+
+/** A small seeded random number generator (mulberry32). */
+function random(seed: number) {
+ let a = seed >>> 0;
+ return () => {
+  a = (a + 0x6d2b79f5) >>> 0;
+  let t = a;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+ };
+}
+/** The room's sections for an arrangement, the others left out (all of them when that would leave
+ *  no frames). A seed other than 0 shuffles them and weighs each a little differently, so the plan
+ *  takes another turn through the room: among sections that fit about as well, other ones win. */
+export function arranged(room: WallRoom, arrange: WallArrange | undefined, seed = 0): WallRoom {
+ let sections = arrange && arrange !== 'mixed' ? room.sections.filter(s => !s.hang || s.hang === arrange) : room.sections;
+ if (!sections.some(s => s.prints.length)) sections = room.sections;
+ if (seed) {
+  const r = random(seed);
+  sections = sections.map(s => ({s, k: r()})).sort((a, b) => a.k - b.k).map(({s}) => ({...s, bias: r() * .15}));
+ }
+ return sections === room.sections ? room : {...room, sections};
+}
 
 /** What the plan needs to know about each slide. */
 export interface PlanSlide { text: boolean; aspect: number }
@@ -112,7 +171,7 @@ export function planSlide(room: WallRoom, slides: PlanSlide[], starts: number[],
    const group = slides.slice(i, i + take).map(x => x.aspect);
    const m = matchFrames(group, prints.map(aspectOf), prints.map(p => centreX(p.quad)));
    // Spare frames are a last resort; then the best fit; then the section that comes next in turn.
-   const score = m.cost + (prints.length - take) * .5 + order * 1e-3;
+   const score = m.cost + (prints.length - take) * .5 + (room.sections[s].bias ?? 0) + order * 1e-3;
    if (!best || score < best.score) best = {section: s, frames: m.frames, take, score};
   }
   if (!best) break;
@@ -231,7 +290,7 @@ export function planFade(room: WallRoom, slides: PlanSlide[], starts: number[], 
     if (!slots.length) continue;
     const fit = ids.reduce((c, j) => c + Math.min(...slots.map(w => shapeCost(slides[j].aspect, aspectOf(prints[w])))), 0) / run;
     // More frames on screen are livelier, but not more than there are photos to change.
-    const score = fit + Math.abs(Math.min(slots.length, 5) - Math.min(run, 5)) * .12 + order * 1e-3;
+    const score = fit + Math.abs(Math.min(slots.length, 5) - Math.min(run, 5)) * .12 + (room.sections[s].bias ?? 0) + order * 1e-3;
     if (!best || score < best.score) best = {section: s, x, slots, score};
    }
   }

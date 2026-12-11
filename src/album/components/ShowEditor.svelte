@@ -6,6 +6,7 @@
  import {onMount, untrack} from 'svelte';
  import type {PhotoWall, Show, Slide, WallLabel} from '../model.ts';
  import {photoWall, uid, wallLabel} from '../model.ts';
+ import {WALL_LOOKS} from '../wallplan.ts';
  import {readShots} from '../images.ts';
  import {store} from '../store.svelte.ts';
  import {t} from '../i18n.svelte.ts';
@@ -286,12 +287,17 @@
   ['wall', '簡潔牆面', 'Plain wall', '白牆，窗邊的自然光', 'A white wall in daylight'],
   ['home', '居家畫廊', 'Home gallery', '木櫃上倚放相框，錯落掛畫', 'Frames leaning on sideboards, hung in groups'],
   ['gallery', '美術館', 'Gallery', '白牆水泥地，聚光燈與說明牌', 'White walls, spotlights and labels'],
-  ['museum', '博物館', 'Museum', '深紅牆面、護牆板與古典金框', 'Deep red walls, panelling and gilt frames'],
+  ['museum', '博物館', 'Museum', '深色牆面、護牆板與古典金框', 'Dark walls, panelling and gilt frames'],
  ];
+ /** What a room's looks are called: the home's style, the gallery's and the museum's wall. */
+ const lookTitle = (scene: SceneId) => scene === 'home' ? t('風格', 'Style') : scene === 'museum' ? t('牆色', 'Wall colour') : t('牆面', 'Wall');
+ /** Another turn through the room: other sections among those that fit the photos about as well. */
+ const reshuffle = () => setWall({seed: 1 + Math.floor(Math.random() * 1e9)});
  /** Picking a room: galleries and museums show their labels. */
  function setScene(scene: SceneId) {
   const cur = show.wall ?? photoWall();
-  setWall({scene, ...(scene === 'gallery' || scene === 'museum' ? {label: {...(cur.label ?? wallLabel()), on: true}} : {})});
+  if ((cur.scene ?? 'wall') === scene) return;
+  setWall({scene, look: undefined, ...(scene === 'gallery' || scene === 'museum' ? {label: {...(cur.label ?? wallLabel()), on: true}} : {})});
  }
  /** Only galleries and museums have label cards by their frames. */
  const hasLabels = (w: PhotoWall) => w.scene === 'gallery' || w.scene === 'museum';
@@ -413,6 +419,24 @@
      {#each SCENES as [id, zh, en, dz, de] (id)}
       <button class="pw-scene" class:on={(pw.scene ?? 'wall') === id} onclick={() => setScene(id)}><b>{t(zh, en)}</b><small>{t(dz, de)}</small></button>
      {/each}
+    </div>
+    {#if WALL_LOOKS[pw.scene ?? 'wall'].length}
+     {@const looks = WALL_LOOKS[pw.scene ?? 'wall']}
+     <div class="field-title">{lookTitle(pw.scene ?? 'wall')}</div>
+     <div class="seg pw-looks" role="group" aria-label={lookTitle(pw.scene ?? 'wall')}>
+      {#each looks as l, n (l.id)}
+       <button class:on={(pw.look ?? looks[0].id) === l.id || (n === 0 && !looks.some(x => x.id === pw.look))} onclick={() => setWall({look: n ? l.id : undefined})} data-testid="wall-look-{l.id}"><i class="swatch" style:background={l.swatch}></i>{t(l.zh, l.en)}</button>
+      {/each}
+     </div>
+    {/if}
+    <div class="field-title">{t('掛法', 'Hanging')}</div>
+    <div class="pw-arrange">
+     <div class="seg" role="group" aria-label={t('掛法', 'Hanging')}>
+      <button class:on={(pw.arrange ?? 'mixed') === 'mixed'} onclick={() => setWall({arrange: 'mixed'})}>{t('混合', 'Mixed')}</button>
+      <button class:on={pw.arrange === 'line'} onclick={() => setWall({arrange: 'line'})} data-testid="wall-arrange-line">{t('水平排列', 'In a row')}</button>
+      <button class:on={pw.arrange === 'salon'} onclick={() => setWall({arrange: 'salon'})} data-testid="wall-arrange-salon">{t('錯落擺設', 'Staggered')}</button>
+     </div>
+     <button class="icon-btn" onclick={reshuffle} title={t('換個擺法：隨機換一組合適的牆面與相框', 'Shuffle: another set of walls and frames that fit')} aria-label={t('換個擺法', 'Shuffle')} data-testid="wall-shuffle"><Icon name="shuffle" size={16}/></button>
     </div>
     <div class="seg" role="group" aria-label={t('動態', 'Motion')}>
      <button class:on={pw.motion === 'slide'} onclick={() => setWall({motion: 'slide'})}>{t('牆面滑動', 'Slide along')}</button>

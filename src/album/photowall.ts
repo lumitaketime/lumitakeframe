@@ -12,7 +12,7 @@ import {photoWall} from './model.ts';
 import type {Timeline} from './beats.ts';
 import type {Source} from './render.ts';
 import type {Sources} from './slideimages.ts';
-import {cameraOf, fadeFrames, panAt, planFade, planSlide, stopsOf, viewAt, type FadeView, type Placed, type PlanSlide, type Shown, type WallRoom, type WallRooms, type WallSection} from './wallplan.ts';
+import {arranged, cameraOf, fadeFrames, panAt, planFade, planSlide, roomKey, stopsOf, viewAt, type FadeView, type Placed, type PlanSlide, type Shown, type WallRoom, type WallRooms, type WallSection} from './wallplan.ts';
 
 type Ctx = CanvasRenderingContext2D;
 type Pic = HTMLImageElement | ImageBitmap;
@@ -50,8 +50,9 @@ function loadManifest(): Promise<WallRooms | undefined> {
   .catch(() => {manifest = undefined; return undefined;});
  return manifest;
 }
-/** The room, once its plan has loaded. */
-export const roomOf = (pw: PhotoWall): WallRoom | undefined => rooms?.rooms[sceneOf(pw)];
+/** The room in its look, once the plan of the rooms has loaded; the scene's first look while that
+ *  look is missing. */
+export const roomOf = (pw: PhotoWall): WallRoom | undefined => rooms?.rooms[roomKey(sceneOf(pw), pw.look)] ?? rooms?.rooms[sceneOf(pw)];
 
 // Each section's pictures, kept for the few sections near the camera.
 const pics = new Map<string, Pic>();
@@ -91,11 +92,12 @@ type Camera = ReturnType<typeof cameraOf>;
 const planSlides = (show: Show, sources: Sources): PlanSlide[] => show.slides.map(s => ({text: s.t === 'title' || s.t === 'logo', aspect: sources.aspect(s)}));
 const fadeOf = (show: Show) => Math.max(.3, show.fade * 1.6);
 function planOf(show: Show, W: number, H: number, tl: Timeline, sources: Sources): Plan | undefined {
- const pw = show.wall ?? photoWall(), room = roomOf(pw);
- if (!room) return undefined;
+ const pw = show.wall ?? photoWall(), whole = roomOf(pw);
+ if (!whole) return undefined;
+ const room = arranged(whole, pw.arrange, pw.seed ?? 0);
  // The section pixels the screen shows across, from where the camera stands.
  const cam = cameraOf(room, pw.distance, W, H), slides = planSlides(show, sources), view = W / cam.s;
- const key = `${sceneOf(pw)}|${pw.motion}|${pw.distance ?? 'gallery'}|${Math.round(view)}|${Math.round(cam.top)}|${tl.total.toFixed(2)}|${tl.starts.map(s => s.toFixed(2)).join(',')}|${slides.map(s => s.text ? 't' : s.aspect.toFixed(2)).join(',')}`;
+ const key = `${roomKey(sceneOf(pw), pw.look)}|${pw.arrange ?? 'mixed'}|${pw.seed ?? 0}|${pw.motion}|${pw.distance ?? 'gallery'}|${Math.round(view)}|${Math.round(cam.top)}|${tl.total.toFixed(2)}|${tl.starts.map(s => s.toFixed(2)).join(',')}|${slides.map(s => s.text ? 't' : s.aspect.toFixed(2)).join(',')}`;
  let plan = plans.get(key);
  if (!plan) {
   if (pw.motion === 'fade') plan = {room, cam, fade: planFade(room, slides, tl.starts, tl.total, view)};

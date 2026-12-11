@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
-import {bandOf, cameraOf, CLOSE_MAX, fadeFrames, matchFrames, panAt, planFade, planSlide, shapeCost, stopsOf, viewAt, type PlanSlide, type WallPrint, type WallRoom, type WallRooms} from '../src/album/wallplan.ts';
+import {arranged, bandOf, cameraOf, CLOSE_MAX, fadeFrames, roomKey, WALL_LOOKS, matchFrames, panAt, planFade, planSlide, shapeCost, stopsOf, viewAt, type PlanSlide, type WallPrint, type WallRoom, type WallRooms} from '../src/album/wallplan.ts';
 import {makerName, shotFrom} from '../src/album/images.ts';
 import {exposureText} from '../src/album/photowall.ts';
 
@@ -136,10 +136,14 @@ test('the rendered rooms are complete and every section can join any other', () 
  const path = new URL('../public/walls/rooms.json', import.meta.url);
  if (!existsSync(path)) return;
  const rooms = JSON.parse(readFileSync(path, 'utf8')) as WallRooms;
- for (const name of ['wall', 'home', 'gallery', 'museum']) {
+ // Every room and every look of one, each with sections for both ways of hanging.
+ const names = ['wall', ...Object.values(WALL_LOOKS).flatMap(ls => ls.map(l => l.room))];
+ assert.ok(names.includes('japan') && names.includes('museum-blue'));
+ for (const name of names) {
   const room = rooms.rooms[name];
   assert.ok(room, name);
   assert.ok(room.sections.some(s => s.prints.length) && room.sections.some(s => s.title), `${name} has framed and title sections`);
+  for (const hang of ['line', 'salon'] as const) assert.ok(room.sections.filter(s => s.hang === hang).length >= 2, `${name} has ${hang} sections`);
   for (const s of room.sections) {
    for (const f of [s.plate, s.light?.file, s.cards?.file]) if (f) assert.ok(existsSync(new URL(`../public/walls/${f}`, import.meta.url)), f);
    for (const p of s.prints) {
@@ -150,6 +154,40 @@ test('the rendered rooms are complete and every section can join any other', () 
    }
   }
  }
+});
+
+test('hanging in a row or staggered keeps to those sections, and a reshuffle takes another turn through the room', () => {
+ const room: WallRoom = {...ROOM, sections: ROOM.sections.map(s => ({...s, hang: s.id === 'three' || s.id === 'pair' ? 'line' : undefined}))};
+ room.sections.push({id: 'salon', hang: 'salon', plate: 'e.webp', prints: [win(M + 300, 200, 180, 120), win(M + 600, 340, 120, 180), win(M + 800, 220, 120, 120)]});
+ const ids = (r: WallRoom) => r.sections.map(s => s.id);
+ assert.equal(arranged(room, 'mixed'), room);
+ assert.deepEqual(ids(arranged(room, 'line')), ['three', 'one', 'title', 'pair']);
+ assert.deepEqual(ids(arranged(room, 'salon')), ['one', 'title', 'salon']);
+ // A room with no sections for an arrangement hangs as it can.
+ assert.equal(arranged(ROOM, 'salon').sections.length, ROOM.sections.length);
+ // A plan only uses the arrangement's sections.
+ const s = show([L, P, L, L, P, L, 't', L, L, P, P]);
+ const line = arranged(room, 'line');
+ for (const p of planSlide(line, s.slides, s.starts, s.total)) assert.notEqual(line.sections[p.section].id, 'salon');
+ // The same seed, the same turn; another seed reorders the sections and still places every slide.
+ assert.deepEqual(ids(arranged(room, 'mixed', 7)), ids(arranged(room, 'mixed', 7)));
+ const turns = new Set([1, 2, 3, 4, 5, 6].map(seed => ids(arranged(room, 'mixed', seed)).join()));
+ assert.ok(turns.size > 2);
+ for (const seed of [1, 2, 3]) {
+  const r = arranged(room, 'mixed', seed), placed = planSlide(r, s.slides, s.starts, s.total);
+  const shown = new Set(placed.flatMap(p => [...p.slides, ...(p.title !== undefined ? [p.title] : [])]));
+  for (let i = 0; i < s.slides.length; i++) assert.ok(shown.has(i), `seed ${seed}: slide ${i} placed`);
+ }
+});
+
+test('each room look is a rendered room of its own; an unknown look is the first', () => {
+ assert.equal(roomKey('wall'), 'wall');
+ assert.equal(roomKey('home'), 'home');
+ assert.equal(roomKey('home', 'japan'), 'japan');
+ assert.equal(roomKey('gallery', 'warm'), 'gallery-warm');
+ assert.equal(roomKey('museum', 'green'), 'museum-green');
+ assert.equal(roomKey('museum', 'nope'), 'museum');
+ assert.deepEqual(WALL_LOOKS.museum.map(l => l.id), ['red', 'blue', 'green', 'grey']);
 });
 
 test('close up, the camera enlarges the room around its frames and keeps every frame whole', () => {

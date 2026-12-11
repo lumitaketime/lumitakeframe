@@ -3,6 +3,7 @@
  // Each entry is one or more SVG path strings; a leading "c" draws a circle as "c cx cy r".
  const P: Record<string, string[]> = {
   layers: ['m12 3 9 5-9 5-9-5 9-5Z', 'm3 13 9 5 9-5'],
+  shuffle: ['M16 3h5v5', 'M4 20 21 3', 'M21 16v5h-5', 'M15 15l6 6', 'M4 4l5 5'],
   swap: ['M4 8h13l-3-3', 'M20 16H7l3 3'],
   align: ['M4 4v16', 'M8 7h9a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H8z', 'M8 13h5a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H8z'],
   palette: ['M12 3a9 9 0 1 0 0 18c1.2 0 1.6-.8 1.3-1.7-.4-1.2.3-2.3 1.6-2.3H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10Z', 'c 7.5 11 1', 'c 10 7 1', 'c 15 7.5 1'],
