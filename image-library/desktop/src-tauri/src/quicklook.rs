@@ -11,7 +11,8 @@
 //! - 網頁直接給完整路徑（不再先問背景程式），App 啟動後先在背景準備好快速查看（prewarm），按下去就出現。
 //! - 保險：打開後確認快速查看真的拿到了檔案；拿不到（視窗只顯示「沒有選取項目」）就關掉它，
 //!   改用系統內建的 qlmanage 預覽同樣的檔案。檔案已經不在原處時告訴網頁（missing），由網頁說明。
-//! - 每次打開的結果記在 App 的記錄資料夾（~/Library/Logs/…/quicklook.log，只記數量與元件名稱，不記檔名），方便查問題。
+//! - App 打開時、每次按空白鍵、打開後的檢查結果，都記在 App 的記錄資料夾
+//!   （~/Library/Logs/com.lumitake.rememor/quicklook.log，只記版本、數量與元件名稱，不記檔名），方便查問題。
 //! - 只讀檔案，不會修改任何東西。
 
 use std::ffi::CStr;
@@ -264,21 +265,19 @@ unsafe fn verify(gen: u64, paths: Vec<String>, last: bool) {
         return;
     }
     let visible: Bool = msg_send![panel, isVisible];
-    if !visible.as_bool() {
-        return;
-    }
     let item: *mut AnyObject = msg_send![panel, currentPreviewItem];
     let controller: *mut AnyObject = msg_send![panel, currentController];
     let source: *mut AnyObject = msg_send![panel, dataSource];
     log(&format!(
-        "check{}: items={} controller={} dataSource={} current={}",
+        "check{}: items={} visible={} controller={} dataSource={} current={}",
         if last { "-late" } else { "" },
         paths.len(),
+        visible.as_bool(),
         class_name(controller),
         class_name(source),
         if item.is_null() { "none" } else { "ok" }
     ));
-    if !item.is_null() {
+    if !visible.as_bool() || !item.is_null() {
         return;
     }
     if !last {
@@ -300,12 +299,16 @@ unsafe fn verify(gen: u64, paths: Vec<String>, last: bool) {
 /// App 啟動後先在背景準備好快速查看（載入系統的預覽元件），第一次按空白鍵就不用等
 pub fn prewarm(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    // 一打開就記一行：有這行，就知道正在跑的是哪一版的 App 外殼
+    let build = option_env!("GITHUB_SHA").map(|s| &s[..s.len().min(7)]).unwrap_or("dev");
+    log(&format!("start: shell {} build {build}", env!("CARGO_PKG_VERSION")));
     let app = app.clone();
     thread::spawn(move || {
         thread::sleep(Duration::from_secs(3));
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || unsafe {
-            install(&handle);
+            let ok = install(&handle);
+            log(&format!("prewarm: install={ok}"));
             let _: *mut AnyObject = msg_send![class!(QLPreviewPanel), sharedPreviewPanel];
         });
     });
@@ -323,12 +326,14 @@ pub fn request(app: &AppHandle, url: &tauri::Url) {
             _ => {}
         }
     }
+    log(&format!("request: mode={mode} items={}", paths.len()));
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || unsafe { show(&handle, &mode, paths) });
 }
 
 unsafe fn show(app: &AppHandle, mode: &str, paths: Vec<String>) {
     if !install(app) {
+        log("show: install failed");
         return;
     }
     let cls = class!(QLPreviewPanel);
