@@ -44,7 +44,7 @@ BLENDER=/path/to/blender tools/wallrender/render-all.sh  # 全部房間；或指
 - 牆段可以標 `hang`：`line`（相框排成一列）或 `salon`（錯落成組）；沒標記的兩種掛法都會用。每個房間兩種掛法各至少兩段。
 - 同一個房間換牆色等設定：`variant(GALLERY, wall=(…))`，在 `ROOMS` 用新名字加入（例如 `museum-blue`），App 的 `WALL_LOOKS` 再對應到它。
 - 家具：`('stack', x0, x1, 層數, 木色, [每格內容…])` 是日系的堆疊收納櫃（抽屜、書、雜誌、檔案盒、PP 盒、藤籃、陶器）；板材互不重疊、不倒角，接縫才不會出現黑線。
-- 擺飾：`decor` 放花瓶、陶罐、淺盤、書與植物；櫃內立著的相框用 `base` 指定站立的高度。
+- 擺飾：`decor` 放花瓶、陶罐、淺盤與書（淺盤的高度寫 None 就放在前一疊書上）；櫃內立著的相框用 `base` 指定站立的高度。
 相框與說明牌要離牆段左右邊緣至少一個邊界寬（`tests/album-photowall.test.ts` 會檢查）。
 
 快速試算一段（約 1 分鐘）並用合成相片預覽：

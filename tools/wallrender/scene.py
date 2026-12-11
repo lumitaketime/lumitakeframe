@@ -381,8 +381,6 @@ FILEBOX = principled('filebox', (.05, .05, .055), .55)[0]
 GREYBOX = principled('greybox', (.2, .2, .21), .95)[0]
 PP = principled('pp', (.78, .78, .76), .45, **{'Coat Weight': .2, 'Coat Roughness': .3})[0]
 RATTAN = scan('rattan', 'oak_veneer_01', tint=(.62, .44, .26), sat=1., rough=.95, normal=.8)
-LEAF = principled('leaf', (.05, .14, .035), .45, **{'Coat Weight': .25, 'Coat Roughness': .2})[0]
-STEM = principled('stem', (.08, .12, .04), .6)[0]
 
 
 def lathe(name, pts, m, segs=48):
@@ -473,30 +471,6 @@ def disc(name, x, y, z, rx, rz, m):
     return o
 
 
-def plant(x, z, h=.32, y=-.15):
-    """A small potted plant: round leaves on thin stems over a white pot."""
-    lathe('pot', [(0, 0), (.055, 0), (.07, .1), (.065, .1), (.05, .02), (0, .02)], GLAZE['white']).location = (x, y, z)
-    r = random.Random(f'{A.room}/{A.section}/plant/{x}')
-    for k in range(16):
-        a = r.uniform(0, 2 * math.pi); up = r.uniform(.35, 1.0); reach = r.uniform(.05, .14)
-        tip = Vector((x + math.cos(a) * reach, y + math.sin(a) * reach * .8, z + .1 + (h - .12) * up))
-        base = Vector((x, y, z + .09))
-        d = tip - base
-        me = bpy.data.meshes.new('stem'); bm = bmesh.new()
-        bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=.0018, radius2=.0012, depth=d.length)
-        bm.to_mesh(me); bm.free()
-        st = link(bpy.data.objects.new('stem', me)); st.data.materials.append(STEM)
-        st.location = (base + tip) / 2; st.rotation_euler = d.to_track_quat('Z', 'Y').to_euler()
-        me = bpy.data.meshes.new('leaf'); bm = bmesh.new()
-        bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=8, radius=1)
-        bm.to_mesh(me); bm.free()
-        lf = link(bpy.data.objects.new('leaf', me)); lf.data.materials.append(LEAF); smooth(lf, 80)
-        size = r.uniform(.03, .045)
-        lf.scale = (size, size * .9, .003); lf.location = tip
-        out = Vector((math.cos(a), math.sin(a) * .8, .9 + up)).normalized()
-        lf.rotation_euler = out.to_track_quat('Z', 'Y').to_euler()
-
-
 def drawer_front(x0, x1, z0, z1, y0, m):
     box('drawer', (x0, y0 + .001, z0), (x1, y0 + .018, z1), m, .0008)
     disc('hole', (x0 + x1) / 2, y0 + .0004, z1 - .045, .026, .009, HOLE)
@@ -581,18 +555,20 @@ for f in SEC.get('furniture', []):
         top = ledge(f[1], f[2], f[3], f[4])
     elif kind == 'stack':
         top = stack(*f[1:])
+# Decor stands on the furniture; a height of None puts it on the books placed just before it.
+on_books = None
 for d_ in SEC.get('decor', []):
-    kind = d_[0]
+    kind, args = d_[0], list(d_[1:])
+    if args[1] is None:
+        args[1] = on_books
     if kind == 'vase':
-        vase(*d_[1:])
+        vase(*args)
     elif kind == 'jar':
-        jar(*d_[1:])
+        jar(*args)
     elif kind == 'bowl':
-        bowl(*d_[1:])
+        bowl(*args)
     elif kind == 'books':
-        books(*d_[1:])
-    elif kind == 'plant':
-        plant(*d_[1:])
+        on_books = books(*args)
 for fr in SEC['frames']:
     kind, cx, cz, ww, wh, mm, prof, extra = fr
     frame(kind, cx, cz, ww, wh, mm, prof, extra, base_z=extra.get('base', top))
